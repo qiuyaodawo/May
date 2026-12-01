@@ -65,6 +65,8 @@ export interface ApplicationUiOptions {
     // (undocumented)
     readonly concurrentCommands?: readonly string[];
     // (undocumented)
+    readonly contextUsage?: () => Promise<UiContextUsage | undefined>;
+    // (undocumented)
     readonly controls?: () => UiControls;
     // (undocumented)
     readonly events?: AsyncIterable<{

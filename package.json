@@ -45,6 +45,7 @@
     "may": "pnpm run build && node apps/cli/dist/bin.js",
     "eval": "pnpm --filter @sortedyuan/eval-cli run build && node apps/eval/dist/bin.js",
     "maybecode": "pnpm run build && node apps/maybecode/dist/bin.js",
+    "maybecode:desktop": "pnpm run build && pnpm --filter @sortedyuan/maybecode-desktop start",
     "maybeclaw": "pnpm run build && node apps/maybeclaw/dist/bin.js",
     "example": "pnpm run build && pnpm --filter @sortedyuan/example-basic run start",
     "example:deepseek": "pnpm run build && pnpm --filter @sortedyuan/example-deepseek run start",

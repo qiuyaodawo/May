@@ -338,12 +338,14 @@ export function createTranscriptReader(
             });
           }
           if (block.kind === "tool" || block.kind === "assistant" || block.text.length > 1200 || block.diagnostic) {
-            const action = button("查看详情", () => inspect(block), "text-button inspect-tool");
+            const action = button("查看详情", () => inspect(block), "text-button inspect-tool message-action-btn");
             action.setAttribute(
               "aria-label",
               `查看 ${block.title ?? (block.kind === "tool" ? "工具" : block.kind === "assistant" ? "回答" : "记录")} 详情`,
             );
-            node.append(action);
+            const actionsRow = block.kind === "assistant" ? node.querySelector(".message-actions") : null;
+            if (actionsRow) actionsRow.append(action);
+            else node.append(action);
           }
           if (entry) entry.node.replaceWith(node);
           entry = { signature, node, contextKey };

@@ -16,6 +16,9 @@ export {
   type WebUiContext,
   type WebUiRenderer,
 } from "./components.js";
+export type { WebUiAttachmentProvider, WebUiPreferenceStorage } from "./dom.js";
+export { changePreviewRenderer } from "./change-preview.js";
+import type { WebUiAttachmentProvider, WebUiPreferenceStorage } from "./dom.js";
 import { createTranscriptReader } from "./reading.js";
 import { createInspector } from "./inspector.js";
 import { createResourceList } from "./resource-list.js";
@@ -24,6 +27,8 @@ import { createComposer } from "./composer.js";
 import { createCommandUI } from "./commands.js";
 import { createWorkspaceUI } from "./workspace.js";
 import { createUiTasks } from "./tasks.js";
+import { createThemeController } from "./theme.js";
+import { createResizeHandle } from "./resize-handle.js";
 export { createWorkspaceUI } from "./workspace.js";
 import {
   createNavigation,
@@ -58,6 +63,8 @@ export interface WebUiOptions {
   readonly onNew?: (context: WebUiContext) => void | Promise<void>;
   readonly newLabel?: string;
   readonly navigation?: WebUiNavigation | readonly WebUiNavigationGroup[];
+  readonly storage?: WebUiPreferenceStorage;
+  readonly attachments?: WebUiAttachmentProvider;
 }
 
 /**
@@ -94,6 +101,10 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   const shell = element("div", "workbench");
   const sidebar = element("aside", "sidebar");
   sidebar.id = "may-sidebar";
+  sidebar.dataset.themeSurfaceRoot = "sidebar.panel";
+  const sidebarSurface = element("div", "theme-surface");
+  sidebarSurface.dataset.themeSurface = "sidebar.panel";
+  sidebarSurface.setAttribute("aria-hidden", "true");
   const brand = element("div", "brand");
   brand.append(element("span", "brand-mark", "m"), element("span", "brand-name", "May"));
   const closeSidebar = button("", () => hideSidebar(), "icon-button sidebar-close");
@@ -133,12 +144,14 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   const navComponent = options.navigation
     ? createNavigation(options.navigation, currentContext, hideSidebar, showError)
     : undefined;
+  const theme = createThemeController(options.storage);
   const footer = element("div", "sidebar-footer");
   const connectionButton = button("连接本地服务", () => dialog.showModal(), "connection-button");
   const connectionDot = element("span", "connection-dot");
   connectionButton.prepend(connectionDot);
-  footer.append(connectionButton);
+  footer.append(connectionButton, theme.controls);
   sidebar.append(
+    sidebarSurface,
     brand,
     newButton,
     resources.searchLabel,
@@ -149,6 +162,18 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     ...(navComponent ? [navComponent.root] : []),
     footer,
   );
+  const sidebarResizer = createResizeHandle({
+    target: shell,
+    cssVar: "--sidebar-w",
+    side: "right",
+    min: 210,
+    max: 360,
+    initial: 256,
+    label: "调整侧边栏宽度",
+    storageKey: "may.ui.sidebarWidth.v1",
+    ...(options.storage ? { storage: options.storage } : {}),
+  });
+  sidebar.append(sidebarResizer.element);
 
   const backdrop = element("div", "mobile-backdrop");
   backdrop.setAttribute("aria-hidden", "true");
@@ -239,16 +264,23 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   detailButton.append(icon("panel"));
   detailButton.setAttribute("aria-label", "显示或隐藏详情");
   detailButton.setAttribute("aria-expanded", "false");
-  header.append(headerLeft, title, versionUI.actions, detailButton);
+  const headerRight = element("div", "header-right");
+  headerRight.append(versionUI.actions, detailButton);
+  header.append(headerLeft, title, headerRight);
   const scroll = element("div", "conversation-scroll");
+  scroll.dataset.themeSurfaceRoot = "main.canvas";
+  const canvasSurface = element("div", "theme-surface theme-surface-canvas");
+  canvasSurface.dataset.themeSurface = "main.canvas";
+  canvasSurface.setAttribute("aria-hidden", "true");
   const welcome = element("section", "welcome");
+  const welcomeHeading = element("h1", "welcome-heading", options.title ?? "May");
   const welcomeText = element("p");
   const suggestions = element("div", "suggestions");
-  welcome.append(welcomeText, suggestions);
+  welcome.append(welcomeHeading, welcomeText, suggestions);
   const messages = element("div", "messages");
   messages.setAttribute("aria-label", "对话记录");
   const approvals = element("div", "approvals");
-  scroll.append(welcome, messages, approvals);
+  scroll.append(canvasSurface, welcome, messages, approvals);
 
   const composer = createComposer(client, tasks, {
     getState: () => state,
@@ -256,12 +288,25 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     has,
     act,
     submit: (text) => commandUI.submit(text),
+    ...(options.attachments ? { attachments: options.attachments } : {}),
   });
   main.append(header, errorBox, scroll, composer.area);
   const details = element("aside", "details-panel");
   details.setAttribute("aria-label", "详情");
   details.inert = true;
   details.setAttribute("aria-hidden", "true");
+  const detailsResizer = createResizeHandle({
+    target: shell,
+    cssVar: "--details-w",
+    side: "left",
+    min: 340,
+    max: 680,
+    initial: 440,
+    label: "调整详情面板宽度",
+    storageKey: "may.ui.detailsWidth.v1",
+    ...(options.storage ? { storage: options.storage } : {}),
+  });
+  details.append(detailsResizer.element);
   function syncDetails(): void {
     const isDetailsOpen = shell.classList.contains("details-open");
     detailButton.setAttribute("aria-expanded", String(isDetailsOpen));
@@ -357,6 +402,9 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     commandUI.update(state);
     const visibleBlocks = snapshot?.blocks ?? [];
     welcome.hidden = visibleBlocks.length > 0;
+    scroll.classList.toggle("is-empty", visibleBlocks.length === 0);
+    main.classList.toggle("is-empty", visibleBlocks.length === 0 && (snapshot?.interactions.length ?? 0) === 0);
+    welcomeHeading.textContent = snapshot?.product.title ?? options.title ?? "May";
     welcomeText.textContent = snapshot?.product.subtitle ?? "";
     welcomeText.hidden = !welcomeText.textContent;
     const suggestionsKey = JSON.stringify(snapshot?.product.suggestions ?? []);
@@ -514,6 +562,10 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   return () =>
     (closing ??= (async () => {
       disposed = true;
+      theme.dispose();
+      sidebarResizer.dispose();
+      detailsResizer.dispose();
+      composer.dispose();
       resources.dispose();
       const navigationClosed = navComponent?.dispose();
       const versionsClosed = versionUI.dispose();

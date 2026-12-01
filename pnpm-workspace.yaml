@@ -6,6 +6,7 @@ packages:
   - "examples/*"
   - "scripts/lint"
 allowBuilds:
+  electron: true
   esbuild: true
   protobufjs: false
   sharp: true

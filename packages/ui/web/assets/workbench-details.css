@@ -1,10 +1,15 @@
+@charset "UTF-8";
+
 .details-panel {
+  position: relative;
   display: none;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   border-left: 1px solid var(--line);
-  padding: 0 22px 22px;
-  background: var(--bg);
+  padding: 0 18px 20px;
+  background: var(--sidebar);
   scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
   min-width: 0;
 }
 .details-open .details-panel {
@@ -14,21 +19,25 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 76px;
+  gap: 8px;
+  height: var(--topbar-h);
   border-bottom: 1px solid var(--line);
 }
 .details-header h2 {
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .detail-section {
-  padding: 22px 0;
+  padding: 16px 0;
   border-bottom: 1px solid var(--line);
 }
 .detail-section h3 {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  margin-bottom: 15px;
+  margin-bottom: 10px;
 }
 .detail-section dl {
   margin: 0;
@@ -36,55 +45,40 @@
 .detail-section dt {
   font-size: 12px;
   color: var(--muted);
-  margin: 15px 0 4px;
+  margin: 10px 0 3px;
 }
 .detail-section dd {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .detail-actions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 20px 0;
+  gap: 8px;
+  padding: 14px 0;
 }
 .detail-note {
   font-size: 12px;
   color: var(--muted);
-  line-height: 1.8;
-}
-@media (max-width: 1100px) {
-  .details-panel {
-    position: fixed;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    width: 310px;
-    z-index: 5;
-    box-shadow: -12px 0 50px #0001;
-  }
-}
-@media (max-width: 760px) {
-  .details-panel {
-    width: min(340px, 100%);
-  }
+  line-height: 1.6;
 }
 
-/* Reading tools stay reachable without stealing space from the transcript. */
+/* Reading toolbar & history search */
 .reading-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 22px;
+  gap: 6px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--line);
+  background: var(--card);
   font-size: 12px;
 }
 .reading-toolbar .button,
 .history-controls .button {
-  padding: 5px 9px;
+  padding: 4px 8px;
   font-size: 12px;
 }
 .reading-summary {
@@ -96,10 +90,12 @@
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+  color: var(--muted);
 }
 .history-controls {
-  max-width: 800px;
-  margin: 0 auto 18px;
+  max-width: 780px;
+  margin: 12px auto 14px;
+  padding: 0 28px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -114,17 +110,20 @@
 .history-search input {
   flex: 1;
   min-width: 120px;
-  background: var(--surface);
+  background: var(--card);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px;
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 13px;
 }
 .history-info {
   color: var(--muted);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+/* Evidence inspector */
 .evidence-inspector {
   min-width: 0;
 }
@@ -132,21 +131,22 @@
 .field-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0;
+  gap: 5px;
+  margin: 10px 0;
 }
 .detail-tabs .button,
 .field-controls .button {
   font-size: 12px;
-  padding: 6px 9px;
+  padding: 5px 9px;
 }
 .detail-tabs [aria-pressed="true"] {
   color: var(--accent);
   border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .evidence-inspector .tool-content {
   margin: 8px 0;
-  padding: 12px;
+  padding: 10px 12px;
   max-width: 100%;
   overflow: auto;
 }
@@ -156,25 +156,39 @@
   max-height: 65vh;
 }
 .evidence-inspector .message {
-  margin: 12px 0;
+  margin: 10px 0;
 }
 .evidence-inspector .diff-content {
   max-width: 100%;
   overflow: auto;
 }
+
+@media (max-width: 1100px) {
+  .details-panel {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 340px;
+    z-index: 25;
+    box-shadow: var(--shadow-lg);
+  }
+}
 @media (max-width: 760px) {
+  .details-panel {
+    width: min(340px, 100%);
+  }
   .reading-toolbar {
-    padding: 8px 12px;
-    gap: 6px;
+    padding: 6px 12px;
   }
   .reading-summary {
     flex-basis: 100%;
   }
+  .history-controls {
+    padding: 0 16px;
+  }
   .history-search input {
     flex-basis: 100%;
-  }
-  .details-open > .details-panel {
-    z-index: 25;
   }
 }
 @media (max-width: 400px) {

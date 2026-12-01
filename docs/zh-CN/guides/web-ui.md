@@ -46,9 +46,23 @@ Set-Clipboard -Value ""
 Remove-Item Env:\MAYBECODE_CONTROL_TOKEN
 ```
 
-`--continue` 和 `--resume` 按照终端方式选择 Session 历史。`--port` 需要
-`--ui web`，`0` 选择可用端口。默认界面为 `retained` TUI。令牌不保存到浏览器
-存储或静态资源。
+`--continue` 和 `--resume` 按照终端方式选择 Session 历史。`--port` 和 `--ready-json`
+均需要 `--ui web`，`--port 0` 选择可用端口；`--ready-json` 会在 stdout 输出单行 JSON
+就绪事件并在 stdin 关闭时有序退出，供桌面客户端等本地启动器监督宿主生命周期。默认界面为
+`retained` TUI。令牌不保存到浏览器存储或静态资源。
+
+### 启动 MaybeCode 桌面客户端
+
+Electron 桌面客户端（`apps/maybecode-desktop`）直接复用 `@sortedyuan/web-ui`，并以子进程方式监督各本地工作区的 `maybecode --ui web --port 0 --ready-json` 宿主：
+
+```powershell
+pnpm maybecode:desktop
+```
+
+- 左侧工作区栏支持管理多个本地文件夹、置顶工作区、查看运行/待审批红点，并以内存随机令牌隔离各个宿主。
+- 支持附着终端 `/web` 输出的一次性连接链接或本机回环地址与令牌；断开附着不会停止外部宿主进程。
+- 支持将本地代码文件或目录拖入窗口生成输入框上方的 `@路径` 引用胶囊（图片文件跳过路径注入），并提供 `Ctrl/Cmd+B`、`Ctrl/Cmd+I`、`Ctrl/Cmd+Shift+D`、`Ctrl/Cmd+,` 和 `Ctrl/Cmd+1..9` 快捷键。
+- 仅将工作区列表、窗口位置与偏好保存在本地数据目录（开发态默认 `~/.may-dev/desktop/`，打包态默认 `~/.may/desktop/`，可通过 `MAYBECODE_DESKTOP_DATA_DIR` 覆盖），从不持久化任何控制令牌或模型凭据。
 
 ### 启动 MaybeClaw
 
@@ -103,8 +117,8 @@ worktree 从回复关联的 commit 开始。创建会话分支需要可恢复的
 创建 worktree 还需要文件版本。执行中的消息不能作为选择位置。
 
 **本轮文件变化**显示该回复的差异，顶部**查看文件变化**提供整个 Session 和
-当前工作区比较。新增、修改、删除和二进制文件具有明确状态，文本 diff 支持搜索
-和修改位置导航。未提交内容显示为当前工作区变化。
+当前工作区比较。差异视图采用文件列表与双行号栏分栏布局，新增、修改、删除和
+二进制文件具有明确状态，文本 diff 支持搜索和修改位置导航。未提交内容显示为当前工作区变化。
 
 恢复文件时选择**预览恢复**，阅读差异，再选择**确认恢复文件**。预览之后人工
 修改文件会产生冲突并阻止恢复。**管理 worktree**提供已登记路径、branch、起点
@@ -233,7 +247,9 @@ HTMLElement 或 null，保留公共证据与审批控件。未知类型或版本
 图标、名称、标题、徽标、动作和禁用状态；`onNew` 与 `newLabel` 定制创建操作。
 `max-width: 760px` 时使用覆盖面板，隐藏面板具有 `inert` 与 `aria-hidden`。
 Escape 或遮罩关闭面板，焦点返回按钮；Tab/Shift+Tab 在开放面板内循环。
-主题跟随系统，当前浏览器界面使用中文。
+默认外观跟随系统，侧栏底部提供浅色 / 深色 / 跟随系统模式与 Slate / Mono 配色切换，
+桌面端支持拖拽调整侧栏与详情面板宽度，输入框右下角在宿主提供 `snapshot.contextUsage`
+时显示上下文用量环。当前浏览器界面使用中文。
 
 ## 协议 v1 与限制
 
@@ -277,6 +293,9 @@ pnpm --filter @sortedyuan/web-ui test:browser
 ```
 
 这些检查包含资源分页与搜索、新增、删除、重命名、已加载页面状态及过期游标。
+桌面客户端还可通过 `pnpm --filter @sortedyuan/maybecode-desktop test` 与
+`pnpm --filter @sortedyuan/maybecode-desktop test:browser` 验证工作区持久化、
+同源反向代理、宿主监督、附着断开以及桌面外壳交互。
 浏览器工作文件保存在被忽略的 `.test-output/web-ui/`。需要已配置 Provider 的检查具有以下要求：
 
 | 检查                          | 必需环境与命令                                                                                                                                               |

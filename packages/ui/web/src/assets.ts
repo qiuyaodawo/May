@@ -21,7 +21,7 @@ export async function webUiAssets(
     body: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escaped} · May ${kind === "task" ? "任务工作台" : "工作台"}</title><link rel="stylesheet" href="/app.css"><script type="module" src="/app.js"></script></head><body><div id="app" data-title="${escaped}" data-kind="${kind}"></div><noscript>工作台需要启用 JavaScript。</noscript></body></html>`,
   });
   const styles = await Promise.all(
-    ["base", "sidebar", "transcript", "composer", "details", "dialogs"].map((name) =>
+    ["tokens", "base", "sidebar", "transcript", "composer", "details", "dialogs"].map((name) =>
       readFile(new URL(`../assets/workbench-${name}.css`, import.meta.url), "utf8"),
     ),
   );
@@ -34,6 +34,7 @@ export async function webUiAssets(
     assets.set("/product.js", { type: "text/javascript; charset=utf-8", body: options.extensionModule });
   for (const name of [
     "index",
+    "dom",
     "components",
     "markdown",
     "reading",
@@ -46,11 +47,29 @@ export async function webUiAssets(
     "navigation",
     "workspace",
     "tasks",
-  ])
+    "theme",
+    "resize-handle",
+    "context-ring",
+    "tool-card",
+    "diff-view",
+    "change-preview",
+  ]) {
+    let body = await readFile(new URL(`./${name}.js`, import.meta.url), "utf8");
+    if (name === "diff-view" || name === "change-preview") {
+      body = body
+        .replaceAll('from "diff"', 'from "/webui/vendor-diff.js"')
+        .replaceAll("from 'diff'", 'from "/webui/vendor-diff.js"');
+    }
     assets.set(`/webui/${name}.js`, {
       type: "text/javascript; charset=utf-8",
-      body: await readFile(new URL(`./${name}.js`, import.meta.url), "utf8"),
+      body,
     });
+  }
+  const diffBundle = await readFile(new URL("./dist/diff.js", import.meta.resolve("diff/package.json")), "utf8");
+  assets.set("/webui/vendor-diff.js", {
+    type: "text/javascript; charset=utf-8",
+    body: `${diffBundle}\nexport const { parsePatch } = globalThis.Diff;\n`,
+  });
   assets.set("/webui/icons.js", {
     type: "text/javascript; charset=utf-8",
     body: `export { default as createElement } from "/webui/lucide/createElement.mjs"; export const icons = ${JSON.stringify(icons)};`,

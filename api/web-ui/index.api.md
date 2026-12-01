@@ -15,6 +15,9 @@ import type { UiPanel } from '@sortedyuan/ui-client';
 // @public (undocumented)
 export function approvalCard(interaction: UiInteraction, decide: (value: string) => void, disabled: boolean, extensions?: WebUiExtensions, context?: WebUiContext): HTMLElement;
 
+// @public
+export const changePreviewRenderer: WebUiRenderer<UiBlock>;
+
 // @public (undocumented)
 export function createNavigation(navigation: WebUiNavigation | readonly WebUiNavigationGroup[], getContext: () => WebUiContext, onAfterAction?: () => void, onError?: (error: unknown) => void): {
     root: HTMLElement;
@@ -44,6 +47,19 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options?: WebUiO
 
 // @public (undocumented)
 export function transcriptBlock(block: UiBlock, extensions?: WebUiExtensions, context?: WebUiContext): HTMLElement;
+
+// @public
+export interface WebUiAttachmentProvider {
+    // (undocumented)
+    captureSubmission(): {
+        readonly prefix: string;
+        readonly commit: () => void;
+    } | null;
+    // (undocumented)
+    hasAttachments(): boolean;
+    // (undocumented)
+    subscribe(listener: () => void): () => void;
+}
 
 // @public (undocumented)
 export interface WebUiAuthentication {
@@ -128,6 +144,8 @@ export interface WebUiNavigationLifecycle {
 // @public (undocumented)
 export interface WebUiOptions {
     // (undocumented)
+    readonly attachments?: WebUiAttachmentProvider;
+    // (undocumented)
     readonly authentication?: WebUiAuthentication;
     // (undocumented)
     readonly connectionHint?: string;
@@ -144,7 +162,17 @@ export interface WebUiOptions {
     // (undocumented)
     readonly onNew?: (context: WebUiContext) => void | Promise<void>;
     // (undocumented)
+    readonly storage?: WebUiPreferenceStorage;
+    // (undocumented)
     readonly title?: string;
+}
+
+// @public
+export interface WebUiPreferenceStorage {
+    // (undocumented)
+    getItem(key: string): string | null;
+    // (undocumented)
+    setItem(key: string, value: string): void;
 }
 
 // @public

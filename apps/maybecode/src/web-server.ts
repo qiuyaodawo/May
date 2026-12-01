@@ -8,15 +8,15 @@ export async function startMaybeCodeWebServer(
   host: ApplicationUiHost,
   options: { token: string; port?: number; browserLogin?: boolean; exit?: () => void },
 ) {
-  const extensionModule = await readFile(
+  const rawExtension = await readFile(
     new URL("./web-extension.js", import.meta.resolve("@sortedyuan/maybecode")),
     "utf8",
   );
-  const diffBundle = await readFile(new URL("./dist/diff.js", import.meta.resolve("diff/package.json")), "utf8");
-  const diffEsm = `${diffBundle}\nexport const { parsePatch } = globalThis.Diff;\n`;
+  const extensionModule = rawExtension
+    .replaceAll('from "@sortedyuan/web-ui"', 'from "/webui/index.js"')
+    .replaceAll("from '@sortedyuan/web-ui'", 'from "/webui/index.js"');
   const assets = new Map(
     await webUiAssets("MaybeCode", "session", omitUndefined({ extensionModule, browserLogin: options.browserLogin })),
   );
-  assets.set("/vendor-diff.js", { type: "text/javascript; charset=utf-8", body: diffEsm });
   return startUiServer({ host, assets, ...options, close: () => host.close() });
 }

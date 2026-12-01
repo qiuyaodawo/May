@@ -23,8 +23,13 @@
     },
     {
       "heading": "Start a standalone MaybeCode Web host",
-      "en": "1940d571967b7a8f38540d82b4f64e821ddc33421a905a78b3e6a2d16355c116",
-      "zh": "00fec227ea218834658be225cfbba2f33792d183ce4c52635a52b6dad5051ab1"
+      "en": "63fda545e12147e0cce8dc960eab881bc0ec1a00b0c8939b6cfae7be322a1d1c",
+      "zh": "e1af5eb975283e01759e21369dc48ee32aba128ad190f02a4df401f902146ca9"
+    },
+    {
+      "heading": "Start the MaybeCode desktop client",
+      "en": "5ebe5dd0ec5eb94fafd187706a55e65e48c5af6e51bd1baeb2e5054d353cfcc5",
+      "zh": "bc1b433265ee00c124c5f80a6dd8cf609b5abd53fd7c0464008c28665b1fabb1"
     },
     {
       "heading": "Start MaybeClaw",
@@ -38,8 +43,8 @@
     },
     {
       "heading": "Session forks and file versions",
-      "en": "9b62ac7f90910adb9de43ffd0a23aa5917c8db8f4c52e6173c9cdad49e6dcf49",
-      "zh": "0dc391ab5d3da8e63b9c27aab451fdc78fbe46800e7c2e4c79502f4631f29f0b"
+      "en": "b8b38675df2d96ed41467adf345f6bf9de03e50cfaa7658e56a160bdffebed50",
+      "zh": "4b2120470b5d9cc766815c19e1e28bcc5e9caf29acb922d77acd70f79ba35ed3"
     },
     {
       "heading": "Read history and details",
@@ -58,8 +63,8 @@
     },
     {
       "heading": "Integrate a custom host",
-      "en": "65d8ba863b277395a2c25162454cdf246f5a647f54d8bdf1fc29ec3bf183fcb4",
-      "zh": "47e5ae6da438d2139353f4d82ee3d1d53c50c6e44f0b0df956da74318efa3596"
+      "en": "0bcc696849c30ff0eb8e646f0e98be3dd7e715b186dd29e564c4cf1d0caec790",
+      "zh": "b9d582ea79f0e11292ae43dc3fa7c07609618d895e09324da1461642f1d9b995"
     },
     {
       "heading": "Protocol v1 and limits",
@@ -68,8 +73,8 @@
     },
     {
       "heading": "Verification",
-      "en": "14cb9066203b2ddabe15d8017c8d87b1685a42cb4c24f5c2ced0e7ac832ca5ec",
-      "zh": "38b46eb04289e30d5afc30e1e1f605292a2b79b1b5fa433a590dfc816e76400a"
+      "en": "0bc1d2582016530b08df1b00d404e3822198360e73e57993baf07abb1287de62",
+      "zh": "d205ff1e417d9b3b5a03451c0e9c1e470413f7298c22015d34e51e426ff312f7"
     }
   ]
 }

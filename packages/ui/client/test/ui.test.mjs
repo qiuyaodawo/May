@@ -409,3 +409,61 @@ test("read APIs page beyond the snapshot, search stored text and bind detail chu
   assert.equal(opens, previousOpens);
   assert.equal(calls, previousCalls);
 });
+
+test("projection computes tool startedAt/durationMs across live and replayed events and host exposes contextUsage", async (t) => {
+  const live = new UiProjection();
+  const call = { id: "dur-1", name: "shell", input: { command: "echo ok" } };
+  live.event({
+    type: "run.event",
+    event: { type: "tool.started", runId: "r1", step: 1, seq: 1, timestamp: 1_000, call },
+  });
+  assert.equal(live.blocks.get("tool:r1:dur-1")?.startedAt, 1_000);
+  assert.equal(live.blocks.get("tool:r1:dur-1")?.durationMs, undefined);
+  live.event({
+    type: "run.event",
+    event: { type: "tool.completed", runId: "r1", step: 1, seq: 2, timestamp: 3_450, call, output: "ok" },
+  });
+  assert.equal(live.blocks.get("tool:r1:dur-1")?.startedAt, 1_000);
+  assert.equal(live.blocks.get("tool:r1:dur-1")?.durationMs, 2_450);
+
+  const replayed = new UiProjection();
+  replayed.history([
+    { type: "tool.started", runId: "r2", step: 1, seq: 1, timestamp: 5_000, call },
+    {
+      type: "tool.failed",
+      runId: "r2",
+      step: 1,
+      seq: 2,
+      timestamp: 6_250,
+      call,
+      error: { message: "boom", code: "ERR" },
+    },
+  ]);
+  assert.equal(replayed.blocks.get("tool:r2:dur-1")?.startedAt, 5_000);
+  assert.equal(replayed.blocks.get("tool:r2:dur-1")?.durationMs, 1_250);
+
+  const store = new InMemorySessionStore();
+  const catalog = new InMemorySessionCatalog();
+  const definition = defineAgent({
+    model: {
+      async *stream() {
+        yield { type: "response.completed", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } };
+      },
+    },
+    sessionHistory: false,
+    requestRecording: "off",
+  });
+  const app = await AgentWorkspace.open({
+    workspace: "ctx-usage",
+    store,
+    catalog,
+    openApplication: (selection) => definition.open({ ...selection, store }),
+  });
+  const host = new ApplicationUiHost(app, {
+    product: { id: "fixture", title: "Fixture", subtitle: "Fixture", resourceKind: "session", suggestions: [] },
+    contextUsage: () => ({ usedTokens: 42_000, maxTokens: 128_000, percent: 32.8 }),
+  });
+  t.after(() => host.close());
+  const snap = await host.snapshot();
+  assert.deepEqual(snap.contextUsage, { usedTokens: 42_000, maxTokens: 128_000, percent: 32.8 });
+});

@@ -146,6 +146,8 @@ export interface UiBlock {
   readonly status?: UiBlockStatus;
   readonly runId?: string;
   readonly toolCallId?: string;
+  readonly startedAt?: number;
+  readonly durationMs?: number;
   readonly approval?: UiApprovalRecord;
   readonly diagnostic?: UiDiagnostic;
   readonly progress?: string;
@@ -224,12 +226,21 @@ export interface UiCompletion {
 }
 
 /** @experimental */
+export interface UiContextUsage {
+  readonly usedTokens?: number;
+  readonly maxTokens?: number;
+  readonly percent?: number;
+  readonly compacting?: boolean;
+}
+
+/** @experimental */
 export interface UiSnapshot {
   readonly workspace?: UiWorkspaceGit;
   readonly forkPoints?: readonly UiForkPoint[];
   readonly checkpoints?: readonly UiCheckpoint[];
   readonly worktrees?: readonly UiWorktree[];
   readonly badges?: readonly UiBadge[];
+  readonly contextUsage?: UiContextUsage;
   readonly version: 1;
   /** New on each host start; prevents replay of an uncertain command after restart. */
   readonly hostId: string;

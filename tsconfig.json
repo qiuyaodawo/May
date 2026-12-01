@@ -16,6 +16,7 @@
     { "path": "./apps/cli" },
     { "path": "./apps/eval" },
     { "path": "./apps/maybecode" },
+    { "path": "./apps/maybecode-desktop" },
     { "path": "./apps/maybeclaw" },
     { "path": "./packages/ui/client" },
     { "path": "./packages/ui/web" }

@@ -1,5 +1,7 @@
 import type { UiClient, UiClientState } from "@sortedyuan/ui-client";
 import { button, element, icon } from "./components.js";
+import { createContextRing } from "./context-ring.js";
+import type { WebUiAttachmentProvider } from "./dom.js";
 import type { createUiTasks } from "./tasks.js";
 
 export function createComposer(
@@ -11,6 +13,7 @@ export function createComposer(
     readonly has: (name: string) => boolean;
     readonly act: (name: string, args?: Record<string, string>) => void;
     readonly submit: (text: string) => Promise<boolean>;
+    readonly attachments?: WebUiAttachmentProvider;
   },
 ) {
   const { pending, has, act } = host;
@@ -23,6 +26,8 @@ export function createComposer(
   composer.setAttribute("aria-label", "消息输入");
   const toolbar = element("div", "composer-toolbar");
   const choices = element("div", "composer-choices");
+  const rightActions = element("div", "composer-right");
+  const contextRing = createContextRing();
   const send = element("button", "send-button");
   send.type = "submit";
   send.append(icon("send"));
@@ -40,7 +45,8 @@ export function createComposer(
   cancel.append(icon("stop"));
   cancel.setAttribute("aria-label", "取消当前运行");
   cancel.hidden = true;
-  toolbar.append(choices, cancel, send);
+  rightActions.append(contextRing.root, cancel, send);
+  toolbar.append(choices, rightActions);
   form.append(composer, toolbar);
   const composerHint = element("div", "composer-hint", "Enter 发送 · Shift + Enter 换行");
   composerArea.append(form, composerHint);
@@ -52,6 +58,8 @@ export function createComposer(
   function updateComposer(): void {
     const state = host.getState();
     const text = composer.value.trim();
+    const hasAttachments = Boolean(host.attachments?.hasAttachments());
+    const hasPayload = Boolean(text) || hasAttachments;
     const controls = state.snapshot?.controls;
     const canSubmit =
       controls && text.startsWith("/")
@@ -59,10 +67,11 @@ export function createComposer(
         : state.snapshot?.product.resourceKind === "task"
           ? has("task.submit") && !selected
           : has("message.submit");
-    send.hidden = !cancel.hidden && (!text || !canSubmit);
-    send.disabled = !text || pending() || state.connection !== "connected" || !canSubmit;
+    send.hidden = !cancel.hidden && (!hasPayload || !canSubmit);
+    send.disabled = !hasPayload || pending() || state.connection !== "connected" || !canSubmit;
     composer.rows = Math.min(8, Math.max(2, composer.value.split("\n").length));
   }
+  const unsubscribeAttachments = host.attachments?.subscribe(() => updateComposer());
   composer.oninput = () => {
     drafts.set(draftKey, composer.value);
     updateComposer();
@@ -77,23 +86,28 @@ export function createComposer(
     event.preventDefault();
     if (send.disabled) return;
     const text = composer.value,
-      key = draftKey;
+      key = draftKey,
+      isSlash = text.trimStart().startsWith("/");
+    const captured = !isSlash && host.attachments ? host.attachments.captureSubmission() : null;
+    const prefix = captured?.prefix.trim() ?? "";
+    const payload = prefix ? (text.trim() ? `${prefix}\n\n${text}` : prefix) : text;
     tasks.run(
       host
-        .submit(text)
+        .submit(payload)
         .then((handled) =>
           handled
             ? undefined
             : client.command(
                 host.getState().snapshot?.product.resourceKind === "task" ? "task.submit" : "message.submit",
                 {
-                  text,
+                  text: payload,
                 },
               ),
         )
         .then(() => {
           drafts.delete(key);
           if (draftKey === key && composer.value === text) composer.value = "";
+          if (captured) captured.commit();
           updateComposer();
         }),
     );
@@ -103,6 +117,9 @@ export function createComposer(
     area: composerArea,
     form,
     textarea: composer,
+    dispose(): void {
+      unsubscribeAttachments?.();
+    },
     select(nextSelected: string | null): void {
       const changedSelection = selected !== nextSelected;
       if (changedSelection) {
@@ -151,6 +168,7 @@ export function createComposer(
         }
       }
       const controls = snapshot?.controls;
+      contextRing.update(snapshot?.contextUsage);
       cancel.hidden = controls
         ? !(state.busy || controls.busy) || !has(controls.cancelCommand)
         : !has(isTask ? "task.cancel" : "run.cancel");

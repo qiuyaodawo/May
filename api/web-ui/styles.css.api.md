@@ -2,6 +2,6 @@
 
 Target: `./assets/workbench.css`
 
-SHA-256 (LF): `cbcbf2b61464631936f910c6d8524022e5ec5f52a5e062af6900398b70a476ae`
+SHA-256 (LF): `96a59c8b5d91bf8028af18768875f4c461dd3988bb044a1ca5259899cd4ee4af`
 
 This entrypoint has no TypeScript declarations.

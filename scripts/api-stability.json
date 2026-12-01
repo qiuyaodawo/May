@@ -14514,6 +14514,14 @@
   {
     "package": "@sortedyuan/ui-client",
     "entrypoint": ".",
+    "symbol": "UiContextUsage",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": ".",
     "symbol": "UiControls",
     "stability": "experimental",
     "since": "0.3.0",
@@ -14978,6 +14986,14 @@
   {
     "package": "@sortedyuan/web-ui",
     "entrypoint": ".",
+    "symbol": "WebUiAttachmentProvider",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
     "symbol": "WebUiOptions",
     "stability": "experimental",
     "since": "0.3.0",
@@ -14986,9 +15002,25 @@
   {
     "package": "@sortedyuan/web-ui",
     "entrypoint": ".",
+    "symbol": "WebUiPreferenceStorage",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
     "symbol": "WebUiRenderer",
     "stability": "experimental",
     "since": "0.3.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "changePreviewRenderer",
+    "stability": "experimental",
+    "since": "0.4.0",
     "docs": "docs/en/reference/stability.md"
   },
   {

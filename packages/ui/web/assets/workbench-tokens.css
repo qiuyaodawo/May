@@ -1,0 +1,235 @@
+@charset "UTF-8";
+
+/* Semantic design tokens inspired by Open Vetta's deep-slate / crisp-light aesthetic. */
+:root {
+  color-scheme: light dark;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+
+  --topbar-h: 48px;
+  --sidebar-w: 256px;
+  --details-w: 440px;
+
+  /* Default light tokens (Slate) */
+  --bg: #ffffff;
+  --sidebar: #f6f7fa;
+  --card: #fafbfd;
+  --surface: #eff1f6;
+  --hover: #e7eaf2;
+  --line: #e4e7ef;
+  --line-strong: #d3d7e3;
+  --ink: #141720;
+  --muted: #606676;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef0ff;
+  --accent-fg: #ffffff;
+  --ok: #1f7a53;
+  --ok-soft: #e7f6ee;
+  --warn: #9a5b00;
+  --warn-soft: #fff3d6;
+  --warn-border: #e0b25c;
+  --danger: #c9373f;
+  --danger-soft: #fdecee;
+  --danger-border: #f1bcc2;
+  --input-bar-bg: #ffffff;
+
+  --diff-add-ink: #1d6b45;
+  --diff-add-bg: #eaf7f0;
+  --diff-add-border: #bfe5cf;
+  --diff-del-ink: #b3323d;
+  --diff-del-bg: #fdecef;
+  --diff-del-border: #f4c6cd;
+
+  --shadow-sm: 0 1px 2px rgba(16, 20, 32, 0.06);
+  --shadow-md: 0 6px 20px rgba(16, 20, 32, 0.08);
+  --shadow-lg: 0 18px 48px rgba(16, 20, 32, 0.16);
+
+  --shimmer-base: color-mix(in srgb, var(--muted) 84%, var(--ink));
+  --shimmer-peak: color-mix(in srgb, var(--ink) 74%, var(--accent));
+  --canvas-dot: color-mix(in srgb, var(--ink) 6%, transparent);
+
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  line-height: 1.65;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) {
+    --bg: #14161e;
+    --sidebar: #101218;
+    --card: #1a1c24;
+    --surface: #222531;
+    --hover: #272b3a;
+    --line: #2a2d38;
+    --line-strong: #393e50;
+    --ink: #dce0ea;
+    --muted: #8a90a0;
+    --accent: #6366f1;
+    --accent-hover: #7579f7;
+    --accent-soft: #262942;
+    --accent-fg: #ffffff;
+    --ok: #68c798;
+    --ok-soft: #173026;
+    --warn: #f4be5e;
+    --warn-soft: #332610;
+    --warn-border: #826125;
+    --danger: #f28287;
+    --danger-soft: #361a1f;
+    --danger-border: #6d3039;
+    --input-bar-bg: #1a1c24;
+
+    --diff-add-ink: #8ad4ab;
+    --diff-add-bg: #163024;
+    --diff-add-border: #26533c;
+    --diff-del-ink: #f19ba4;
+    --diff-del-bg: #36191e;
+    --diff-del-border: #642c35;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.34);
+    --shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.52);
+
+    --shimmer-base: color-mix(in srgb, var(--muted) 86%, var(--ink));
+    --shimmer-peak: color-mix(in srgb, var(--ink) 78%, var(--accent));
+    --canvas-dot: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #14161e;
+  --sidebar: #101218;
+  --card: #1a1c24;
+  --surface: #222531;
+  --hover: #272b3a;
+  --line: #2a2d38;
+  --line-strong: #393e50;
+  --ink: #dce0ea;
+  --muted: #8a90a0;
+  --accent: #6366f1;
+  --accent-hover: #7579f7;
+  --accent-soft: #262942;
+  --accent-fg: #ffffff;
+  --ok: #68c798;
+  --ok-soft: #173026;
+  --warn: #f4be5e;
+  --warn-soft: #332610;
+  --warn-border: #826125;
+  --danger: #f28287;
+  --danger-soft: #361a1f;
+  --danger-border: #6d3039;
+  --input-bar-bg: #1a1c24;
+
+  --diff-add-ink: #8ad4ab;
+  --diff-add-bg: #163024;
+  --diff-add-border: #26533c;
+  --diff-del-ink: #f19ba4;
+  --diff-del-bg: #36191e;
+  --diff-del-border: #642c35;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 22px 60px rgba(0, 0, 0, 0.52);
+
+  --shimmer-base: color-mix(in srgb, var(--muted) 86%, var(--ink));
+  --shimmer-peak: color-mix(in srgb, var(--ink) 78%, var(--accent));
+  --canvas-dot: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+:root[data-mode="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --sidebar: #f6f7fa;
+  --card: #fafbfd;
+  --surface: #eff1f6;
+  --hover: #e7eaf2;
+  --line: #e4e7ef;
+  --line-strong: #d3d7e3;
+  --ink: #141720;
+  --muted: #606676;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef0ff;
+  --accent-fg: #ffffff;
+  --ok: #1f7a53;
+  --ok-soft: #e7f6ee;
+  --warn: #9a5b00;
+  --warn-soft: #fff3d6;
+  --warn-border: #e0b25c;
+  --danger: #c9373f;
+  --danger-soft: #fdecee;
+  --danger-border: #f1bcc2;
+  --input-bar-bg: #ffffff;
+
+  --diff-add-ink: #1d6b45;
+  --diff-add-bg: #eaf7f0;
+  --diff-add-border: #bfe5cf;
+  --diff-del-ink: #b3323d;
+  --diff-del-bg: #fdecef;
+  --diff-del-border: #f4c6cd;
+
+  --shadow-sm: 0 1px 2px rgba(16, 20, 32, 0.06);
+  --shadow-md: 0 6px 20px rgba(16, 20, 32, 0.08);
+  --shadow-lg: 0 18px 48px rgba(16, 20, 32, 0.16);
+
+  --shimmer-base: color-mix(in srgb, var(--muted) 84%, var(--ink));
+  --shimmer-peak: color-mix(in srgb, var(--ink) 74%, var(--accent));
+  --canvas-dot: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+/* Monochrome palette (inspired by Open Vetta mono preset) */
+:root[data-theme="mono"][data-mode="light"] {
+  --bg: #ffffff;
+  --sidebar: #f5f5f5;
+  --card: #fafafa;
+  --surface: #efefef;
+  --hover: #e7e7e7;
+  --line: #e4e4e4;
+  --line-strong: #cfcfcf;
+  --ink: #111111;
+  --muted: #666666;
+  --accent: #18181b;
+  --accent-hover: #2e2e33;
+  --accent-soft: #ececef;
+  --accent-fg: #ffffff;
+  --input-bar-bg: #ffffff;
+}
+
+:root[data-theme="mono"][data-mode="dark"] {
+  --bg: #121214;
+  --sidebar: #0d0d0f;
+  --card: #18181b;
+  --surface: #222226;
+  --hover: #2a2a2f;
+  --line: #29292e;
+  --line-strong: #3b3b42;
+  --ink: #e4e4e7;
+  --muted: #8f8f99;
+  --accent: #e4e4e7;
+  --accent-hover: #ffffff;
+  --accent-soft: #27272c;
+  --accent-fg: #121214;
+  --input-bar-bg: #18181b;
+}
+
+/* Smooth color-only transition during theme switching; never touches transform or opacity. */
+:root.theme-transitioning,
+:root.theme-transitioning *,
+:root.theme-transitioning *::before,
+:root.theme-transitioning *::after {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease !important;
+}

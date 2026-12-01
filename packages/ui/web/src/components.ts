@@ -1,66 +1,27 @@
-import type { UiBlock, UiInteraction, UiPanel, UiClient, UiClientState, UiDiagnostic } from "@sortedyuan/ui-client";
-import { createElement, icons } from "./icons.js";
+import type { UiBlock, UiInteraction, UiPanel, UiDiagnostic } from "@sortedyuan/ui-client";
+import {
+  button,
+  element,
+  extensionContent,
+  icon,
+  statusLabel,
+  type WebUiContext,
+  type WebUiExtensions,
+  type WebUiRenderer,
+} from "./dom.js";
 import { markdown } from "./markdown.js";
+import { renderToolCard } from "./tool-card.js";
 
-export function element<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = "",
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-export function button(label: string, action: () => void, className = "button"): HTMLButtonElement {
-  const el = element("button", className, label);
-  el.type = "button";
-  el.onclick = action;
-  return el;
-}
-export function icon(name: keyof typeof icons): SVGElement {
-  return createElement(icons[name], { "aria-hidden": "true", "stroke-width": 1.6 });
-}
-export const statusLabel = (status: string): string =>
-  ({
-    queued: "排队中",
-    running: "运行中",
-    completed: "已完成",
-    failed: "失败",
-    cancelled: "已取消",
-    blocked: "待处理",
-    idle: "空闲",
-    streaming: "正在生成",
-    interrupted: "已中断",
-    "awaiting-approval": "等待审批",
-    "not-started": "未执行",
-    denied: "已拒绝",
-    unverified: "尚未验证",
-    disabled: "未启用",
-    delivered: "已送达",
-    pending: "待处理",
-    unknown: "结果未知",
-  })[status] ?? status;
-
-/** Trusted host-application extensions, never JavaScript supplied by an agent event.
- * Extensions add content; the shell owns status labels, raw evidence and decision controls.
- * @experimental
- */
-export type WebUiRenderer<T> = (value: T, context?: WebUiContext) => HTMLElement | null;
-/** @experimental */
-export interface WebUiExtensions {
-  readonly presentations?: Readonly<Record<string, Readonly<Record<number, WebUiRenderer<UiBlock>>>>>;
-  readonly tools?: Readonly<Record<string, WebUiRenderer<UiBlock>>>;
-  readonly approvalDetails?: Readonly<Record<string, WebUiRenderer<UiInteraction>>>;
-  readonly diagnostics?: Readonly<Record<string, WebUiRenderer<UiDiagnostic>>>;
-  readonly panels?: Readonly<Record<string, WebUiRenderer<UiPanel>>>;
-}
-/** @experimental */
-export interface WebUiContext {
-  readonly state: UiClientState;
-  readonly command: UiClient["command"];
-  readonly readMedia?: UiClient["readMedia"];
-}
+export {
+  button,
+  element,
+  extensionContent,
+  icon,
+  statusLabel,
+  type WebUiContext,
+  type WebUiExtensions,
+  type WebUiRenderer,
+};
 
 function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
   const root = element("div", "message-content");
@@ -134,19 +95,6 @@ function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
   return root;
 }
 
-/** Unsupported versions, declined renderers and exceptions cannot break the workbench. */
-export function extensionContent<T>(
-  renderer: WebUiRenderer<T> | undefined,
-  value: T,
-  context?: WebUiContext,
-): HTMLElement | null {
-  try {
-    const node = renderer?.(value, context);
-    return node instanceof HTMLElement ? node : null;
-  } catch {
-    return null;
-  }
-}
 function statusBadge(status: string): HTMLElement {
   return element("span", `status ${status}`, statusLabel(status));
 }
@@ -181,6 +129,26 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
     const bubble = element("div", "user-bubble");
     bubble.append(messageContent(block, context));
     article.append(bubble);
+    if (block.text) {
+      const actions = element("div", "message-actions message-actions-user");
+      const copy = button(
+        "复制",
+        () => {
+          navigator.clipboard.writeText(block.text).then(
+            () => {
+              copy.textContent = "已复制";
+            },
+            () => {
+              copy.textContent = "复制失败";
+            },
+          );
+        },
+        "text-button message-action-btn",
+      );
+      copy.setAttribute("aria-label", "复制消息");
+      actions.append(copy);
+      article.append(actions);
+    }
     return article;
   }
   if (block.kind === "notice") {
@@ -192,59 +160,13 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
     return article;
   }
   if (block.kind === "tool") {
-    const details = element("details", "tool-card");
-    const summary = element("summary");
-    summary.append(
-      icon("code"),
-      element("span", "tool-name", block.title ?? "工具调用"),
-      statusBadge(block.status ?? "unknown"),
-      icon("expand"),
+    article.append(
+      renderToolCard(block, extensions, context, {
+        statusHint,
+        appendDiagnostic,
+        messageContent,
+      }),
     );
-    details.append(summary);
-    if (block.runId || block.toolCallId)
-      details.append(
-        element("p", "execution-reference", `运行 ${block.runId ?? "—"} · 调用 ${block.toolCallId ?? "—"}`),
-      );
-    if (block.approval)
-      details.append(
-        element(
-          "p",
-          "approval-record",
-          "审批记录：" +
-            {
-              pending: "曾请求审批；是否仍可处理，以当前审批区为准",
-              allowed: block.approval.scope === "session" ? "已允许（本会话）" : "已允许（仅此一次）",
-              denied: "已拒绝",
-              cancelled: "审批已取消",
-            }[block.approval.status],
-        ),
-      );
-    const hint = statusHint(block.status);
-    if (hint) details.append(element("p", "state-hint", hint));
-    if (block.progress) details.append(element("p", "tool-progress", block.progress));
-    if (block.input) details.append(element("h4", "", "输入"), element("pre", "tool-content", block.input));
-    if (block.text)
-      details.append(
-        element("h4", "", block.status === "completed" ? "输出" : "已收到的输出"),
-        element("pre", "tool-content", block.text),
-      );
-    if (block.content?.some((part) => part.type === "image")) details.append(messageContent(block, context));
-    if (block.diagnostic) appendDiagnostic(details, block.diagnostic, extensions, context);
-    const tool = block.title ? extensionContent(extensions.tools?.[block.title], block, context) : null;
-    if (tool) {
-      const supplement = element("div", "tool-extension");
-      supplement.append(tool);
-      details.append(supplement);
-    }
-    if (block.presentation) {
-      const custom = extensionContent(
-        extensions.presentations?.[block.presentation.kind]?.[block.presentation.version],
-        block,
-        context,
-      );
-      details.append(custom ?? element("pre", "tool-content", block.presentation.text));
-    }
-    article.append(details);
     return article;
   }
   if (block.reasoning) {
@@ -258,10 +180,11 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
     if (block.status && block.status !== "completed")
       article.append(statusBadge(block.status), element("p", "state-hint", statusHint(block.status)));
     if (block.text) {
+      const actions = element("div", "message-actions");
       const copy = button(
         "复制回答",
         () => {
-          void navigator.clipboard.writeText(block.text).then(
+          navigator.clipboard.writeText(block.text).then(
             () => {
               copy.textContent = "已复制";
             },
@@ -270,9 +193,10 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
             },
           );
         },
-        "text-button copy-answer",
+        "text-button copy-answer message-action-btn",
       );
-      article.append(copy);
+      actions.append(copy);
+      article.append(actions);
     }
   }
   if (block.diagnostic) appendDiagnostic(article, block.diagnostic, extensions, context);

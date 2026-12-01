@@ -110,7 +110,10 @@ export async function runMaybeCode(
       }),
     );
     if (command.ui === "web") {
-      await runWebUI!(app, { ...omitUndefined({ port: command.port }), write: (text) => outputTerminal().write(text) });
+      await runWebUI!(app, {
+        ...omitUndefined({ port: command.port, readyJson: command.readyJson }),
+        write: (text) => outputTerminal().write(text),
+      });
       await terminal?.close();
     } else {
       await terminal?.close();

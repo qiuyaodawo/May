@@ -28,6 +28,7 @@ export interface ApplicationUiOptions {
   readonly checkpoints?: (sessionId: string) => Promise<readonly import("./protocol.js").UiCheckpoint[]>;
   readonly worktrees?: () => Promise<readonly import("./protocol.js").UiWorktree[]>;
   readonly badges?: () => readonly import("./protocol.js").UiBadge[];
+  readonly contextUsage?: () => Promise<import("./protocol.js").UiContextUsage | undefined>;
   readonly readMedia?: MediaReader;
   readonly events?: AsyncIterable<{ type: string }>;
   readonly closeApplication?: boolean;
@@ -197,6 +198,7 @@ export class ApplicationUiHost implements UiHost {
     });
     const checkpoints = await this.options.checkpoints?.(viewingId);
     const worktrees = await this.options.worktrees?.();
+    const contextUsage = viewingActive ? await this.options.contextUsage?.() : undefined;
     this.assertOpen();
     if (activeId !== this.app.sessionId || running !== this.app.isRunning) {
       if (attempt < 2) return this.buildSnapshot(selectedId, attempt + 1, all);
@@ -215,6 +217,7 @@ export class ApplicationUiHost implements UiHost {
       ...(checkpoints ? { checkpoints } : {}),
       ...(worktrees ? { worktrees } : {}),
       ...(this.options.badges ? { badges: this.options.badges() } : {}),
+      ...(contextUsage ? { contextUsage } : {}),
       selectedId: viewingId,
       activeId,
       blocks: all ? [...projected.blocks.values()] : page.items,

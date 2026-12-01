@@ -219,8 +219,7 @@
     "packages/ui/web/src/inspector.ts": 1,
     "packages/ui/web/src/markdown.ts": 13,
     "packages/ui/web/src/navigation.ts": 1,
-    "packages/ui/web/src/reading.ts": 4,
-    "packages/ui/web/src/workspace.ts": 1
+    "packages/ui/web/src/reading.ts": 4
   },
   "testPromiseSetTimeout": {
     "apps/maybeclaw/test/gateway-management.test.mjs": [

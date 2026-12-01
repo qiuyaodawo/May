@@ -49,6 +49,26 @@ export function createMaybeCodeWebHost(
     ...(app.getForkPoints ? { forkPoints: (sessionId: string) => app.getForkPoints!(sessionId) } : {}),
     ...(app.getCheckpoints ? { checkpoints: (sessionId: string) => app.getCheckpoints!(sessionId) } : {}),
     ...(app.getWorktrees ? { worktrees: () => app.getWorktrees!() } : {}),
+    contextUsage: async () => {
+      try {
+        const inspection = await app.application.inspectContext();
+        if (!inspection) return undefined;
+        const maxTokens = inspection.contextWindowTokens ?? inspection.inputBudgetTokens;
+        const percent =
+          inspection.usageRatio !== undefined
+            ? Math.min(100, Math.max(0, inspection.usageRatio * 100))
+            : maxTokens !== undefined && maxTokens > 0
+              ? Math.min(100, Math.max(0, (inspection.effectiveTokens / maxTokens) * 100))
+              : undefined;
+        return omitUndefined({
+          usedTokens: inspection.effectiveTokens,
+          maxTokens,
+          percent,
+        });
+      } catch {
+        return undefined;
+      }
+    },
     badges: () => (app.permissionMode === "yolo" ? [{ label: "YOLO · Auto-approve", tone: "warning" }] : []),
     concurrentCommands: ["console.execute", "console.action", "mcp.respond", "console.cancel", "message.submit"],
     interactionCommands: ["mcp.respond", "console.cancel", "console.execute"],
@@ -256,17 +276,29 @@ export async function startMaybeCodeWebUI(app: MaybeCodeController, options: { t
 
 export async function runMaybeCodeWebUI(
   app: MaybeCodeController,
-  options: { port?: number; write: (text: string) => void },
+  options: { port?: number; readyJson?: boolean; write: (text: string) => void },
 ): Promise<void> {
   const token = process.env.MAYBECODE_CONTROL_TOKEN ?? "";
   if (!token) {
     await app.close();
     throw new Error("Set MAYBECODE_CONTROL_TOKEN (32..256 printable ASCII characters) before starting --ui web.");
   }
-  const server = await startMaybeCodeWebUI(app, omitUndefined({ token, port: options.port }));
-  options.write(
-    `MaybeCode Web UI: ${server.url}\nEnter MAYBECODE_CONTROL_TOKEN in the connection dialog. Closing a browser tab does not stop the agent. Ctrl+C stops the host.\n`,
-  );
+  const host = createMaybeCodeWebHost(app);
+  const server = await startMaybeCodeWebServer(host, omitUndefined({ token, port: options.port }));
+  if (options.readyJson) {
+    options.write(
+      `${JSON.stringify({
+        type: "maybecode.web.ready",
+        url: server.url,
+        hostId: host.hostId,
+        workspace: app.workspace,
+      })}\n`,
+    );
+  } else {
+    options.write(
+      `MaybeCode Web UI: ${server.url}\nEnter MAYBECODE_CONTROL_TOKEN in the connection dialog. Closing a browser tab does not stop the agent. Ctrl+C stops the host.\n`,
+    );
+  }
   let closing: Promise<void> | undefined;
   let closingFailure: unknown;
   const stop = () => {
@@ -276,11 +308,21 @@ export async function runMaybeCodeWebUI(
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  if (options.readyJson) {
+    process.stdin.resume();
+    process.stdin.once("end", stop);
+    process.stdin.once("close", stop);
+  }
   try {
     await server.closed;
   } finally {
     process.removeListener("SIGINT", stop);
     process.removeListener("SIGTERM", stop);
+    if (options.readyJson) {
+      process.stdin.removeListener("end", stop);
+      process.stdin.removeListener("close", stop);
+      process.stdin.pause();
+    }
     stop();
     await closing;
     if (closingFailure !== undefined) throw closingFailure;

@@ -54,8 +54,23 @@ Remove-Item Env:\MAYBECODE_CONTROL_TOKEN
 ```
 
 `--continue` and `--resume` select Session history as in the terminal.
-`--port` requires `--ui web`; `0` selects an available port. The default interface
-is `retained` TUI. Tokens are not written to browser storage or static assets.
+Both `--port` and `--ready-json` require `--ui web`; `--port 0` selects an available
+port, and `--ready-json` emits a single JSON readiness line on stdout and exits cleanly
+when stdin closes so local launchers such as the desktop client can supervise the host.
+The default interface is `retained` TUI. Tokens are not written to browser storage or static assets.
+
+### Start the MaybeCode desktop client
+
+The Electron desktop client (`apps/maybecode-desktop`) reuses `@sortedyuan/web-ui` directly and supervises one isolated `maybecode --ui web --port 0 --ready-json` host process per workspace:
+
+```powershell
+pnpm maybecode:desktop
+```
+
+- The left Project Rail manages multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens.
+- Attach to external loopback `/web` ticket URLs or local URL + token pairs; detaching never stops the external CLI host.
+- Dragging local code files or folders into the window adds `@path` reference chips above the composer (image files are skipped for path injection), alongside `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+,`, and `Ctrl/Cmd+1..9` shortcuts.
+- Only workspace lists, window geometry, and preferences are persisted locally (`~/.may-dev/desktop/` in development, `~/.may/desktop/` when packaged, overridable via `MAYBECODE_DESKTOP_DATA_DIR`); control tokens and provider credentials are never written to disk.
 
 ### Start MaybeClaw
 
@@ -121,9 +136,10 @@ recorded commit. Forking requires recoverable Session state; worktree creation
 also requires a recorded file version. In-progress messages cannot be selected.
 
 **本轮文件变化** shows that reply's changes. Header **查看文件变化** provides
-Session-wide and current-workspace comparisons. Added, modified, deleted and
-binary files have explicit states; text diffs support search and change navigation.
-Uncommitted changes are labeled as current workspace content.
+Session-wide and current-workspace comparisons. The diff viewer uses a split file list
+and dual line-number gutters; added, modified, deleted and binary files have explicit
+states, and text diffs support search and change navigation. Uncommitted changes are
+labeled as current workspace content.
 
 To restore a file, select **预览恢复**, inspect the restoration diff, then select
 **确认恢复文件**. A manual change after preview causes a conflict and prevents
@@ -278,8 +294,11 @@ product extensions together.
 with icons, labels, titles, badges, actions and disabled state. `onNew` and
 `newLabel` customize creation. At `max-width: 760px`, navigation uses an overlay;
 hidden panels are inert and `aria-hidden`, Escape/backdrop closes them, and focus
-returns to the toggle. Tab/Shift+Tab remains within the open panel. Themes follow
-the OS. Browser text currently uses Chinese.
+returns to the toggle. Tab/Shift+Tab remains within the open panel. Appearance
+defaults to the OS preference; the sidebar footer switches between light, dark and
+system modes as well as Slate and Mono palettes, desktop layouts support draggable
+sidebar and details panel widths, and the composer renders a context usage ring when
+the host supplies `snapshot.contextUsage`. Browser text currently uses Chinese.
 
 ## Protocol v1 and limits
 
@@ -333,7 +352,11 @@ pnpm --filter @sortedyuan/web-ui test:browser
 ```
 
 These checks include resource paging/search, additions/deletions/renames, retained
-page state and expired cursors. Browser work stays under ignored `.test-output/web-ui/`.
+page state and expired cursors. The desktop client can also be verified via
+`pnpm --filter @sortedyuan/maybecode-desktop test` and
+`pnpm --filter @sortedyuan/maybecode-desktop test:browser` for workspace persistence,
+same-origin reverse proxy enforcement, host supervision, attach/detach isolation, and
+desktop shell interactions. Browser work stays under ignored `.test-output/web-ui/`.
 Checks that require configured providers have separate prerequisites:
 
 | Check                                      | Required flags and command                                                                                                                                   |

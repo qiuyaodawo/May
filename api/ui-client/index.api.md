@@ -60,6 +60,8 @@ export interface UiBlock {
     // (undocumented)
     readonly diagnostic?: UiDiagnostic;
     // (undocumented)
+    readonly durationMs?: number;
+    // (undocumented)
     readonly id: string;
     // (undocumented)
     readonly input?: string;
@@ -73,6 +75,8 @@ export interface UiBlock {
     readonly reasoning?: string;
     // (undocumented)
     readonly runId?: string;
+    // (undocumented)
+    readonly startedAt?: number;
     // (undocumented)
     readonly status?: UiBlockStatus;
     // (undocumented)
@@ -206,6 +210,18 @@ export interface UiCompletion {
     readonly label: string;
     // (undocumented)
     readonly value: string;
+}
+
+// @public (undocumented)
+export interface UiContextUsage {
+    // (undocumented)
+    readonly compacting?: boolean;
+    // (undocumented)
+    readonly maxTokens?: number;
+    // (undocumented)
+    readonly percent?: number;
+    // (undocumented)
+    readonly usedTokens?: number;
 }
 
 // @public (undocumented)
@@ -480,6 +496,8 @@ export interface UiSnapshot {
     // (undocumented)
     readonly choices: readonly UiChoice[];
     readonly commands: readonly string[];
+    // (undocumented)
+    readonly contextUsage?: UiContextUsage;
     // (undocumented)
     readonly controls?: UiControls;
     // (undocumented)

@@ -166,7 +166,14 @@ export function createResourceList(
         state.connection !== "connected" ||
         (snapshot?.product.resourceKind === "session" && !has("session.activate") && resource.id !== snapshot.activeId);
       if (resource.id === snapshot?.selectedId) item.setAttribute("aria-current", "page");
-      item.append(icon(resource.kind === "task" ? "task" : "code"), element("span", "resource-title", resource.title));
+      if (resource.status !== "idle") {
+        const dot = element("span", `resource-dot ${resource.status}`);
+        dot.setAttribute("aria-hidden", "true");
+        item.append(dot);
+      } else {
+        item.append(icon(resource.kind === "task" ? "task" : "code"));
+      }
+      item.append(element("span", "resource-title", resource.title));
       if (resource.status !== "idle")
         item.append(element("span", `resource-status ${resource.status}`, statusLabel(resource.status)));
       item.title = resource.title;

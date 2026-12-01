@@ -22,6 +22,7 @@ Options:
   --no-yolo            Use normal approvals, overriding configuration
   --ui <name>          UI implementation: retained (default) or web
   --port <number>      Local Web UI port (default: 3940; requires --ui web)
+  --ready-json         Emit one ready JSON line and exit on stdin EOF (requires --ui web)
   -c, --continue       Continue the most recent session for this workspace
   -r, --resume <id>    Resume a specific session (--session is an alias)
   -h, --help           Show this help
@@ -52,6 +53,7 @@ export interface MaybeCodeStartCommand {
   readonly autoResume: boolean;
   readonly ui: MaybeCodeUI;
   readonly port?: number;
+  readonly readyJson?: boolean;
 }
 
 export type MaybeCodeUI = "retained" | "web";
@@ -100,6 +102,7 @@ export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
   let sessionId: string | undefined;
   let ui: MaybeCodeUI | undefined;
   let port: number | undefined;
+  let readyJson: boolean | undefined;
   let continueLatest = false;
   let permissionMode: MaybeCodePermissionMode | undefined;
 
@@ -144,6 +147,11 @@ export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
       port = Number(value);
       continue;
     }
+    if (argument === "--ready-json") {
+      if (readyJson) throw new MaybeCodeUsageError("--ready-json may only be specified once");
+      readyJson = true;
+      continue;
+    }
     if (argument === "--resume" || argument === "-r" || argument === "--session") {
       sessionId = setOption("--resume", sessionId, readValue(args, ++index, "--resume"));
       continue;
@@ -161,6 +169,7 @@ export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
     throw new MaybeCodeUsageError("--continue and --resume cannot be used together");
   }
   if (port !== undefined && ui !== "web") throw new MaybeCodeUsageError("--port requires --ui web");
+  if (readyJson && ui !== "web") throw new MaybeCodeUsageError("--ready-json requires --ui web");
 
   return omitUndefined({
     type: "start",
@@ -168,6 +177,7 @@ export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
     autoResume: continueLatest,
     ui: ui ?? "retained",
     port,
+    readyJson,
     workspace,
     configPath,
     model,

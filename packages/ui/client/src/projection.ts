@@ -348,6 +348,15 @@ export class UiProjection {
       let status: UiBlockStatus = event.type === "tool.completed" ? "completed" : "running";
       if (event.type === "tool.failed")
         status = sessionToolFailureStatus(event.error, previous?.approval?.status === "cancelled");
+      const timestamp = typeof event.timestamp === "number" ? event.timestamp : undefined;
+      const startedAt =
+        previous?.startedAt ?? (event.type === "tool.started" && timestamp !== undefined ? timestamp : undefined);
+      const durationMs =
+        (event.type === "tool.completed" || event.type === "tool.failed") &&
+        startedAt !== undefined &&
+        timestamp !== undefined
+          ? Math.max(0, timestamp - startedAt)
+          : previous?.durationMs;
       const text =
         event.type === "tool.completed"
           ? displayValue(event.output)
@@ -364,6 +373,8 @@ export class UiProjection {
         input: displayValue(event.call.input),
         text,
         status,
+        ...(startedAt === undefined ? {} : { startedAt }),
+        ...(durationMs === undefined ? {} : { durationMs }),
         ...(event.type === "tool.completed" && event.content ? { content: this.content(event.content) } : {}),
         ...(event.type === "tool.failed" ? { diagnostic: diagnostic(event.error) } : {}),
         ...(event.type === "tool.progress" ? { progress: bounded(event.message) } : {}),
