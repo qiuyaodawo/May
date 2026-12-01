@@ -16,6 +16,33 @@ export interface WindowsTerminationOptions {
   readonly spawnTaskkill?: (pid: number, timeoutMs: number) => ChildProcess;
 }
 
+export interface ProcessGroupMember {
+  readonly pid: number;
+  readonly stat: string;
+}
+
+export interface TerminateHostProcessOptions {
+  readonly platform?: NodeJS.Platform;
+  readonly kill?: (pid: number, signal: NodeJS.Signals) => void;
+  readonly runCommand?: typeof runBoundedCommand;
+  readonly waitForExit?: (pid: number, options?: ProcessGroupWaitOptions) => Promise<void>;
+}
+
+export function parseProcessGroupMembers(stdout: string, pgid: number): ProcessGroupMember[] {
+  const members: ProcessGroupMember[] = [];
+  for (const line of stdout.split(/\r?\n/u)) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/u.exec(line);
+    if (!match) continue;
+    const memberPid = Number(match[1]);
+    const memberPgid = Number(match[2]);
+    const stat = match[3];
+    if (memberPgid === pgid && Number.isSafeInteger(memberPid) && memberPid > 0 && stat !== undefined) {
+      members.push({ pid: memberPid, stat });
+    }
+  }
+  return members;
+}
+
 let activeHostProcessCloseTimeoutMs = DEFAULT_TERMINATION_TIMEOUT_MS;
 const abandonedChildListeners = new WeakMap<ChildProcess, Set<(error: unknown) => void>>();
 
@@ -230,16 +257,89 @@ export async function terminateWindowsProcessTree(pid: number, options: WindowsT
   );
 }
 
-export async function terminateHostProcess(pid: number, timeoutMs = DEFAULT_TERMINATION_TIMEOUT_MS): Promise<void> {
-  if (process.platform === "win32") {
+async function terminateMacosProcessGroupOnEperm(
+  pid: number,
+  timeoutMs: number,
+  deadline: number,
+  kill: (targetPid: number, signal: NodeJS.Signals) => void,
+  runCommand: typeof runBoundedCommand,
+): Promise<boolean> {
+  const remainingBeforePs = deadline - performance.now();
+  if (remainingBeforePs <= 0) {
+    throw new CodingToolError(
+      "CODING_EXECUTION_TERMINATION_TIMEOUT",
+      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+    );
+  }
+  let stdout: string;
+  try {
+    stdout = await runCommand(
+      "/bin/ps",
+      ["-A", "-o", "pid=,pgid=,stat="],
+      remainingBeforePs,
+      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+    );
+  } catch (psError) {
+    if (psError instanceof CodingToolError && psError.code === "CODING_EXECUTION_TERMINATION_TIMEOUT") {
+      throw psError;
+    }
+    if (deadline - performance.now() <= 0) {
+      throw new CodingToolError(
+        "CODING_EXECUTION_TERMINATION_TIMEOUT",
+        `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+        { cause: psError },
+      );
+    }
+    throw psError;
+  }
+  const members = parseProcessGroupMembers(stdout, pid);
+  if (members.length === 0) return false;
+  for (const member of members) {
+    if (member.stat.startsWith("Z")) continue;
+    try {
+      kill(member.pid, "SIGKILL");
+    } catch (memberError) {
+      if (hasErrorCode(memberError, "ESRCH")) continue;
+      if (hasErrorCode(memberError, "EPERM") && member.stat.includes("E")) continue;
+      throw memberError;
+    }
+  }
+  return true;
+}
+
+export async function terminateHostProcess(
+  pid: number,
+  timeoutMs = DEFAULT_TERMINATION_TIMEOUT_MS,
+  options: TerminateHostProcessOptions = {},
+): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32") {
     await terminateWindowsProcessTree(pid, { timeoutMs });
     return;
   }
+  const kill =
+    options.kill ??
+    ((targetPid: number, signal: NodeJS.Signals) => {
+      process.kill(targetPid, signal);
+    });
+  const runCommand = options.runCommand ?? runBoundedCommand;
+  const waitForExit = options.waitForExit ?? waitForProcessGroupExit;
+  const deadline = performance.now() + timeoutMs;
+  let shouldWait = true;
   try {
-    process.kill(-pid, "SIGKILL");
+    kill(-pid, "SIGKILL");
   } catch (error) {
     if (hasErrorCode(error, "ESRCH")) return;
-    throw error;
+    if (platform !== "darwin" || !hasErrorCode(error, "EPERM")) throw error;
+    shouldWait = await terminateMacosProcessGroupOnEperm(pid, timeoutMs, deadline, kill, runCommand);
   }
-  await waitForProcessGroupExit(pid, { timeoutMs });
+  if (!shouldWait) return;
+  const remainingMs = deadline - performance.now();
+  if (remainingMs <= 0) {
+    throw new CodingToolError(
+      "CODING_EXECUTION_TERMINATION_TIMEOUT",
+      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+    );
+  }
+  await waitForExit(pid, { timeoutMs: remainingMs });
 }
