@@ -115,6 +115,10 @@ CLI 按需加载选中的命令和界面。图片需要处理时加载图片编�
 工具获得权限后，在执行之前初始化 Git 并准备 checkpoint。只读请求不创建 checkpoint。
 尚未建立 Git 版本的工作区显示“Git 尚未准备”。
 
+查看没有检查点的只读运行，或只执行过只读请求的 Session 时，文件变化视图显示“没有文件变化”。
+可以在 Web 界面查看，也可以执行 `/changes run <run-id>` 或 `/changes session`。
+比较当前工作区的文件变化需要一个 Git 提交作为起始版本。
+
 每次启动默认创建新的 Session。正常退出时，MaybeCode 删除本次运行创建且没有提交消息、
 排队消息、Run 或 goal 的 Session；重新启动后，这些 Session 不再出现在 `/resume` 中。
 输入框中尚未提交的内容不会保留 Session。恢复的 Session 和通过 `/fork` 创建的 Session

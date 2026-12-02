@@ -136,6 +136,11 @@ Git initialization and checkpoint preparation occur immediately before the first
 approved tool that may modify workspace files. Read-only requests create no checkpoint.
 A workspace without a Git version displays “Git 尚未准备”.
 
+The file changes viewer shows an empty result for a read-only run with no checkpoint,
+or for a Session that has only executed read-only requests. These results are available
+in the Web UI and through `/changes run <run-id>` or `/changes session`. Comparing the
+current workspace requires a Git commit as the starting version.
+
 Each launch creates a new Session by default. On normal exit, MaybeCode deletes
 Sessions created during that launch that have no submitted messages, queued
 messages, Runs, or goals. These Sessions no longer appear in `/resume` after restarting.

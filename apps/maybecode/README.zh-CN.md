@@ -125,7 +125,8 @@ docker pull nixery.dev/shell/git/ripgrep/util-linux
 
 `/fork` 根据完整回复创建会话分支，可以使用当前目录或新的 worktree。
 `/worktrees` 查看和管理工作目录。`/changes` 查看当前或指定请求、会话、commit
-的文件变化。恢复文件需要预览和确认。
+的文件变化。没有检查点的只读运行和只执行过只读请求的会话显示“没有文件变化”。
+恢复文件需要预览和确认。
 
 `apps.maybecode.git.autoCommit: false` 关闭自动提交，`readOnly: true` 限制项目
 修改，`git: false` 关闭项目 Git 管理。存储目录需要位于项目仓库之外。

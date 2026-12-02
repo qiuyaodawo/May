@@ -143,7 +143,8 @@ export class MaybeCodeWebCommands {
       }
       if (command.name === "changes.view") {
         commandArgs(command, ["scope"], ["runId", "commit"]);
-        if (!this.app.getChanges || !["run", "session", "workspace"].includes(command.args.scope!))
+        if (!this.app.getChanges) throw new UiError(400, "当前宿主无法查看文件变化。");
+        if (!["run", "session", "workspace"].includes(command.args.scope!))
           throw new UiError(400, "文件变化范围无效。");
         return {
           diff: await this.app.getChanges({

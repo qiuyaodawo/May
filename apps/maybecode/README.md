@@ -155,8 +155,10 @@ restoration. Completed Goals save their final file checkpoint after host
 verification, including Runs yielded for Goal scheduling.
 
 `/changes` browses current changes. Use `/changes run <run-id>`, `/changes session`
-or `/changes commit <commit>` for other comparisons. The keyboard viewer selects
-files, searches text and navigates diff hunks. `R` previews restoring a selected
+or `/changes commit <commit>` for other comparisons. Read-only runs and Sessions
+with only read-only requests display an empty result when they have no checkpoints.
+The keyboard viewer selects files, searches text and navigates diff hunks.
+`R` previews restoring a selected
 file from a run checkpoint, and `Y` confirms the preview. Changed files invalidate
 the preview. Web UI offers the same fork, diff and restore actions. Every frontend
 displays the current branch, including detached HEAD and Git errors.

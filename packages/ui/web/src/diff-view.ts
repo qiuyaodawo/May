@@ -89,14 +89,10 @@ export function renderDiffView(
 
   const header = element("div", "diff-view-header");
   const titleBlock = element("div", "diff-view-title-block");
-  titleBlock.append(
-    element("h2", "", diff.title),
-    element(
-      "p",
-      "checkpoint-version",
-      `${diff.from?.slice(0, 12) ?? "初始版本"} → ${diff.uncommitted ? "当前未提交变化" : (diff.to?.slice(0, 12) ?? "目标版本")}`,
-    ),
-  );
+  titleBlock.append(element("h2", "", diff.title));
+  const target = diff.uncommitted ? "当前未提交变化" : diff.to?.slice(0, 12);
+  if (diff.from && target)
+    titleBlock.append(element("p", "checkpoint-version", `${diff.from.slice(0, 12)} → ${target}`));
 
   const scopes = element("div", "diff-scopes");
   for (const [scope, label] of [

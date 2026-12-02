@@ -2,6 +2,7 @@ import { executeMcpCommand } from "./mcp-commands.js";
 import { executeGoalCommand } from "./goal-commands.js";
 import { executeDelegationCommand } from "./delegation-commands.js";
 import type { MaybeCodeController } from "./controller.js";
+import { MaybeCodeUsageError } from "./errors.js";
 import {
   MAYBECODE_SLASH_COMMANDS,
   isCompactionStrategy,
@@ -33,7 +34,7 @@ export async function executeMaybeCodeSlashCommand(
       return { type: "fork.selection.requested", points: await controller.getForkPoints() };
     }
     case "/changes": {
-      if (!controller.getChanges) throw new Error("Git checkpoints are unavailable in this host");
+      if (!controller.getChanges) throw new MaybeCodeUsageError("当前宿主无法查看文件变化。");
       const [scope = "workspace", value] = arguments_;
       if (
         arguments_.length > 2 ||

@@ -154,9 +154,11 @@ export class WorkspaceDiffViewer implements InteractiveComponent {
       (value, file) => ({ additions: value.additions + file.additions, deletions: value.deletions + file.deletions }),
       { additions: 0, deletions: 0 },
     );
+    const target = this.diff.uncommitted ? "当前未提交变化" : this.diff.to?.slice(0, 12);
+    const version = this.diff.from && target ? `${this.diff.from.slice(0, 12)} → ${target} · ` : "";
     const header = [
       sanitizeTerminalText(this.diff.title),
-      `${this.diff.from?.slice(0, 12) ?? "初始版本"} → ${this.diff.uncommitted ? "当前未提交变化" : (this.diff.to?.slice(0, 12) ?? "目标版本")} · ${this.diff.files.length} 个文件 · +${totals.additions} -${totals.deletions}`,
+      `${version}${this.diff.files.length} 个文件 · +${totals.additions} -${totals.deletions}`,
       "",
     ];
     let body: string[];
@@ -182,11 +184,13 @@ export class WorkspaceDiffViewer implements InteractiveComponent {
     }
     const footer = this.diff.restorePreviewId
       ? "恢复预览 · Y 确认恢复文件 · Esc 返回或取消"
-      : this.mode === "files"
-        ? `↑↓ 选择文件 · Enter 查看 diff${this.options.onRestore ? " · R 预览恢复" : ""} · Esc 关闭`
-        : this.mode === "search"
-          ? `搜索：${sanitizeTerminalText(this.query)} · Enter 查找 · Esc 取消`
-          : `↑↓ 滚动 · PgUp/PgDn 翻页 · / 搜索 · N 下一处匹配 · ] 下一处修改${this.options.onRestore ? " · R 预览恢复" : ""} · Esc 文件列表`;
+      : this.diff.files.length === 0
+        ? "Esc 关闭"
+        : this.mode === "files"
+          ? `↑↓ 选择文件 · Enter 查看 diff${this.options.onRestore ? " · R 预览恢复" : ""} · Esc 关闭`
+          : this.mode === "search"
+            ? `搜索：${sanitizeTerminalText(this.query)} · Enter 查找 · Esc 取消`
+            : `↑↓ 滚动 · PgUp/PgDn 翻页 · / 搜索 · N 下一处匹配 · ] 下一处修改${this.options.onRestore ? " · R 预览恢复" : ""} · Esc 文件列表`;
     return new Text(
       [...header, ...body, footer, this.busy ? "正在处理文件版本…" : sanitizeTerminalText(this.notice)].join("\n"),
       { wrap: false },

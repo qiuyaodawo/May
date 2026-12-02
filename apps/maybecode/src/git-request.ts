@@ -17,6 +17,8 @@ export const gitRequestService = defineService<GitRequestController>({
   scope: "application",
 });
 
+export const GIT_CHECKPOINT_PREPARATION_FAILED = "Git checkpoint preparation failed";
+
 /** 一个请求的主 Agent、子 Agent 和 Goal 验证共用准备状态。 */
 export class GitRequestController {
   private active: { sessionId: string; runId: string; preparation?: Promise<GitRoundLease | undefined> } | undefined;
@@ -43,7 +45,7 @@ export class GitRequestController {
     try {
       await request.preparation;
     } catch (error) {
-      throw new FatalToolExecutionError("Git checkpoint preparation failed", { cause: error });
+      throw new FatalToolExecutionError(GIT_CHECKPOINT_PREPARATION_FAILED, { cause: error });
     }
     execution.context.signal.throwIfAborted();
   };

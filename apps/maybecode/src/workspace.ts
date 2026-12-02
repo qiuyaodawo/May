@@ -66,6 +66,7 @@ import type { BaseWorkspace, WorkspaceState } from "./workspace-state.js";
 import { openWorkspaceConfiguration } from "./workspace-configuration.js";
 import { unknownReasoningEffort, withModelConfiguration } from "./model-transition.js";
 import { workspaceForkPoints } from "./session-navigation.js";
+import { readWorkspaceChanges } from "./workspace-changes.js";
 import { MaybeCodeWorkspaceMcp } from "./workspace-mcp.js";
 
 export interface MaybeCodeModelConfiguration {
@@ -306,12 +307,14 @@ export class MaybeCodeWorkspace implements MaybeCodeController {
     sessionId: string,
     runId: string,
   ): Promise<import("@sortedyuan/may/application/git-workspace").GitCheckpoint | undefined> {
-    if (!this.git) return undefined;
+    const git = this.git;
+    if (!git) return undefined;
     const seen = new Set<string>();
     while (!seen.has(sessionId)) {
       seen.add(sessionId);
-      const checkpoint = await this.git.checkpointByRun(sessionId, runId);
+      const checkpoint = await git.checkpointByRun(sessionId, runId);
       if (checkpoint) return checkpoint;
+      if (seen.size > 1 && !(await this.listSessions()).some((session) => session.id === sessionId)) return undefined;
       const created = (await this.manager.readSessionHistory(sessionId))[0];
       if (created?.type !== "session.created" || !created.fork) return undefined;
       sessionId = created.fork.sessionId;
@@ -371,41 +374,12 @@ export class MaybeCodeWorkspace implements MaybeCodeController {
     readonly runId?: string;
     readonly commit?: string;
   }): Promise<UiWorkspaceDiff> {
-    const git = this.requireGit();
-    const checkpoints = await git.checkpoints(this.sessionId);
-    let from: string | undefined;
-    let to: string | undefined;
-    if (query.scope === "run") {
-      if (!query.runId) throw new Error("Run changes require a runId");
-      const checkpoint = await this.checkpointForRun(this.sessionId, query.runId);
-      from = checkpoint?.fromCommit;
-      to = checkpoint?.status === "uncommitted" || checkpoint?.status === "failed" ? undefined : checkpoint?.commit;
-    } else if (query.scope === "session") {
-      const last = checkpoints[checkpoints.length - 1];
-      from = checkpoints[0]?.commit;
-      to = last?.status === "uncommitted" || last?.status === "failed" ? undefined : last?.commit;
-    } else from = query.commit ?? (await git.status()).commit;
-    if (!from) throw new Error("Git comparison has no available initial version");
-    const diff = await git.diff({ from, ...(to ? { to } : {}) });
-    const files = diff.files.map((file) => ({
-      path: file.path,
-      ...(file.previousPath ? { previousPath: file.previousPath } : {}),
-      status: file.status === "typechanged" || file.status === "unknown" ? ("modified" as const) : file.status,
-      binary: file.binary,
-      additions: file.insertions,
-      deletions: file.deletions,
-      patch: file.patch,
-    }));
-    return {
-      scope: query.scope,
-      title:
-        query.scope === "run" ? "本轮文件变化" : query.scope === "session" ? "Session 文件变化" : "当前工作区文件变化",
-      from: diff.from,
-      ...(diff.to ? { to: diff.to } : {}),
-      ...(query.runId ? { runId: query.runId } : {}),
-      uncommitted: !diff.to,
-      files,
-    };
+    const sessionId = this.sessionId;
+    return readWorkspaceChanges(this.git, query, {
+      sessionId,
+      readHistory: () => this.manager.readSessionHistory(sessionId),
+      checkpointForRun: (runId) => this.checkpointForRun(sessionId, runId),
+    });
   }
 
   async previewRestore(runId: string, paths: readonly string[]): Promise<{ previewId: string; diff: UiWorkspaceDiff }> {
