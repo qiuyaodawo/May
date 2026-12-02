@@ -67,7 +67,7 @@ The Electron desktop client (`apps/maybecode-desktop`) reuses `@sortedyuan/web-u
 pnpm maybecode:desktop
 ```
 
-- The left Project Rail manages multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens.
+- The unified sidebar includes a top workspace switcher for managing multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens.
 - Attach to external loopback `/web` ticket URLs or local URL + token pairs; detaching never stops the external CLI host.
 - Dragging local code files or folders into the window adds `@path` reference chips above the composer (image files are skipped for path injection), alongside `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+,`, and `Ctrl/Cmd+1..9` shortcuts.
 - Only workspace lists, window geometry, and preferences are persisted locally (`~/.may-dev/desktop/` in development, `~/.may/desktop/` when packaged, overridable via `MAYBECODE_DESKTOP_DATA_DIR`); control tokens and provider credentials are never written to disk.
@@ -292,11 +292,12 @@ product extensions together.
 
 `WebUiOptions.navigation` or `createNavigation()` supplies groups of typed items
 with icons, labels, titles, badges, actions and disabled state. `onNew` and
-`newLabel` customize creation. At `max-width: 760px`, navigation uses an overlay;
+`newLabel` customize creation, and `sidebarHeader` and `sidebarFooterActions` let
+host shells such as the desktop client embed custom sidebar header and footer controls. At `max-width: 760px`, navigation uses an overlay;
 hidden panels are inert and `aria-hidden`, Escape/backdrop closes them, and focus
 returns to the toggle. Tab/Shift+Tab remains within the open panel. Appearance
 defaults to the OS preference; the sidebar footer switches between light, dark and
-system modes as well as Slate and Mono palettes, desktop layouts support draggable
+system modes, desktop layouts support draggable
 sidebar and details panel widths, and the composer renders a context usage ring when
 the host supplies `snapshot.contextUsage`. Browser text currently uses Chinese.
 

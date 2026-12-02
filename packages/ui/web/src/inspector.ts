@@ -70,6 +70,19 @@ export function createInspector(
     }
     root.append(tabs);
     if (field === "overview") {
+      if (selected.runId || selected.toolCallId || selected.durationMs !== undefined) {
+        const meta = element("dl", "inspector-meta");
+        if (selected.runId) meta.append(element("dt", "", "Run ID"), element("dd", "", selected.runId));
+        if (selected.toolCallId) meta.append(element("dt", "", "Call ID"), element("dd", "", selected.toolCallId));
+        if (selected.durationMs !== undefined) {
+          const duration =
+            selected.durationMs < 1_000
+              ? `${Math.round(selected.durationMs)}ms`
+              : `${(selected.durationMs / 1_000).toFixed(1)}s`;
+          meta.append(element("dt", "", "耗时"), element("dd", "", duration));
+        }
+        root.append(meta);
+      }
       const node = transcriptBlock(selected, extensions, {
         state,
         command: client.command.bind(client),

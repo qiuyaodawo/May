@@ -3,48 +3,55 @@
 .connect-dialog {
   width: min(440px, calc(100% - 28px));
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xl);
-  padding: 24px;
+  border-radius: var(--radius-lg);
+  padding: 20px;
   background: var(--card);
   color: var(--ink);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-float);
 }
 .connect-dialog::backdrop,
 .workspace-dialog::backdrop {
-  background: rgba(8, 10, 18, 0.62);
+  background: var(--backdrop-scrim);
 }
 .connect-dialog h2 {
   font-size: 18px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   margin-bottom: 8px;
 }
 .connect-dialog p {
   font-size: 13px;
-  color: var(--muted);
-  line-height: 1.65;
-  margin-bottom: 18px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+  margin-bottom: 16px;
 }
 .field-label {
   display: block;
   font-size: 13px;
   font-weight: 500;
+  color: var(--ink-secondary);
   margin-bottom: 6px;
 }
 .token-input {
   width: 100%;
   background: var(--bg);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
   font-size: 13px;
-  margin-bottom: 14px;
+  color: var(--ink);
+  margin-bottom: 12px;
+}
+.token-input:focus {
+  border-color: var(--ink-secondary);
+  outline: none;
 }
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 .dialog-error {
   color: var(--danger) !important;
@@ -52,7 +59,7 @@
   margin: 6px 0 0 !important;
 }
 
-/* MaybeClaw structured dialogs (preserved & harmonized) */
+/* MaybeClaw structured dialogs */
 .gateway-dialog {
   max-width: min(42rem, calc(100vw - 24px));
   max-height: min(90vh, 620px);
@@ -62,6 +69,7 @@
   border: 1px solid var(--line-strong);
   background: var(--card);
   color: var(--ink);
+  box-shadow: var(--shadow-float);
 }
 .gateway-dialog-form {
   padding: 20px;
@@ -70,16 +78,26 @@
   overflow-x: hidden;
   width: 100%;
 }
+.gateway-dialog-form select {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--ink);
+  margin-top: 4px;
+}
 .gateway-summary-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 9px 12px;
   background: var(--surface);
   border-radius: var(--radius-md);
-  margin: 10px 0 14px;
+  margin: 10px 0 12px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--ink-secondary);
   border: 1px solid var(--line);
 }
 .gateway-card {
@@ -104,8 +122,8 @@
 }
 .gateway-card-meta {
   font-size: 12px;
-  color: var(--muted);
-  line-height: 1.6;
+  color: var(--ink-secondary);
+  line-height: 1.55;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -116,7 +134,7 @@
   margin-top: 10px;
 }
 .gateway-diag {
-  margin: 14px 0 8px;
+  margin: 12px 0 6px;
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
@@ -137,29 +155,31 @@
   gap: 4px;
   font-size: 12px;
   font-weight: 500;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--line);
   background: var(--surface);
-  color: var(--ink);
+  color: var(--ink-secondary);
 }
 
 /* Workspace Git status, Fork & Diff review */
 .workspace-git-status {
-  font: 12px var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 12px/1.4 var(--font-mono);
   max-width: 190px;
+  flex-shrink: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted);
-  padding: 2px 8px;
+  color: var(--ink-secondary);
+  padding: 2px 7px;
   border-radius: var(--radius-sm);
   background: var(--surface);
-  border: 1px solid var(--line);
 }
 .workspace-git-status[data-status="error"] {
   color: var(--danger);
-  border-color: var(--danger-border);
   background: var(--danger-soft);
 }
 .workspace-version-actions,
@@ -168,7 +188,7 @@
 .diff-navigation {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 .reply-version-actions {
@@ -176,6 +196,7 @@
 }
 .checkpoint-version {
   font: 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -186,17 +207,17 @@
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   background: var(--card);
   color: var(--ink);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-float);
 }
 .workspace-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 .workspace-dialog-body {
-  padding: 20px;
+  padding: 18px 20px;
   overflow: auto;
   flex: 1;
   min-height: 0;
@@ -204,7 +225,7 @@
 .workspace-dialog-footer {
   display: flex;
   justify-content: flex-end;
-  padding: 12px 20px;
+  padding: 10px 20px;
   border-top: 1px solid var(--line);
   background: var(--sidebar);
 }
@@ -214,17 +235,19 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 10px;
+  margin-bottom: 8px;
 }
 .diff-view-title-block h2 {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   margin-bottom: 4px;
 }
 .diff-summary {
   font-size: 12px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   margin-bottom: 12px;
 }
@@ -239,7 +262,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   margin-bottom: 12px;
   border: 1px solid var(--warn-border);
   border-radius: var(--radius-md);
@@ -249,14 +272,14 @@
 /* Split-pane diff review layout */
 .diff-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 12px;
   align-items: start;
 }
 .diff-files {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   max-height: 58vh;
   overflow: auto;
   padding-right: 4px;
@@ -271,10 +294,10 @@
   text-align: left;
   font-size: 12px;
   font-family: var(--font-mono);
-  padding: 7px 9px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  color: var(--muted);
+  color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
 .diff-file-item:hover {
@@ -284,12 +307,11 @@
 .diff-files [aria-pressed="true"] {
   color: var(--ink);
   background: var(--surface);
-  border-color: var(--line-strong);
   font-weight: 500;
 }
 .diff-restore-trigger {
   align-self: flex-start;
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 .diff-pane {
@@ -300,14 +322,14 @@
   background: var(--bg);
 }
 .diff-navigation {
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--sidebar);
 }
 .diff-pane-path {
   font-size: 12px;
   font-family: var(--font-mono);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
   margin-right: auto;
   overflow-wrap: anywhere;
@@ -325,21 +347,21 @@
   max-height: 54vh;
   overflow: auto;
   margin: 0;
-  padding: 6px 0;
-  font: 12.5px/1.62 var(--font-mono);
+  padding: 4px 0;
+  font: 12px/1.55 var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 .workspace-patch > .diff-row {
   display: flex;
-  min-height: 1.62em;
+  min-height: 1.55em;
   white-space: pre;
 }
 .diff-gutter {
   display: inline-block;
-  width: 42px;
+  width: 40px;
   padding-right: 8px;
   text-align: right;
   color: var(--muted);
-  opacity: 0.65;
   user-select: none;
   flex-shrink: 0;
 }
@@ -356,13 +378,13 @@
   background: var(--diff-del-bg);
 }
 .diff-hunk {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--ink-secondary);
+  background: var(--surface);
 }
 .diff-match,
 .diff-current-hunk {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: 1px solid var(--ink-secondary);
+  outline-offset: -1px;
 }
 
 .fork-preview {
@@ -381,12 +403,12 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   padding: 12px 14px;
-  margin: 10px 0;
+  margin: 8px 0;
   background: var(--bg);
   overflow-wrap: anywhere;
 }
 .worktree-entry h3 {
-  font-size: 14.5px;
+  font-size: 14px;
   margin-bottom: 4px;
 }
 .worktree-path {
@@ -406,7 +428,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--line);
 }
 .image-lightbox-title {
@@ -450,6 +472,6 @@
 @media (max-width: 400px) {
   .connect-dialog {
     width: calc(100vw - 16px);
-    padding: 18px 14px;
+    padding: 16px 14px;
   }
 }

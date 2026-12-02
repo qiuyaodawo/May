@@ -206,12 +206,11 @@ test(
     assert.equal(added.name, "real-project");
 
     await page1.reload({ waitUntil: "domcontentloaded" });
-    await page1.waitForSelector(`.rail-item[data-workspace-id="${added.id}"].is-active`, { timeout: 20_000 });
+    await page1.waitForSelector(`.ws-switcher-trigger[data-workspace-id="${added.id}"]`, { timeout: 20_000 });
     await page1.waitForSelector(".workbench .composer textarea", { timeout: 20_000 });
 
-    // Switch theme to Dark + Mono AND resize sidebar via keyboard (ArrowRight x2 = +32px -> 288px)
+    // Switch theme to Dark AND resize sidebar via keyboard (248px + ArrowRight x2 = +32px -> 280px)
     await page1.locator(".theme-toggle-button").first().click(); // system -> dark
-    await page1.locator(".theme-toggle-button").nth(1).click(); // slate -> mono
     const sidebarHandle = page1.locator('.resize-handle[aria-label="调整侧边栏宽度"]');
     await sidebarHandle.focus();
     await page1.keyboard.press("ArrowRight");
@@ -226,8 +225,13 @@ test(
 
     // Wait until uiState is flushed to workspaces.json
     await until(t, async () => {
-      const content = await readFile(join(dataDir, "workspaces.json"), "utf8");
-      return content.includes('"mode":\\"dark\\"') || content.includes('"may.ui.sidebarWidth.v1": "288"');
+      try {
+        const parsed = JSON.parse(await readFile(join(dataDir, "workspaces.json"), "utf8"));
+        const theme = parsed.uiState?.["may.ui.theme.v1"] ? JSON.parse(parsed.uiState["may.ui.theme.v1"]) : null;
+        return theme?.mode === "dark" && parsed.uiState?.["may.ui.sidebarWidth.v1"] === "280";
+      } catch {
+        return false;
+      }
     });
 
     const persisted = await readFile(join(dataDir, "workspaces.json"), "utf8");
@@ -250,7 +254,7 @@ test(
     });
     page2.on("pageerror", (error) => errors2.push(error.message));
 
-    await page2.waitForSelector(`.rail-item[data-workspace-id="${added.id}"].is-active`, { timeout: 20_000 });
+    await page2.waitForSelector(`.ws-switcher-trigger[data-workspace-id="${added.id}"]`, { timeout: 20_000 });
     await page2.waitForSelector(".workbench .composer textarea", { timeout: 20_000 });
 
     const restored = await page2.evaluate(() => ({
@@ -261,8 +265,12 @@ test(
     }));
     assert.notEqual(restored.origin, securityCheck.origin, "Second launch should have a fresh loopback port");
     assert.equal(restored.mode, "dark", "Theme mode must survive full Electron restart across port change");
-    assert.equal(restored.theme, "mono", "Theme palette must survive full Electron restart across port change");
-    assert.equal(restored.sidebarWidth, "288px", "Sidebar width must survive full Electron restart across port change");
+    assert.equal(
+      restored.theme,
+      "monochrome",
+      "Theme identifier must survive full Electron restart across port change",
+    );
+    assert.equal(restored.sidebarWidth, "280px", "Sidebar width must survive full Electron restart across port change");
     assert.deepEqual(errors2, [], `Launch #2 errors: ${errors2.join("; ")}`);
 
     await app2.close();

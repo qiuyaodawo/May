@@ -32,8 +32,8 @@ export function createMaybeCodeWebHost(
       id: "maybecode",
       title: "MaybeCode",
       resourceKind: "session",
-      subtitle: "围绕你的代码工作。查看工具执行，在关键操作前确认，让每一步都有迹可循。",
-      suggestions: ["介绍这个项目的结构", "检查当前工作区的改动", "帮我定位一个问题"],
+      subtitle: "",
+      suggestions: [],
     },
     commands: [
       "model.switch",

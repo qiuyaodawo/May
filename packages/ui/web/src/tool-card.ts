@@ -99,17 +99,6 @@ export function renderToolCard(
 
   const gutter = element("div", "tool-gutter");
 
-  if (block.runId || block.toolCallId || block.durationMs !== undefined) {
-    const metaParts: string[] = [];
-    if (block.runId || block.toolCallId) {
-      metaParts.push(`运行 ${block.runId ?? "—"} · 调用 ${block.toolCallId ?? "—"}`);
-    }
-    if (block.durationMs !== undefined) {
-      metaParts.push(`耗时 ${formatDuration(block.durationMs)}`);
-    }
-    gutter.append(element("p", "execution-reference", metaParts.join(" · ")));
-  }
-
   if (block.approval) {
     gutter.append(element("p", "approval-record", approvalText(block.approval)));
   }

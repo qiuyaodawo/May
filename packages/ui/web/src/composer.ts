@@ -1,4 +1,5 @@
 import type { UiClient, UiClientState } from "@sortedyuan/ui-client";
+import { createChoiceMenu, type ChoiceMenuHandle } from "./choice-menu.js";
 import { button, element, icon } from "./components.js";
 import { createContextRing } from "./context-ring.js";
 import type { WebUiAttachmentProvider } from "./dom.js";
@@ -22,7 +23,7 @@ export function createComposer(
   const composer = element("textarea");
   composer.rows = 2;
   composer.maxLength = 16_384;
-  composer.placeholder = "描述你想完成的事…";
+  composer.placeholder = "描述任务或输入 / 命令 · Enter 发送";
   composer.setAttribute("aria-label", "消息输入");
   const toolbar = element("div", "composer-toolbar");
   const choices = element("div", "composer-choices");
@@ -48,13 +49,19 @@ export function createComposer(
   rightActions.append(contextRing.root, cancel, send);
   toolbar.append(choices, rightActions);
   form.append(composer, toolbar);
-  const composerHint = element("div", "composer-hint", "Enter 发送 · Shift + Enter 换行");
-  composerArea.append(form, composerHint);
+  composerArea.append(form);
 
   let draftKey = "new",
     selected: string | null = null;
   const drafts = new Map<string, string>();
   let choiceSignature = "";
+  let choiceMenus: ChoiceMenuHandle[] = [];
+
+  const clearChoiceMenus = (): void => {
+    for (const menu of choiceMenus) menu.dispose();
+    choiceMenus = [];
+  };
+
   function updateComposer(): void {
     const state = host.getState();
     const text = composer.value.trim();
@@ -118,6 +125,7 @@ export function createComposer(
     form,
     textarea: composer,
     dispose(): void {
+      clearChoiceMenus();
       unsubscribeAttachments?.();
     },
     select(nextSelected: string | null): void {
@@ -142,29 +150,29 @@ export function createComposer(
     update(isTask: boolean, connected: boolean): void {
       const state = host.getState();
       const snapshot = state.snapshot;
-      composer.placeholder =
-        isTask && selected
+      composer.placeholder = !connected
+        ? "需要连接本地服务"
+        : isTask && selected
           ? "当前任务已提交；新建任务以开始另一项工作"
           : isTask
-            ? "描述任务、预期结果与约束…"
-            : "描述需求、提问，或一起解决一个问题…";
+            ? "描述任务、预期结果与约束 · Enter 发送"
+            : "描述任务或输入 / 命令 · Enter 发送";
       composer.disabled = Boolean(isTask && selected);
       const choicesKey = JSON.stringify([snapshot?.choices, pending(), snapshot?.commands, state.connection]);
       if (choicesKey !== choiceSignature) {
         choiceSignature = choicesKey;
+        clearChoiceMenus();
         choices.replaceChildren();
         for (const choice of snapshot?.choices ?? []) {
-          const select = element("select", "model-select");
-          select.setAttribute("aria-label", choice.label);
-          for (const item of choice.options) {
-            const option = element("option", "", item.label);
-            option.value = item.value;
-            select.append(option);
-          }
-          select.value = choice.value;
-          select.disabled = !connected || pending() || !has(choice.command);
-          select.onchange = () => act(choice.command, { value: select.value });
-          choices.append(select);
+          const handle = createChoiceMenu({
+            label: choice.label,
+            value: choice.value,
+            options: choice.options,
+            disabled: !connected || pending() || !has(choice.command),
+            onSelect: (value) => act(choice.command, { value }),
+          });
+          choiceMenus.push(handle);
+          choices.append(handle.root);
         }
       }
       const controls = snapshot?.controls;
@@ -174,11 +182,6 @@ export function createComposer(
         : !has(isTask ? "task.cancel" : "run.cancel");
       cancel.disabled = !connected || (controls ? state.selecting : pending());
       updateComposer();
-      composerHint.textContent = !connected
-        ? "需要连接本地服务 · 不会自动发送输入"
-        : isTask && selected
-          ? "关闭页面不会中止任务 · 执行、验证与送达分别记录"
-          : "Enter 发送 · Shift + Enter 换行";
     },
   };
 }

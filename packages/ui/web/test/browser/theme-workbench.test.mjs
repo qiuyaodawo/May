@@ -16,7 +16,7 @@ import { webUiAssets } from "../../dist/assets.js";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 
 test(
-  "Open Vetta 风格工作台支持主题与色板切换、工具耗时、上下文环及宽屏带行号 Diff",
+  "Monochrome 工程工作台支持浅/深色切换、自定义无框下拉、工具耗时、上下文环及宽屏带行号 Diff",
   { timeout: 120_000 },
   async (t) => {
     const outDir = join(testOutputRoot, "web-ui-visual");
@@ -80,7 +80,7 @@ test(
       type: "input.submitted",
       message: {
         role: "user",
-        content: [{ type: "text", text: "请帮我把 Web UI 升级为 Open Vetta 风格，并检查 Diff 渲染。" }],
+        content: [{ type: "text", text: "请帮我重构 Web UI 为黑白灰工程工作台，并检查 Diff 渲染。" }],
       },
     });
     await append({ timestamp: t0 + 50, type: "run.started", runId: "run-demo-1" });
@@ -135,7 +135,7 @@ test(
           { type: "reasoning", text: "核对 tokens 与布局结构，确保兼容所有浏览器回归测试。" },
           {
             type: "text",
-            text: '已完成核心主题令牌与行级工具卡片升级：\n\n1. 新增 **Slate / Mono** 双色板与 `跟随系统 / 深色 / 浅色` 显式切换。\n2. 顶部栏收敛为 `48px`，右侧检查器与侧栏支持拖拽调宽。\n3. 工作区 Diff 视图升级为双栏带行号布局。\n\n```ts\nconst theme = createThemeController();\ntheme.setPreferences({ mode: "dark", palette: "slate" });\n```',
+            text: '已完成核心主题令牌与左对齐工程信息流升级：\n\n1. 收敛为统一黑白灰工作台，保留 `跟随系统 / 深色 / 浅色` 显式切换。\n2. 顶部栏收敛为 `44px`，右侧检查器与侧栏支持拖拽调宽。\n3. 工作区 Diff 视图保持双栏带行号布局。\n\n```ts\nconst theme = createThemeController();\ntheme.setPreferences({ mode: "dark" });\n```',
           },
         ],
       },
@@ -152,8 +152,8 @@ test(
         id: "maybecode",
         title: "MaybeCode",
         resourceKind: "session",
-        subtitle: "围绕你的代码工作。查看工具执行，在关键操作前确认，让每一步都有迹可循。",
-        suggestions: ["介绍这个项目的结构", "检查当前工作区的改动", "帮我定位一个问题"],
+        subtitle: "",
+        suggestions: [],
       },
       workspace: async () => ({
         path: repoRoot,
@@ -168,8 +168,8 @@ test(
           sessionId: richSessionId,
           runId: "run-demo-1",
           createdAt: t0,
-          userPreview: "请帮我把 Web UI 升级为 Open Vetta 风格",
-          assistantPreview: "已完成核心主题令牌与行级工具卡片升级",
+          userPreview: "请帮我重构 Web UI 为黑白灰工程工作台",
+          assistantPreview: "已完成核心主题令牌与左对齐工程信息流升级",
           available: true,
           branch: "main",
           commit: "9f4e2a1b3c4d",
@@ -182,7 +182,10 @@ test(
           command: "model.switch",
           label: "模型配置",
           value: "deepseek-chat",
-          options: [{ value: "deepseek-chat", label: "deepseek-chat" }],
+          options: [
+            { value: "deepseek-chat", label: "deepseek-chat" },
+            { value: "claude-sonnet-4-5", label: "claude-sonnet-4-5" },
+          ],
         },
         {
           command: "effort.set",
@@ -232,7 +235,7 @@ test(
                   binary: false,
                   additions: 4,
                   deletions: 0,
-                  patch: "@@ -0,0 +1,4 @@\n+:root {\n+  --bg: #14161e;\n+  --ink: #dce0ea;\n+}",
+                  patch: "@@ -0,0 +1,4 @@\n+:root {\n+  --bg: #1b1b1e;\n+  --ink: #eeeef0;\n+}",
                 },
               ],
             },
@@ -277,60 +280,71 @@ test(
     await page.locator(".context-ring:not([hidden])").waitFor({ state: "visible" });
     assert.equal(await page.locator(".context-ring-label").textContent(), "29%");
 
+    // 验证输入区使用无框自定义下拉（无原生 select）且仅保留单一明暗切换按钮
+    assert.equal(await page.locator(".composer select").count(), 0);
+    assert.equal(await page.locator(".theme-toggle-button").count(), 1);
+    const modelCombo = page.getByRole("combobox", { name: "模型配置", exact: true });
+    await modelCombo.click();
+    await page.getByRole("listbox", { name: "模型配置", exact: true }).waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+
     const waitThemeSettled = () =>
       page.waitForFunction(() => !document.documentElement.classList.contains("theme-transitioning"));
 
-    // 切换为深色 Slate 并展开第 2 个工具与右侧详情面板
+    // 切换为深色 Graphite 并展开第 2 个工具与右侧详情面板
     const modeToggle = page.locator(".theme-toggle-button").first();
-    const paletteToggle = page.locator(".theme-toggle-button").nth(1);
     await modeToggle.click(); // system -> dark
     await waitThemeSettled();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), "dark");
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "slate");
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(20, 22, 30)");
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "monochrome");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(27, 27, 30)");
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.querySelector(".sidebar")).backgroundColor),
+      "rgb(22, 22, 24)",
+    );
 
     await page.locator(".tool-card summary").nth(1).click();
     await page.locator(".icon-button[aria-label='显示或隐藏详情']").click();
     await page.locator(".details-panel").waitFor({ state: "visible" });
-    await page.screenshot({ path: join(outDir, "01-dark-slate-desktop.png") });
+    await page.screenshot({ path: join(outDir, "01-dark-monochrome-desktop.png") });
 
-    // 切换为浅色模式
+    // 切换为浅色 Architectural Paper 模式
     await modeToggle.click(); // dark -> light
     await waitThemeSettled();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), "light");
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(255, 255, 255)");
-    await page.screenshot({ path: join(outDir, "02-light-slate-desktop.png") });
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.querySelector(".sidebar")).backgroundColor),
+      "rgb(246, 246, 247)",
+    );
+    await page.screenshot({ path: join(outDir, "02-light-monochrome-desktop.png") });
 
-    // 切回深色 + Mono 色板并打开双栏带行号 Diff 视图
+    // 切回深色模式并打开双栏带行号 Diff 视图
     await modeToggle.click(); // light -> system
     await modeToggle.click(); // system -> dark
-    await paletteToggle.click(); // slate -> mono
     await waitThemeSettled();
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "mono");
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), "rgb(18, 18, 20)");
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.mode), "dark");
     await page.getByRole("button", { name: "查看文件变化", exact: true }).click();
     await page.locator(".workspace-patch .diff-gutter").first().waitFor({ state: "visible" });
     // samplePatch ends with trailing "\n": 2 file headers + 1 hunk header + 6 body rows = 9 rows (no phantom 10th row)
     assert.equal(await page.locator(".workspace-patch .diff-row").count(), 9);
     const lastRowText = await page.locator(".workspace-patch .diff-row").last().locator(".diff-code").textContent();
     assert.equal(lastRowText, " }");
-    await page.screenshot({ path: join(outDir, "03-dark-mono-diff.png") });
+    await page.screenshot({ path: join(outDir, "03-dark-monochrome-diff.png") });
     await page.locator(".workspace-dialog").getByRole("button", { name: "关闭", exact: true }).click();
 
-    // 切回 Slate，关闭详情并查看空会话迎宾页
-    await paletteToggle.click();
-    await waitThemeSettled();
+    // 关闭详情并查看空会话迎宾页
     await page.locator(".icon-button[aria-label='显示或隐藏详情']").click();
     await page.locator('.resource-item[title="空会话迎宾预览"]').click();
     await page.locator(".welcome").waitFor({ state: "visible" });
-    await page.screenshot({ path: join(outDir, "04-empty-dark-slate.png") });
+    await page.screenshot({ path: join(outDir, "04-empty-dark-monochrome.png") });
 
     // 窄屏 390x844 无横向溢出检查
     await page.locator('.resource-item[title="重构 Web UI 主题与 Diff 视图"]').click();
     await page.locator(".tool-card").first().waitFor({ state: "visible" });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-    await page.screenshot({ path: join(outDir, "05-mobile-dark-slate.png") });
+    await page.screenshot({ path: join(outDir, "05-mobile-dark-monochrome.png") });
 
     assert.deepEqual(errors, []);
   },

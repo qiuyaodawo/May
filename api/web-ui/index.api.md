@@ -162,6 +162,10 @@ export interface WebUiOptions {
     // (undocumented)
     readonly onNew?: (context: WebUiContext) => void | Promise<void>;
     // (undocumented)
+    readonly sidebarFooterActions?: HTMLElement;
+    // (undocumented)
+    readonly sidebarHeader?: HTMLElement;
+    // (undocumented)
     readonly storage?: WebUiPreferenceStorage;
     // (undocumented)
     readonly title?: string;

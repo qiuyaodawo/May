@@ -5,7 +5,7 @@ import { openAttachDialog, openSettingsDialog } from "./dialogs.js";
 import { btn, el, svgIcon } from "./dom.js";
 import { createDropFilesController } from "./drop-files.js";
 import { extensions } from "./extensions.js";
-import { createProjectRail } from "./project-rail.js";
+import { createWorkspaceSwitcher } from "./workspace-switcher.js";
 
 const THEME_STORAGE_KEY = "may.ui.theme.v1";
 
@@ -28,16 +28,18 @@ function createDesktopUiStorage(
 function applySavedThemeEarly(storage: WebUiPreferenceStorage): void {
   try {
     const raw = storage.getItem(THEME_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as { mode?: string; palette?: string };
     const root = document.documentElement;
+    root.dataset.theme = "monochrome";
+    if (!raw) {
+      root.dataset.mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      return;
+    }
+    const parsed = JSON.parse(raw) as { mode?: string };
     if (parsed.mode === "dark" || parsed.mode === "light") {
       root.dataset.mode = parsed.mode;
     } else {
       root.dataset.mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     }
-    if (parsed.palette === "mono") root.dataset.theme = "mono";
-    else root.dataset.theme = "slate";
   } catch {
     // Ignore malformed theme state.
   }
@@ -70,6 +72,15 @@ async function startDesktopApp(): Promise<void> {
   let activeDispose: (() => Promise<void>) | null = null;
 
   const shell = el("div", "desktop-shell");
+  const fallbackSidebar = el("aside", "desktop-fallback-sidebar");
+  fallbackSidebar.hidden = true;
+  const fallbackBrand = el("div", "brand");
+  const fallbackBody = el("div", "desktop-fallback-body");
+  const fallbackFooter = el("div", "sidebar-footer");
+  const fallbackStatus = el("span", "desktop-fallback-status", "宿主未连接");
+  fallbackFooter.append(fallbackStatus);
+  fallbackSidebar.append(fallbackBrand, fallbackBody, fallbackFooter);
+
   const stage = el("div", "desktop-stage");
 
   const attachedBanner = el("div", "attached-banner");
@@ -91,8 +102,20 @@ async function startDesktopApp(): Promise<void> {
 
   const dropFiles = createDropFilesController(bridge);
 
-  const renderRail = () => {
-    rail.update(workspaces, runtimeMap, activeWorkspaceId);
+  const renderSwitcher = () => {
+    switcher.update(workspaces, runtimeMap, activeWorkspaceId);
+  };
+
+  const dockSwitcherToFallback = (visible: boolean) => {
+    fallbackSidebar.hidden = !visible;
+    if (visible) {
+      if (switcher.root.parentElement !== fallbackBrand) {
+        fallbackBrand.replaceChildren(switcher.root);
+      }
+      if (switcher.footerActions.parentElement !== fallbackFooter) {
+        fallbackFooter.append(switcher.footerActions);
+      }
+    }
   };
 
   const unmountWorkbench = async () => {
@@ -108,17 +131,13 @@ async function startDesktopApp(): Promise<void> {
   };
 
   const renderEmptyState = () => {
+    dockSwitcherToFallback(false);
     stateOverlay.replaceChildren();
     stateOverlay.hidden = false;
     const card = el("section", "desktop-empty");
     card.append(
-      el("div", "desktop-empty-logo", "M"),
       el("h1", "desktop-empty-title", "MaybeCode Desktop"),
-      el(
-        "p",
-        "desktop-empty-sub",
-        "本地优先的代码 Agent 工作台。打开一个项目文件夹以启动隔离的本地宿主，或附着终端中正在运行的 /web 会话。",
-      ),
+      el("p", "desktop-empty-sub", "打开本地项目文件夹以启动隔离宿主，或附着终端中的 /web 会话。"),
     );
     const actions = el("div", "desktop-empty-actions");
     actions.append(
@@ -136,6 +155,8 @@ async function startDesktopApp(): Promise<void> {
   };
 
   const renderHostState = (workspace: DesktopWorkspaceEntry, kind: "starting" | "error", errorMessage?: string) => {
+    dockSwitcherToFallback(workspaces.length > 0);
+    fallbackStatus.textContent = kind === "starting" ? "正在启动宿主…" : "宿主未连接";
     stateOverlay.replaceChildren();
     stateOverlay.hidden = false;
     const card = el("section", "desktop-host-state");
@@ -147,7 +168,7 @@ async function startDesktopApp(): Promise<void> {
       );
     } else {
       card.append(
-        svgIcon("alert", 26),
+        svgIcon("alert", 20),
         el("h2", "", `无法连接到 ${workspace.name}`),
         el("p", "desktop-error-detail", errorMessage ?? "本地宿主启动失败。"),
       );
@@ -209,7 +230,7 @@ async function startDesktopApp(): Promise<void> {
     workspaces = nextWorkspaces;
     runtimeMap.clear();
     for (const item of nextRuntimes) runtimeMap.set(item.workspaceId, item);
-    renderRail();
+    renderSwitcher();
     handleActiveHostUnavailable();
   };
 
@@ -217,7 +238,7 @@ async function startDesktopApp(): Promise<void> {
     const requestId = ++openRequestId;
     activeWorkspaceId = workspaceId;
     const workspace = workspaces.find((item) => item.id === workspaceId);
-    renderRail();
+    renderSwitcher();
     if (!workspace) {
       bridge.setActiveWorkspace(null).catch(() => undefined);
       await unmountWorkbench();
@@ -241,20 +262,21 @@ async function startDesktopApp(): Promise<void> {
       if (requestId !== openRequestId) return;
       const msg = error instanceof Error ? error.message : "启动本地工作区宿主失败。";
       runtimeMap.set(workspaceId, { workspaceId, status: "error", error: msg });
-      renderRail();
+      renderSwitcher();
       renderHostState(workspace, "error", msg);
       return;
     }
 
     if (requestId !== openRequestId) return;
     runtimeMap.set(workspaceId, runtime);
-    renderRail();
+    renderSwitcher();
 
     if (runtime.status !== "running" || !runtime.proxyPath) {
       renderHostState(workspace, "error", runtime.error ?? "工作区宿主未返回可用通道。");
       return;
     }
 
+    dockSwitcherToFallback(false);
     stateOverlay.hidden = true;
     stateOverlay.replaceChildren();
     if (workspace.kind === "attached") {
@@ -272,6 +294,8 @@ async function startDesktopApp(): Promise<void> {
       extensions,
       storage: uiStorage,
       attachments: dropFiles.provider,
+      sidebarHeader: switcher.root,
+      sidebarFooterActions: switcher.footerActions,
       initialToken: Promise.resolve(bootstrap.sessionToken),
       connectionHint: "桌面客户端自动管理该工作区的本地宿主连接。",
     });
@@ -350,7 +374,7 @@ async function startDesktopApp(): Promise<void> {
     });
   };
 
-  const rail = createProjectRail({
+  const switcher = createWorkspaceSwitcher({
     onSelect: (id) => {
       selectWorkspace(id).catch(() => undefined);
     },
@@ -393,13 +417,13 @@ async function startDesktopApp(): Promise<void> {
   });
 
   stage.append(attachedBanner, workbenchHost, stateOverlay, dropFiles.overlay);
-  shell.append(rail.root, stage);
+  shell.append(fallbackSidebar, stage);
   root.replaceChildren(shell);
 
   bridge.onRuntimeChange((states) => {
     runtimeMap.clear();
     for (const item of states) runtimeMap.set(item.workspaceId, item);
-    renderRail();
+    renderSwitcher();
     handleActiveHostUnavailable();
   });
 

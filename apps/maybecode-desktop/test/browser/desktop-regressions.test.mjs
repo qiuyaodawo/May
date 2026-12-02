@@ -154,7 +154,7 @@ test(
     );
 
     await page.goto(assetServer.url, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector('.rail-item[data-workspace-id="ws-managed"].is-active');
+    await page.waitForSelector('.ws-switcher-trigger[data-workspace-id="ws-managed"]');
     await page.waitForSelector(".workbench .composer textarea");
 
     // 1. UI-8: Open Settings dialog and stop the active managed host -> dialog row updates live AND main workbench unmounts to error overlay
@@ -176,8 +176,10 @@ test(
     await until(t, async () => (await page.evaluate(() => window.__openInFolderCalls.length)) === 1);
     assert.deepEqual(await page.evaluate(() => window.__openInFolderCalls), ["ws-managed"]);
 
-    // 3. UI-8: Switch to attached host, then simulate disconnect error -> shows attached-specific recovery actions (no "重试启动")
-    await page.click('.rail-item[data-workspace-id="ws-attached"]');
+    // 3. UI-8: Switch to attached host from the unified fallback sidebar switcher, then simulate disconnect error -> shows attached-specific recovery actions (no "重试启动")
+    await page.click(".ws-switcher-trigger");
+    await page.waitForSelector('.ws-switcher-popover .ws-item[data-workspace-id="ws-attached"]');
+    await page.click('.ws-switcher-popover .ws-item[data-workspace-id="ws-attached"]');
     await page.waitForSelector(".workbench .composer textarea");
     await page.evaluate(() => {
       window.__emitRuntime([{ workspaceId: "ws-attached", status: "error", error: "外部宿主已断开连接。" }]);

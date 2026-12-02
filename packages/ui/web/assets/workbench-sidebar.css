@@ -1,82 +1,83 @@
 @charset "UTF-8";
 
 .sidebar {
+  position: relative;
   background: var(--sidebar);
   display: flex;
   flex-direction: column;
-  padding: 12px 10px 10px;
+  padding: 10px 8px 8px;
   border-right: 1px solid var(--line);
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  gap: 4px;
+  gap: 2px;
 }
-.sidebar > :not(.theme-surface):not(.resize-handle) {
-  position: relative;
-  z-index: 1;
-}
+
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 6px 10px;
-}
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  background: var(--ink);
-  color: var(--bg);
-  border-radius: var(--radius-sm);
-  font-size: 16px;
-  font-family: Georgia, serif;
-  font-style: italic;
-  line-height: 1;
-  padding-bottom: 2px;
-  flex-shrink: 0;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 2px 6px;
 }
 .brand-name {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  padding-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
 }
 .sidebar-close {
   display: none;
 }
 
 .new-button {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  color: var(--ink);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
   text-align: left;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   transition:
     background-color 120ms ease,
-    border-color 120ms ease;
+    color 120ms ease;
 }
 .new-button:hover:not(:disabled) {
   background: var(--hover);
-  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
+/* Whisper-quiet inline search: visually clean at rest, reveals surface only on hover/focus */
 .search-field {
   display: flex;
   align-items: center;
   gap: 7px;
   color: var(--muted);
-  padding: 6px 10px;
-  margin-top: 4px;
+  padding: 5px 8px;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.search-field:hover {
+  background: var(--hover);
+}
+.search-field:focus-within {
   background: var(--surface);
-  transition: border-color 120ms ease;
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 .search-field svg {
   width: 14px;
@@ -94,9 +95,6 @@
 .search-field input::placeholder {
   color: var(--muted);
 }
-.search-field:focus-within {
-  border-color: var(--accent);
-}
 
 .sidebar-label {
   font-size: 12px;
@@ -111,15 +109,13 @@
   overflow-x: hidden;
   flex: 1;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
 }
 .resource-row {
   display: flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
 }
 .resource-row .resource-item {
   flex: 1;
@@ -130,12 +126,12 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   text-align: left;
-  border-radius: var(--radius-md);
-  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--ink-secondary);
   min-width: 0;
   transition:
     background-color 120ms ease,
@@ -156,7 +152,7 @@
   font-weight: 500;
 }
 .resource-item.selected svg {
-  color: var(--ink);
+  color: var(--ink-secondary);
 }
 .resource-title {
   white-space: nowrap;
@@ -166,21 +162,21 @@
 }
 
 .resource-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
   flex-shrink: 0;
   background: var(--muted);
   margin: 0 3px;
 }
 .resource-dot.running {
-  background: var(--accent);
-  animation: may-pulse 1.6s ease-in-out infinite;
+  background: var(--ink-secondary);
+  animation: may-pulse 1.8s ease-in-out infinite;
 }
 .resource-dot.blocked,
 .resource-dot.awaiting-approval {
   background: var(--warn);
-  animation: may-pulse 1.6s ease-in-out infinite;
+  animation: may-pulse 1.8s ease-in-out infinite;
 }
 .resource-dot.failed {
   background: var(--danger);
@@ -195,7 +191,7 @@
   color: var(--muted);
 }
 .resource-status.running {
-  color: var(--accent);
+  color: var(--ink-secondary);
 }
 .resource-status.failed,
 .resource-status.blocked {
@@ -223,22 +219,22 @@
 .list-empty {
   font-size: 12px;
   color: var(--muted);
-  padding: 10px 8px;
+  padding: 8px;
 }
 
-/* Typed sidebar navigation */
+/* Typed sidebar navigation (MaybeClaw management groups) */
 .sidebar-navigation {
   margin-top: 6px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   border-top: 1px solid var(--line);
   padding-top: 6px;
 }
 .sidebar-nav-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .nav-group-title {
   font-size: 12px;
@@ -249,22 +245,25 @@
 .sidebar-nav-items {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 .sidebar-nav-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
-  color: var(--ink);
+  color: var(--ink-secondary);
   text-align: left;
   width: 100%;
-  transition: background-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 .sidebar-nav-item:hover:not(:disabled) {
   background: var(--hover);
+  color: var(--ink);
 }
 .sidebar-nav-item svg {
   width: 14px;
@@ -280,29 +279,38 @@
 }
 .nav-item-badge {
   font-size: 12px;
-  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
   border-radius: var(--radius-sm);
   background: var(--surface);
-  color: var(--muted);
+  color: var(--ink-secondary);
 }
 
-/* Footer connection + theme switcher */
+/* Compact single-row footer: connection status on left, theme + optional host icons on right */
 .sidebar-footer {
-  padding: 10px 4px 2px;
+  margin-top: 6px;
+  padding: 8px 2px 0;
   border-top: 1px solid var(--line);
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
 .connection-button {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 12px;
   color: var(--muted);
   text-align: left;
-  padding: 5px 6px;
+  padding: 4px 6px;
   border-radius: var(--radius-sm);
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   transition:
     background-color 120ms ease,
     color 120ms ease;
@@ -312,9 +320,9 @@
   color: var(--ink);
 }
 .connection-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
   background: var(--muted);
   flex-shrink: 0;
 }
@@ -325,37 +333,38 @@
   background: var(--warn);
 }
 
-.theme-controls {
-  display: flex;
+.sidebar-footer-right {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.theme-controls {
+  display: inline-flex;
+  align-items: center;
 }
 .theme-toggle-button {
-  flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   font-size: 12px;
   color: var(--muted);
-  padding: 5px 8px;
-  border: 1px solid var(--line);
+  padding: 4px 6px;
   border-radius: var(--radius-sm);
-  background: var(--card);
+  background: transparent;
   white-space: nowrap;
   transition:
     background-color 120ms ease,
-    color 120ms ease,
-    border-color 120ms ease;
+    color 120ms ease;
 }
 .theme-toggle-button svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 .theme-toggle-button:hover {
   background: var(--hover);
   color: var(--ink);
-  border-color: var(--line-strong);
 }
 
 .sidebar-collapsed > .sidebar {
@@ -388,9 +397,9 @@
     display: none;
     position: fixed;
     inset: 0 auto 0 0;
-    width: 272px;
+    width: 268px;
     z-index: 30;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-float);
   }
   .sidebar-open > .sidebar {
     display: flex;

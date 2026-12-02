@@ -214,7 +214,7 @@
     "packages/ui/web/src/assets.ts": 1,
     "packages/ui/web/src/commands.ts": 2,
     "packages/ui/web/src/components.ts": 1,
-    "packages/ui/web/src/index.ts": 5,
+    "packages/ui/web/src/index.ts": 3,
     "packages/ui/web/src/inspector.ts": 1,
     "packages/ui/web/src/markdown.ts": 13,
     "packages/ui/web/src/navigation.ts": 1,

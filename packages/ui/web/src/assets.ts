@@ -41,6 +41,7 @@ export async function webUiAssets(
     "inspector",
     "resource-list",
     "connection-dialog",
+    "choice-menu",
     "composer",
     "browser-login",
     "commands",

@@ -29,7 +29,10 @@ test("WebUI 与 workspace 同步 YOLO，窄屏固定标识可见，切换会话�
   const badge = page.locator(".status-badge");
   await badge.waitFor();
   assert.equal(await badge.textContent(), "YOLO · Auto-approve");
-  assert.equal(await page.getByRole("combobox", { name: "Permissions", exact: true }).inputValue(), "yolo");
+  assert.equal(
+    await page.getByRole("combobox", { name: "Permissions", exact: true }).getAttribute("data-value"),
+    "yolo",
+  );
   for (const width of [1280, 375, 320]) {
     await page.setViewportSize({ width, height: 720 });
     const box = await badge.boundingBox();
@@ -41,7 +44,8 @@ test("WebUI 与 workspace 同步 YOLO，窄屏固定标识可见，切换会话�
   await page.waitForFunction(() => document.querySelectorAll(".resource-item").length === 2);
   assert.notEqual(app.sessionId, original);
   assert.equal(app.permissionMode, "yolo");
-  await page.getByRole("combobox", { name: "Permissions", exact: true }).selectOption("default");
+  await page.getByRole("combobox", { name: "Permissions", exact: true }).click();
+  await page.getByRole("option", { name: "Default", exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll(".status-badge").length === 0);
   assert.equal(app.permissionMode, "default");
   await app.setPermissionMode("yolo");

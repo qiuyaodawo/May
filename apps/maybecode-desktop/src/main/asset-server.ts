@@ -17,7 +17,7 @@ export interface DesktopAssetServer {
   close(): Promise<void>;
 }
 
-const RENDERER_MODULES = ["index", "dom", "extensions", "project-rail", "dialogs", "drop-files"] as const;
+const RENDERER_MODULES = ["index", "dom", "extensions", "workspace-switcher", "dialogs", "drop-files"] as const;
 
 function rewriteRendererSpecifiers(source: string): string {
   return source

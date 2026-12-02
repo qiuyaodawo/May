@@ -92,7 +92,7 @@ async function createDemoHost(title, workspacePath) {
 }
 
 test(
-  "Desktop shell renders Project Rail, multi-workspace switching, dialogs, drop-file @path + slash commands, stale-drop guard and themes",
+  "Desktop shell renders unified single-sidebar workspace switcher, multi-workspace switching, dialogs, drop-file @path + slash commands, stale-drop guard and monochrome themes",
   { timeout: 90_000 },
   async (t) => {
     await mkdir(VISUAL_DIR, { recursive: true });
@@ -244,23 +244,25 @@ test(
     );
 
     await page.goto(assetServer.url, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector('.rail-item[data-workspace-id="ws-alpha"].is-active');
+    await page.waitForSelector('.ws-switcher-trigger[data-workspace-id="ws-alpha"]');
     await page.waitForSelector(".workbench .message-tool");
 
-    // Toggle dark Slate theme via Ctrl+Shift+D shortcut and verify settled styles
+    // Toggle dark Graphite theme via Ctrl+Shift+D shortcut and verify settled styles
     await page.keyboard.press("Control+Shift+D");
     await until(t, async () => {
       const info = await page.evaluate(() => ({
         mode: document.documentElement.dataset.mode,
+        theme: document.documentElement.dataset.theme,
         transitioning: document.documentElement.classList.contains("theme-transitioning"),
-        btnBg: getComputedStyle(document.querySelector(".new-button")).backgroundColor,
-        railBg: getComputedStyle(document.querySelector('.rail-item[data-workspace-id="ws-beta"]')).backgroundColor,
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        sidebarBg: getComputedStyle(document.querySelector(".sidebar")).backgroundColor,
       }));
       return (
         info.mode === "dark" &&
+        info.theme === "monochrome" &&
         !info.transitioning &&
-        info.btnBg === "rgb(26, 28, 36)" &&
-        info.railBg === "rgb(26, 28, 36)"
+        info.bodyBg === "rgb(27, 27, 30)" &&
+        info.sidebarBg === "rgb(22, 22, 24)"
       );
     });
     await page.screenshot({ path: join(VISUAL_DIR, "01-desktop-dark.png") });
@@ -271,9 +273,15 @@ test(
       const info = await page.evaluate(() => ({
         mode: document.documentElement.dataset.mode,
         transitioning: document.documentElement.classList.contains("theme-transitioning"),
-        btnBg: getComputedStyle(document.querySelector(".new-button")).backgroundColor,
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        sidebarBg: getComputedStyle(document.querySelector(".sidebar")).backgroundColor,
       }));
-      return info.mode === "light" && !info.transitioning && info.btnBg === "rgb(250, 251, 253)";
+      return (
+        info.mode === "light" &&
+        !info.transitioning &&
+        info.bodyBg === "rgb(255, 255, 255)" &&
+        info.sidebarBg === "rgb(246, 246, 247)"
+      );
     });
     await page.screenshot({ path: join(VISUAL_DIR, "02-desktop-light.png") });
 
@@ -284,9 +292,9 @@ test(
       const info = await page.evaluate(() => ({
         mode: document.documentElement.dataset.mode,
         transitioning: document.documentElement.classList.contains("theme-transitioning"),
-        btnBg: getComputedStyle(document.querySelector(".new-button")).backgroundColor,
+        bodyBg: getComputedStyle(document.body).backgroundColor,
       }));
-      return info.mode === "dark" && !info.transitioning && info.btnBg === "rgb(26, 28, 36)";
+      return info.mode === "dark" && !info.transitioning && info.bodyBg === "rgb(27, 27, 30)";
     });
 
     // Stale async drop guard: start a drop in alpha-app, switch to beta-service BEFORE it resolves, then flush it
@@ -296,9 +304,11 @@ test(
       dt.items.add(new File(["stale"], "STALE_FROM_ALPHA.ts", { type: "text/plain" }));
       window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
     });
-    await page.click('.rail-item[data-workspace-id="ws-beta"]');
-    await page.waitForSelector('.rail-item[data-workspace-id="ws-beta"].is-active');
-    await until(t, async () => (await page.locator(".product-name").textContent()) === "beta-service");
+    await page.click(".ws-switcher-trigger");
+    await page.waitForSelector('.ws-switcher-popover .ws-item[data-workspace-id="ws-beta"]');
+    await page.click('.ws-switcher-popover .ws-item[data-workspace-id="ws-beta"]');
+    await page.waitForSelector('.ws-switcher-trigger[data-workspace-id="ws-beta"]');
+    await until(t, async () => (await page.locator(".ws-switcher-name").textContent()) === "beta-service");
     await page.evaluate(() => window.__flushHeldDrop());
     assert.equal(
       await page.locator(".drop-chip").count(),

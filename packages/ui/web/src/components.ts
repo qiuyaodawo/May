@@ -261,16 +261,18 @@ export function approvalCard(
 ): HTMLElement {
   const section = element("section", "approval-card");
   section.setAttribute("aria-label", interaction.title);
-  section.append(
-    element("h3", "", interaction.title),
-    element("p", "execution-reference", `运行 ${interaction.runId} · 调用 ${interaction.toolCallId}`),
-    element("pre", "tool-content", interaction.detail),
-  );
+  const header = element("div", "approval-card-header");
+  const heading = element("h3");
+  heading.append(element("span", "approval-dot"), document.createTextNode(interaction.title));
+  header.append(heading);
+  if (interaction.toolName) header.append(element("span", "approval-tool-label", interaction.toolName));
+  section.append(header, element("pre", "tool-content", interaction.detail));
   const custom = extensionContent(extensions.approvalDetails?.[interaction.toolName], interaction, context);
   if (custom) section.append(custom);
   const actions = element("div", "approval-actions");
   for (const choice of interaction.choices) {
-    const b = button(choice.label, () => decide(choice.value), choice.value === "allow" ? "button primary" : "button");
+    const tone = choice.value === "allow" ? "button primary" : choice.value === "deny" ? "button danger" : "button";
+    const b = button(choice.label, () => decide(choice.value), tone);
     b.disabled = disabled;
     actions.append(b);
   }

@@ -1,5 +1,5 @@
 import type { UiClient, UiClientState, UiForkPoint, UiWorkspaceDiff } from "@sortedyuan/ui-client";
-import { button, element } from "./components.js";
+import { button, element, icon } from "./components.js";
 import { renderDiffView, type DiffViewState } from "./diff-view.js";
 import { createUiTasks } from "./tasks.js";
 
@@ -12,8 +12,10 @@ export function createWorkspaceUI(client: UiClient) {
   status.setAttribute("role", "status");
   status.setAttribute("aria-label", "当前 Git branch");
   const actions = element("div", "workspace-version-actions");
-  const changes = button("查看文件变化", () => viewChanges("session"), "topbar-action");
-  const worktrees = button("管理 worktree", () => openWorktrees(), "topbar-action");
+  const changes = button("", () => viewChanges("session"), "topbar-action");
+  changes.append(icon("diff"), element("span", "", "查看文件变化"));
+  const worktrees = button("", () => openWorktrees(), "topbar-action");
+  worktrees.append(icon("worktree"), element("span", "", "管理 worktree"));
   actions.append(changes, worktrees);
   const dialog = element("dialog", "workspace-dialog");
   dialog.setAttribute("aria-label", "工作区版本与分支");

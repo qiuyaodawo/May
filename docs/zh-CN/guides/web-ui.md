@@ -59,7 +59,7 @@ Electron 桌面客户端（`apps/maybecode-desktop`）直接复用 `@sortedyuan/
 pnpm maybecode:desktop
 ```
 
-- 左侧工作区栏支持管理多个本地文件夹、置顶工作区、查看运行/待审批红点，并以内存随机令牌隔离各个宿主。
+- 左侧一体化侧栏顶部内置工作区切换器，支持管理多个本地文件夹、置顶工作区、查看运行/待审批状态点，并以内存随机令牌隔离各个宿主。
 - 支持附着终端 `/web` 输出的一次性连接链接或本机回环地址与令牌；断开附着不会停止外部宿主进程。
 - 支持将本地代码文件或目录拖入窗口生成输入框上方的 `@路径` 引用胶囊（图片文件跳过路径注入），并提供 `Ctrl/Cmd+B`、`Ctrl/Cmd+I`、`Ctrl/Cmd+Shift+D`、`Ctrl/Cmd+,` 和 `Ctrl/Cmd+1..9` 快捷键。
 - 仅将工作区列表、窗口位置与偏好保存在本地数据目录（开发态默认 `~/.may-dev/desktop/`，打包态默认 `~/.may/desktop/`，可通过 `MAYBECODE_DESKTOP_DATA_DIR` 覆盖），从不持久化任何控制令牌或模型凭据。
@@ -244,10 +244,11 @@ HTMLElement 或 null，保留公共证据与审批控件。未知类型或版本
 需要一起升级。
 
 `WebUiOptions.navigation` 或 `createNavigation()` 提供带类型的导航分组，支持
-图标、名称、标题、徽标、动作和禁用状态；`onNew` 与 `newLabel` 定制创建操作。
+图标、名称、标题、徽标、动作和禁用状态；`onNew` 与 `newLabel` 定制创建操作，
+`sidebarHeader` 与 `sidebarFooterActions` 允许桌面端等外壳嵌入自定义侧栏头尾控件。
 `max-width: 760px` 时使用覆盖面板，隐藏面板具有 `inert` 与 `aria-hidden`。
 Escape 或遮罩关闭面板，焦点返回按钮；Tab/Shift+Tab 在开放面板内循环。
-默认外观跟随系统，侧栏底部提供浅色 / 深色 / 跟随系统模式与 Slate / Mono 配色切换，
+默认外观跟随系统，侧栏底部提供浅色 / 深色 / 跟随系统模式切换，
 桌面端支持拖拽调整侧栏与详情面板宽度，输入框右下角在宿主提供 `snapshot.contextUsage`
 时显示上下文用量环。当前浏览器界面使用中文。
 

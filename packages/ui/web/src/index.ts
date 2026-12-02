@@ -65,6 +65,8 @@ export interface WebUiOptions {
   readonly navigation?: WebUiNavigation | readonly WebUiNavigationGroup[];
   readonly storage?: WebUiPreferenceStorage;
   readonly attachments?: WebUiAttachmentProvider;
+  readonly sidebarHeader?: HTMLElement;
+  readonly sidebarFooterActions?: HTMLElement;
 }
 
 /**
@@ -98,15 +100,13 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     readMedia: client.readMedia.bind(client),
   });
 
-  const shell = element("div", "workbench");
+  const shell = element("div", `workbench${options.sidebarHeader ? " has-custom-sidebar-header" : ""}`);
   const sidebar = element("aside", "sidebar");
   sidebar.id = "may-sidebar";
-  sidebar.dataset.themeSurfaceRoot = "sidebar.panel";
-  const sidebarSurface = element("div", "theme-surface");
-  sidebarSurface.dataset.themeSurface = "sidebar.panel";
-  sidebarSurface.setAttribute("aria-hidden", "true");
   const brand = element("div", "brand");
-  brand.append(element("span", "brand-mark", "m"), element("span", "brand-name", "May"));
+  const brandName = options.sidebarHeader ? null : element("span", "brand-name", options.title ?? "May");
+  if (options.sidebarHeader) brand.append(options.sidebarHeader);
+  else brand.append(brandName!);
   const closeSidebar = button("", () => hideSidebar(), "icon-button sidebar-close");
   closeSidebar.setAttribute("aria-label", "关闭侧边栏");
   closeSidebar.append(icon("close"));
@@ -149,9 +149,11 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   const connectionButton = button("连接本地服务", () => dialog.showModal(), "connection-button");
   const connectionDot = element("span", "connection-dot");
   connectionButton.prepend(connectionDot);
-  footer.append(connectionButton, theme.controls);
+  const footerRight = element("div", "sidebar-footer-right");
+  footerRight.append(theme.controls);
+  if (options.sidebarFooterActions) footerRight.append(options.sidebarFooterActions);
+  footer.append(connectionButton, footerRight);
   sidebar.append(
-    sidebarSurface,
     brand,
     newButton,
     resources.searchLabel,
@@ -166,9 +168,9 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     target: shell,
     cssVar: "--sidebar-w",
     side: "right",
-    min: 210,
-    max: 360,
-    initial: 256,
+    min: 200,
+    max: 340,
+    initial: 248,
     label: "调整侧边栏宽度",
     storageKey: "may.ui.sidebarWidth.v1",
     ...(options.storage ? { storage: options.storage } : {}),
@@ -241,13 +243,11 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   mobileQuery.addEventListener("change", onMobileChange);
   const productName = element("span", "product-name", options.title ?? "May");
   const headerLeft = element("div", "header-left");
-  headerLeft.append(toggle, productName);
   const badges = element("div", "status-badges");
   badges.setAttribute("role", "status");
-  headerLeft.append(badges);
   const versionUI = createWorkspaceUI(client);
-  headerLeft.append(versionUI.status);
   const title = element("span", "current-title");
+  headerLeft.append(toggle, productName, title, versionUI.status, badges);
   const detailButton = button(
     "",
     () => {
@@ -266,12 +266,8 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   detailButton.setAttribute("aria-expanded", "false");
   const headerRight = element("div", "header-right");
   headerRight.append(versionUI.actions, detailButton);
-  header.append(headerLeft, title, headerRight);
+  header.append(headerLeft, headerRight);
   const scroll = element("div", "conversation-scroll");
-  scroll.dataset.themeSurfaceRoot = "main.canvas";
-  const canvasSurface = element("div", "theme-surface theme-surface-canvas");
-  canvasSurface.dataset.themeSurface = "main.canvas";
-  canvasSurface.setAttribute("aria-hidden", "true");
   const welcome = element("section", "welcome");
   const welcomeHeading = element("h1", "welcome-heading", options.title ?? "May");
   const welcomeText = element("p");
@@ -280,7 +276,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   const messages = element("div", "messages");
   messages.setAttribute("aria-label", "对话记录");
   const approvals = element("div", "approvals");
-  scroll.append(canvasSurface, welcome, messages, approvals);
+  scroll.append(welcome, messages, approvals);
 
   const composer = createComposer(client, tasks, {
     getState: () => state,
@@ -299,9 +295,9 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     target: shell,
     cssVar: "--details-w",
     side: "left",
-    min: 340,
-    max: 680,
-    initial: 440,
+    min: 300,
+    max: 560,
+    initial: 380,
     label: "调整详情面板宽度",
     storageKey: "may.ui.detailsWidth.v1",
     ...(options.storage ? { storage: options.storage } : {}),
@@ -377,7 +373,9 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
       disconnected: "连接本地服务",
     }[state.connection];
     connectionDot.className = `connection-dot ${state.connection}`;
-    productName.textContent = snapshot?.product.title ?? options.title ?? "May";
+    const displayTitle = snapshot?.product.title ?? options.title ?? "May";
+    productName.textContent = displayTitle;
+    if (brandName) brandName.textContent = displayTitle;
     const isTask = (snapshot?.product.resourceKind ?? options.kind) === "task";
     badges.replaceChildren(
       ...(snapshot?.badges ?? []).map((badge) =>
@@ -441,13 +439,14 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
         workspaceDetails.append(content);
       }
       const actions = element("div", "detail-actions");
-      for (const [command, label] of [
+      const detailCommands: ReadonlyArray<readonly [string, string]> = [
         ["context.compact", "压缩上下文"],
         ["task.recover", "核对恢复证据"],
         ["task.dispatch", "重新请求调度"],
-      ])
-        if (has(command!)) {
-          const action = button(label!, () => act(command!));
+      ];
+      for (const [command, label] of detailCommands)
+        if (has(command)) {
+          const action = button(label, () => act(command));
           action.disabled = pending();
           actions.append(action);
         }
