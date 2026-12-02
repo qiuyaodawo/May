@@ -1,6 +1,12 @@
-import type { WebUiAttachmentProvider } from "@sortedyuan/web-ui";
+import {
+  COMPOSER_ATTACH_IMAGES_EVENT,
+  MAX_COMPOSER_IMAGE_BYTES,
+  type WebUiAttachmentProvider,
+} from "@sortedyuan/web-ui";
 import type { DesktopBridgeApi, DroppedFileEntry } from "../shared/types.js";
 import { el, svgIcon } from "./dom.js";
+
+const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
 export interface DropFilesController {
   readonly overlay: HTMLElement;
@@ -19,8 +25,8 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
   const overlayCard = el("div", "drop-overlay-card");
   overlayCard.append(
     svgIcon("folder", 28),
-    el("div", "drop-overlay-title", "释放以添加路径引用"),
-    el("div", "drop-overlay-sub", "代码文件与目录将作为 @路径 附着在输入框上方"),
+    el("div", "drop-overlay-title", "释放以添加文件引用或图片附件"),
+    el("div", "drop-overlay-sub", "代码文件将作为 @路径 引用，图片将作为视觉附件添加到输入框"),
   );
   overlay.append(overlayCard);
 
@@ -110,6 +116,7 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
   const onDrop = (event: DragEvent) => {
     if (!boundForm || !hasFilePayload(event)) return;
     event.preventDefault();
+    event.stopPropagation();
     dragDepth = 0;
     overlay.hidden = true;
 
@@ -117,10 +124,20 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
     if (files.length === 0) return;
 
     const nonImagePaths: string[] = [];
-    let skippedImages = 0;
+    const validImages: File[] = [];
+    let rejectedImages = 0;
+
     for (const file of files) {
       if (file.type.startsWith("image/")) {
-        skippedImages += 1;
+        if (
+          ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase()) &&
+          file.size > 0 &&
+          file.size <= MAX_COMPOSER_IMAGE_BYTES
+        ) {
+          validImages.push(file);
+        } else {
+          rejectedImages += 1;
+        }
         continue;
       }
       let resolvedPath = "";
@@ -132,8 +149,12 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
       if (resolvedPath) nonImagePaths.push(resolvedPath);
     }
 
-    if (skippedImages > 0) {
-      showNotice("图片文件暂不支持路径引用注入，已跳过图片项。");
+    if (validImages.length > 0) {
+      boundForm.dispatchEvent(new CustomEvent(COMPOSER_ATTACH_IMAGES_EVENT, { detail: { files: validImages } }));
+      boundTextarea?.focus();
+    }
+    if (rejectedImages > 0) {
+      showNotice("部分图片超过 3 MB 或格式不受支持（仅支持 PNG/JPEG/WebP/GIF），已跳过。");
     }
     if (nonImagePaths.length === 0) return;
 
@@ -166,7 +187,7 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
   window.addEventListener("dragenter", onDragEnter);
   window.addEventListener("dragover", onDragOver);
   window.addEventListener("dragleave", onDragLeave);
-  window.addEventListener("drop", onDrop);
+  window.addEventListener("drop", onDrop, true);
 
   const provider: WebUiAttachmentProvider = {
     hasAttachments: () => attached.length > 0,
@@ -219,7 +240,7 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
       window.removeEventListener("dragenter", onDragEnter);
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("drop", onDrop, true);
     },
   };
 }

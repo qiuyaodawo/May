@@ -1,6 +1,6 @@
 import sliceAnsi from "slice-ansi";
 import stringWidth from "string-width";
-import type { CursorPosition } from "./component.js";
+import type { CursorPosition, PointerEvent, RenderSize } from "./component.js";
 import { styleText, type TextStyle } from "./theme.js";
 
 interface EditorCell {
@@ -28,6 +28,7 @@ export function layoutEditor(
   continuationPrompt: string,
   selection: readonly [number, number],
   selectionStyle: TextStyle,
+  formatGrapheme?: (grapheme: string) => string | undefined,
 ): EditorLayout {
   const lines: string[] = [];
   const rows: EditorRow[] = [];
@@ -60,12 +61,19 @@ export function layoutEditor(
       nextLine(index, index + 1);
       continue;
     }
-    let displayed = displayGrapheme(grapheme);
+    const custom = formatGrapheme?.(grapheme);
+    let displayed = custom ?? displayGrapheme(grapheme);
     let graphemeWidth = stringWidth(displayed);
     if (lineWidth + graphemeWidth > width && lineWidth > promptWidth) nextLine(index);
     if (lineWidth + graphemeWidth > width) {
-      displayed = "�";
-      graphemeWidth = 1;
+      if (custom !== undefined) {
+        const available = Math.max(1, width - lineWidth);
+        displayed = sliceAnsi(custom, 0, available);
+        graphemeWidth = stringWidth(displayed);
+      } else {
+        displayed = "\uFFFD";
+        graphemeWidth = 1;
+      }
     }
     positions[index] = { x: lineWidth, y: lines.length };
     cells.push({ index, x: lineWidth, width: graphemeWidth });
@@ -86,10 +94,17 @@ export function indexAt(row: EditorRow, column: number): number {
   return row.end;
 }
 
-export function indexAtColumn(graphemes: readonly string[], start: number, end: number, column: number): number {
+export function indexAtColumn(
+  graphemes: readonly string[],
+  start: number,
+  end: number,
+  column: number,
+  formatGrapheme?: (grapheme: string) => string | undefined,
+): number {
   let width = 0;
   for (let index = start; index < end; index++) {
-    const next = stringWidth(displayGrapheme(graphemes[index]!));
+    const grapheme = graphemes[index]!;
+    const next = stringWidth(formatGrapheme?.(grapheme) ?? displayGrapheme(grapheme));
     if (column < width + next / 2) return index;
     width += next;
   }
@@ -103,6 +118,202 @@ export function fitPrefix(value: string, width: number): string {
 
 export function displayGrapheme(value: string): string {
   if (value === "\t") return "  ";
-  if (/^[\u0000-\u001f\u007f-\u009f]$/u.test(value)) return "�";
+  if (/^[\u0000-\u001f\u007f-\u009f]$/u.test(value)) return "\uFFFD";
   return value;
+}
+
+export function segmentGraphemes(value: string): string[] {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  return [...segmenter.segment(value)].map((part) => part.segment);
+}
+
+export function lineStart(graphemes: readonly string[], cursor: number): number {
+  for (let index = cursor - 1; index >= 0; index--) {
+    if (graphemes[index] === "\n") return index + 1;
+  }
+  return 0;
+}
+
+export function lineEnd(graphemes: readonly string[], cursor: number): number {
+  for (let index = cursor; index < graphemes.length; index++) {
+    if (graphemes[index] === "\n") return index;
+  }
+  return graphemes.length;
+}
+
+export class EditorDragScroller {
+  private dragging = false;
+  private pointer: PointerEvent | undefined;
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  get active(): boolean {
+    return this.dragging;
+  }
+
+  start(): void {
+    this.dragging = true;
+  }
+
+  update(event: PointerEvent, size: RenderSize | undefined, onTick: (pointer: PointerEvent) => void): void {
+    this.pointer = event;
+    const height = size?.height ?? 0;
+    if (event.y >= 0 && event.y < height) {
+      this.clearTimer();
+      return;
+    }
+    this.timer ??= setInterval(() => {
+      if (!this.dragging || this.pointer === undefined) return;
+      onTick(this.pointer);
+    }, 60);
+    this.timer.unref();
+  }
+
+  stop(): void {
+    this.dragging = false;
+    this.pointer = undefined;
+    this.clearTimer();
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+}
+
+export class EditorClipboardQueue {
+  private pending: Promise<void> = Promise.resolve();
+
+  wait(): Promise<void> {
+    return this.pending;
+  }
+
+  enqueue(operation: () => Promise<void>, onError?: (error: unknown) => void): void {
+    this.pending = this.pending.then(operation, operation);
+    this.pending.catch((error: unknown) => {
+      if (onError !== undefined) onError(error);
+      else
+        queueMicrotask(() => {
+          throw error;
+        });
+    });
+  }
+}
+
+export interface EditorActionHandlers {
+  moveCursor(offset: number, extend?: boolean): void;
+  moveVertical(direction: -1 | 1, extend?: boolean): void;
+  moveLineStart(extend?: boolean): void;
+  moveLineEnd(extend?: boolean): void;
+  moveStart(extend?: boolean): void;
+  moveEnd(extend?: boolean): void;
+  moveWord(direction: -1 | 1, extend?: boolean): void;
+  selectAll(): void;
+  copy(cut: boolean): void;
+  paste(): void;
+  backspace(): void;
+  deleteForward(): void;
+  deleteWordBackward(): void;
+  insert(value: string): void;
+  submit(): void;
+}
+
+export function dispatchEditorAction(
+  action: import("./editor-keymap.js").EditorAction,
+  actions: typeof import("./editor-keymap.js").EDITOR_ACTIONS,
+  h: EditorActionHandlers,
+): void {
+  switch (action) {
+    case actions.left:
+      h.moveCursor(-1);
+      break;
+    case actions.right:
+      h.moveCursor(1);
+      break;
+    case actions.selectLeft:
+      h.moveCursor(-1, true);
+      break;
+    case actions.selectRight:
+      h.moveCursor(1, true);
+      break;
+    case actions.up:
+      h.moveVertical(-1);
+      break;
+    case actions.down:
+      h.moveVertical(1);
+      break;
+    case actions.selectUp:
+      h.moveVertical(-1, true);
+      break;
+    case actions.selectDown:
+      h.moveVertical(1, true);
+      break;
+    case actions.lineStart:
+      h.moveLineStart();
+      break;
+    case actions.lineEnd:
+      h.moveLineEnd();
+      break;
+    case actions.selectLineStart:
+      h.moveLineStart(true);
+      break;
+    case actions.selectLineEnd:
+      h.moveLineEnd(true);
+      break;
+    case actions.start:
+      h.moveStart();
+      break;
+    case actions.end:
+      h.moveEnd();
+      break;
+    case actions.selectStart:
+      h.moveStart(true);
+      break;
+    case actions.selectEnd:
+      h.moveEnd(true);
+      break;
+    case actions.wordLeft:
+      h.moveWord(-1);
+      break;
+    case actions.wordRight:
+      h.moveWord(1);
+      break;
+    case actions.selectWordLeft:
+      h.moveWord(-1, true);
+      break;
+    case actions.selectWordRight:
+      h.moveWord(1, true);
+      break;
+    case actions.selectAll:
+      h.selectAll();
+      break;
+    case actions.copy:
+      h.copy(false);
+      break;
+    case actions.cut:
+      h.copy(true);
+      break;
+    case actions.paste:
+      h.paste();
+      break;
+    case actions.backspace:
+      h.backspace();
+      break;
+    case actions.delete:
+      h.deleteForward();
+      break;
+    case actions.deleteWord:
+      h.deleteWordBackward();
+      break;
+    case actions.newline:
+      h.insert("\n");
+      break;
+    case actions.tab:
+      h.insert("\t");
+      break;
+    case actions.submit:
+      h.submit();
+      break;
+    default:
+      throw new Error(`Unknown editor action: ${String(action)}`);
+  }
 }

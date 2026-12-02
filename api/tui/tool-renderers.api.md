@@ -32,7 +32,7 @@ export function createCodingToolRendererRegistry(): ToolRendererRegistry;
 export function readCodingToolPresentation(item: ToolTranscriptItem): CodingToolPresentation | undefined;
 
 // @public (undocumented)
-export function renderDiff(diff: string, theme: TuiTheme): TextDocumentLine[];
+export function renderDiff(diff: string, theme: TuiTheme, options?: RenderDiffOptions): TextDocumentLine[];
 
 // @public
 export class ToolRendererRegistry {

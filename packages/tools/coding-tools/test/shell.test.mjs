@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 
 import { createPowerShellProfile, createShellTool, getShellToolInfo } from "../dist/index.js";
@@ -53,11 +55,40 @@ test("shell truncates captured output without stopping the command", async (t) =
     command: nodeCommand("process.stdout.write('abcdef');process.stderr.write('12345')"),
   });
 
-  assert.equal(result.stdout, "abc");
-  assert.equal(result.stderr, "123");
+  assert.equal(result.stdout, "abf");
+  assert.equal(result.stderr, "125");
   assert.equal(result.stdoutTruncated, true);
   assert.equal(result.stderrTruncated, true);
   assert.equal(result.exitCode, 0);
+  assert.equal(await readFile(join(result.outputPath, "stdout"), "utf8"), "abcdef");
+  assert.equal(await readFile(join(result.outputPath, "stderr"), "utf8"), "12345");
+});
+
+test("shell preview keeps grapheme boundaries and stores raw stdout", async (t) => {
+  const cwd = await createWorkspace(t);
+  const tool = createShellTool({ cwd, maxOutputBytes: 27 });
+  const result = await executeTool(tool, {
+    command: nodeCommand("process.stdout.write('👩‍💻\\r\\n'+'.'.repeat(40)+'👩‍💻')"),
+  });
+  assert.equal(result.stdout, "👩‍💻\n…\n👩‍💻");
+  assert.equal(await readFile(join(result.outputPath, "stdout"), "utf8"), `👩‍💻\r\n${".".repeat(40)}👩‍💻`);
+});
+
+test("shell minimizes Git status and rejects destructive commands before launch", async (t) => {
+  const cwd = await createWorkspace(t);
+  const tool = createShellTool({ cwd, outputMinimizer: true, guardDestructiveGit: true });
+  assert.equal((await executeTool(tool, { command: "git init" })).exitCode, 0);
+  await writeFile(join(cwd, "sample.txt"), "keep\n");
+  const status = await executeTool(tool, { command: "git status" });
+  const raw = await readFile(join(status.outputPath, "stdout"), "utf8");
+  assert.match(raw, /^[ \t]*\(use "git add <file>/mu);
+  assert.doesNotMatch(status.stdout, /^[ \t]*\(use "git add <file>/mu);
+  assert.match(status.stdout, /sample\.txt/u);
+  await assert.rejects(
+    executeTool(tool, { command: "git reset --hard" }),
+    assertErrorCode("CODING_TOOL_COMMAND_DENIED"),
+  );
+  assert.equal(await readFile(join(cwd, "sample.txt"), "utf8"), "keep\n");
 });
 
 test("shell rejects commands that exceed their timeout", async (t) => {

@@ -1,6 +1,6 @@
 import type { ContextSnapshot } from "./context.js";
 import type { RunResult, SerializedError } from "./events.js";
-import type { ModelEvent, ModelRequest } from "./model.js";
+import type { ModelEvent, ModelRequest, ToolDefinition } from "./model.js";
 import type { ToolProgressUpdate } from "./tool.js";
 import type { ContentPart, Message, ToolCall, UserMessage } from "./types.js";
 
@@ -59,6 +59,8 @@ export interface ToolInputHook {
   readonly call: ToolCall;
   readonly input: unknown;
   readonly denyReason?: string;
+  readonly toolName?: string;
+  readonly tools?: readonly ToolDefinition[];
 }
 
 /** @experimental */
@@ -365,6 +367,7 @@ function validateToolInput(value: unknown): ToolInputHook {
   validateCall(data.call);
   if (!("input" in data)) throw new TypeError("Tool input requires input");
   optionalString(data.denyReason, "denyReason");
+  if (data.toolName !== undefined) nonEmpty(data.toolName, "Tool name");
   return value as ToolInputHook;
 }
 

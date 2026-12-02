@@ -35,6 +35,59 @@ export function secureHeaders(res: ServerResponse): void;
 // @public (undocumented)
 export function sendJson(res: ServerResponse, status: number, data: unknown): void;
 
+// @public
+export class SseEventFeed {
+    constructor(options: SseEventFeedOptions);
+    broadcastInvalidation(): void;
+    // (undocumented)
+    canAccept(): boolean;
+    // (undocumented)
+    close(): void;
+    fanOut(frame: string, mode?: "interactive" | "status"): void;
+    notify(): void;
+    // (undocumented)
+    get size(): number;
+    subscribe(sink: SseWritableSink | ServerResponse, options: SseFeedSubscriberOptions): boolean;
+}
+
+// @public (undocumented)
+export interface SseEventFeedOptions {
+    // (undocumented)
+    readonly coalesceMs?: number;
+    // (undocumented)
+    readonly encodeInvalidation: () => string;
+    // (undocumented)
+    readonly interactiveHeartbeatMs?: number;
+    // (undocumented)
+    readonly maxQueueFrames?: number;
+    // (undocumented)
+    readonly maxSubscribers?: number;
+    // (undocumented)
+    readonly statusHeartbeatMs?: number;
+}
+
+// @public (undocumented)
+export interface SseFeedSubscriberOptions {
+    // (undocumented)
+    readonly mode: "interactive" | "status";
+    // (undocumented)
+    readonly onDisconnect?: (reason: "closed" | "backpressure" | "feed-closed") => void;
+}
+
+// @public
+export interface SseWritableSink {
+    // (undocumented)
+    destroy(): void;
+    // (undocumented)
+    readonly destroyed: boolean;
+    // (undocumented)
+    once(event: "drain" | "close", listener: () => void): unknown;
+    // (undocumented)
+    removeListener(event: "drain" | "close", listener: () => void): unknown;
+    // (undocumented)
+    write(chunk: string): boolean;
+}
+
 // @public (undocumented)
 export function startUiServer(options: {
     host: UiHost;

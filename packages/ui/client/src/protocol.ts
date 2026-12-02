@@ -231,6 +231,14 @@ export interface UiContextUsage {
   readonly maxTokens?: number;
   readonly percent?: number;
   readonly compacting?: boolean;
+  readonly estimatedCostUsd?: number;
+}
+
+/** @experimental */
+export interface UiImageAttachmentInput {
+  readonly data: string;
+  readonly mimeType: string;
+  readonly filename?: string;
 }
 
 /** @experimental */
@@ -274,6 +282,10 @@ export interface UiCommand {
   /** 切换、新建和删除会话时必须提供的当前会话 ID。 */
   readonly expectedActiveId?: string;
   readonly args: Readonly<Record<string, string>>;
+  /** Optional image attachments for multimodal message submission. */
+  readonly attachments?: readonly UiImageAttachmentInput[];
+  /** Optional human explanation attached to approval denial or operator decisions. */
+  readonly feedback?: string;
 }
 
 /** @experimental */

@@ -14,6 +14,10 @@
       "types": "./dist/core/index.d.ts",
       "import": "./dist/core/index.js"
     },
+    "./core/plugins": {
+      "types": "./dist/core/plugins.d.ts",
+      "import": "./dist/core/plugins.js"
+    },
     "./application": {
       "types": "./dist/application/index.d.ts",
       "import": "./dist/application/index.js"
@@ -29,6 +33,10 @@
     "./context/model-summarizer": {
       "types": "./dist/context/model-summarizer.d.ts",
       "import": "./dist/context/model-summarizer.js"
+    },
+    "./context/checkpoint": {
+      "types": "./dist/context/checkpoint.d.ts",
+      "import": "./dist/context/checkpoint.js"
     },
     "./session": {
       "types": "./dist/session/index.d.ts",

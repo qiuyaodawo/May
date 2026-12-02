@@ -1,9 +1,14 @@
 import type { UiBlock, UiClient, UiClientState, UiForkPoint } from "@sortedyuan/ui-client";
-import { approvalCard, button, element, transcriptBlock, type WebUiExtensions } from "./components.js";
+import { approvalCard, button, element, type WebUiExtensions } from "./components.js";
+import { buildBlockNodeEntry, type BlockNodeEntry } from "./reading-block.js";
 import { createUiTasks } from "./tasks.js";
+import {
+  createExplorationGroupNode,
+  formatExplorationGroupSummary,
+  groupExplorationBlocks,
+  type ExplorationGroupNode,
+} from "./tool-group.js";
 
-const preview = (text: string, limit: number) =>
-  text.length > limit ? text.slice(0, limit) + "\n…（预览已截断，完整内容见详情）" : text;
 const exceptional = (block: UiBlock) =>
   ["failed", "unknown", "interrupted", "denied", "cancelled", "not-started", "awaiting-approval"].includes(
     block.status ?? "",
@@ -88,17 +93,12 @@ export function createTranscriptReader(
     defaultExpanded = false,
     restoreRaf = 0;
   const toolOpen = new Map<string, boolean>(),
-    groupClosed = new Set<string>();
+    groupClosed = new Set<string>(),
+    exploreOpen = new Map<string, boolean>();
   const previousSignatures = new Map<string, string>();
   let previousInteractions = "";
-  interface BlockNodeEntry {
-    signature: string;
-    node: HTMLElement;
-    contextKey: string;
-    forkButton?: { readonly button: HTMLButtonElement; readonly available: boolean };
-    changesButton?: HTMLButtonElement;
-  }
   const nodes = new Map<string, BlockNodeEntry>();
+  const exploreNodes = new Map<string, ExplorationGroupNode>();
   const groups = new Map<
     string,
     { root: HTMLElement; header: HTMLElement; body: HTMLElement; toggle: HTMLButtonElement }
@@ -181,6 +181,7 @@ export function createTranscriptReader(
     following = false;
     defaultExpanded = value;
     for (const block of visible) if (block.kind === "tool") toolOpen.set(block.id, value);
+    for (const key of exploreNodes.keys()) exploreOpen.set(key, value);
     if (value) groupClosed.clear();
     else for (const key of groups.keys()) groupClosed.add(key);
     render();
@@ -226,6 +227,7 @@ export function createTranscriptReader(
     previousInteractions = currentInteractions;
     const tools = visible.filter((b) => b.kind === "tool");
     summary.textContent = `已载入 ${tools.length} 次工具调用 · 运行中 ${tools.filter((b) => b.status === "running").length} · 待审批 ${snapshot?.interactions.length ?? 0} · 异常 ${tools.filter((b) => exceptional(b) && b.status !== "awaiting-approval").length}`;
+    const pendingApprovalBlockIds = new Set((snapshot?.interactions ?? []).map((item) => item.blockId));
     const grouped = new Map<string, UiBlock[]>();
     let last = "unassigned";
     for (const block of visible) {
@@ -239,6 +241,53 @@ export function createTranscriptReader(
     const hasSessionFork = snapshot?.commands.includes("session.fork") ?? false;
     const actionsDisabled = state.connection !== "connected" || state.busy || state.selecting;
     const activeIds = new Set<string>();
+    const activeExploreIds = new Set<string>();
+
+    const ensureBlockEntry = (block: UiBlock): BlockNodeEntry => {
+      activeIds.add(block.id);
+      let entry = nodes.get(block.id);
+      const signature = currentSignatures.get(block.id) ?? JSON.stringify(block);
+      const point =
+        block.kind === "assistant" && block.runId
+          ? snapshot?.forkPoints?.find((item) => item.sessionId === snapshot.selectedId && item.blockId === block.id)
+          : undefined;
+      const blockContextKey = block.kind === "assistant" ? JSON.stringify(point ?? null) : "";
+      if (!entry || entry.contextKey !== blockContextKey || entry.signature !== signature) {
+        const nextEntry = buildBlockNodeEntry({
+          block,
+          signature,
+          blockContextKey,
+          point,
+          state,
+          client,
+          extensions,
+          inspect,
+          ...(versions ? { versions } : {}),
+          toolOpen,
+          defaultExpanded,
+          nodes,
+          onSummaryClick: () => {
+            following = false;
+          },
+        });
+        if (entry) entry.node.replaceWith(nextEntry.node);
+        entry = nextEntry;
+        nodes.set(block.id, entry);
+      }
+      if (entry.forkButton) {
+        entry.forkButton.button.disabled = !entry.forkButton.available || actionsDisabled || !hasSessionFork;
+      }
+      if (entry.changesButton) {
+        entry.changesButton.hidden = !hasChangesView;
+        entry.changesButton.disabled = actionsDisabled;
+      }
+      if (block.kind === "tool") {
+        const detailsEl = entry.node.querySelector("details");
+        if (detailsEl) detailsEl.open = toolOpen.get(block.id) ?? defaultExpanded;
+      }
+      return entry;
+    };
+
     let groupIndex = 0;
     for (const [key, list] of grouped) {
       if (onlyErrors.checked && !list.some(exceptional)) continue;
@@ -274,98 +323,44 @@ export function createTranscriptReader(
       if (messages.children[groupIndex] !== group.root)
         messages.insertBefore(group.root, messages.children[groupIndex] ?? null);
       groupIndex++;
+
+      const filtered = onlyErrors.checked ? list.filter((block) => block.kind === "user" || exceptional(block)) : list;
+      const units = groupExplorationBlocks(filtered, pendingApprovalBlockIds);
       let index = 0;
-      for (const block of list) {
-        if (onlyErrors.checked && block.kind !== "user" && !exceptional(block)) continue;
-        activeIds.add(block.id);
-        let entry = nodes.get(block.id);
-        const signature = currentSignatures.get(block.id) ?? JSON.stringify(block);
-        const point =
-          block.kind === "assistant" && block.runId
-            ? snapshot?.forkPoints?.find((item) => item.sessionId === snapshot.selectedId && item.blockId === block.id)
-            : undefined;
-        const blockContextKey = block.kind === "assistant" ? JSON.stringify(point ?? null) : "";
-        if (!entry || entry.contextKey !== blockContextKey || entry.signature !== signature) {
-          // 保持简明内容，详细数据展示在检查器中
-          const { presentation: _presentation, ...withoutPresentation } = block;
-          const compact: UiBlock =
-            block.kind === "tool"
-              ? {
-                  ...withoutPresentation,
-                  input: preview(block.input ?? "", 400),
-                  text: preview(block.text, 800),
-                  ...(block.diagnostic
-                    ? { diagnostic: { ...block.diagnostic, message: preview(block.diagnostic.message, 800) } }
-                    : {}),
-                }
-              : block;
-          const node = transcriptBlock(compact, block.kind === "tool" ? {} : extensions, {
-            state,
-            command: client.command.bind(client),
-            readMedia: client.readMedia.bind(client),
-          });
-          let forkButton: { readonly button: HTMLButtonElement; readonly available: boolean } | undefined;
-          let changesButton: HTMLButtonElement | undefined;
-          if (point && versions) {
-            const footer = element("div", "reply-version-actions");
-            if (point.branch || point.commit)
-              footer.append(
-                element(
-                  "span",
-                  "checkpoint-version",
-                  [point.branch, point.commit?.slice(0, 12)].filter(Boolean).join(" · "),
-                ),
-              );
-            const fork = button("创建分支", () => versions.fork(point), "text-button");
-            fork.title = point.reason ?? "从这次完整回复继续";
-            forkButton = { button: fork, available: point.available };
-            footer.append(fork);
-            const changes = button("本轮文件变化", () => versions.changes(point.runId), "text-button");
-            changesButton = changes;
-            footer.append(changes);
-            node.append(footer);
-          }
-          if (block.kind === "tool") {
-            const details = node.querySelector("details")!;
-            details.open = toolOpen.get(block.id) ?? defaultExpanded;
-            details.addEventListener("toggle", () => {
-              if (details.isConnected && nodes.get(block.id)?.node === node) toolOpen.set(block.id, details.open);
-            });
-            details.querySelector("summary")!.addEventListener("click", () => {
+      for (const unit of units) {
+        if (unit.kind === "single") {
+          const entry = ensureBlockEntry(unit.block);
+          if (group.body.children[index] !== entry.node)
+            group.body.insertBefore(entry.node, group.body.children[index] ?? null);
+          index++;
+          continue;
+        }
+        activeExploreIds.add(unit.id);
+        let cluster = exploreNodes.get(unit.id);
+        if (!cluster) {
+          cluster = createExplorationGroupNode(
+            unit.id,
+            exploreOpen.get(unit.id) ?? defaultExpanded,
+            (open) => exploreOpen.set(unit.id, open),
+            () => {
               following = false;
-            });
-          }
-          if (block.kind === "tool" || block.kind === "assistant" || block.text.length > 1200 || block.diagnostic) {
-            const action = button("查看详情", () => inspect(block), "text-button inspect-tool message-action-btn");
-            action.setAttribute(
-              "aria-label",
-              `查看 ${block.title ?? (block.kind === "tool" ? "工具" : block.kind === "assistant" ? "回答" : "记录")} 详情`,
-            );
-            const actionsRow = block.kind === "assistant" ? node.querySelector(".message-actions") : null;
-            if (actionsRow) actionsRow.append(action);
-            else node.append(action);
-          }
-          if (entry) entry.node.replaceWith(node);
-          entry = {
-            signature,
-            node,
-            contextKey: blockContextKey,
-            ...(forkButton ? { forkButton } : {}),
-            ...(changesButton ? { changesButton } : {}),
-          };
-          nodes.set(block.id, entry);
+            },
+          );
+          exploreNodes.set(unit.id, cluster);
         }
-        if (entry.forkButton) {
-          entry.forkButton.button.disabled = !entry.forkButton.available || actionsDisabled || !hasSessionFork;
+        cluster.details.open = exploreOpen.get(unit.id) ?? defaultExpanded;
+        cluster.details.dataset.explorationCount = String(unit.blocks.length);
+        const label = formatExplorationGroupSummary(unit.blocks);
+        if (cluster.summaryText.textContent !== label) cluster.summaryText.textContent = label;
+        let childIndex = 0;
+        for (const block of unit.blocks) {
+          const entry = ensureBlockEntry(block);
+          if (cluster.body.children[childIndex] !== entry.node)
+            cluster.body.insertBefore(entry.node, cluster.body.children[childIndex] ?? null);
+          childIndex++;
         }
-        if (entry.changesButton) {
-          entry.changesButton.hidden = !hasChangesView;
-          entry.changesButton.disabled = actionsDisabled;
-        }
-        if (block.kind === "tool")
-          entry.node.querySelector("details")!.open = toolOpen.get(block.id) ?? defaultExpanded;
-        if (group.body.children[index] !== entry.node)
-          group.body.insertBefore(entry.node, group.body.children[index] ?? null);
+        if (group.body.children[index] !== cluster.details)
+          group.body.insertBefore(cluster.details, group.body.children[index] ?? null);
         index++;
       }
     }
@@ -374,11 +369,18 @@ export function createTranscriptReader(
         entry.node.remove();
         nodes.delete(id);
       }
-    for (const [key, group] of groups)
-      if (!grouped.has(key) || (onlyErrors.checked && !grouped.get(key)!.some(exceptional))) {
+    for (const [id, cluster] of exploreNodes)
+      if (!activeExploreIds.has(id)) {
+        cluster.details.remove();
+        exploreNodes.delete(id);
+      }
+    for (const [key, group] of groups) {
+      const groupedList = grouped.get(key);
+      if (!groupedList || (onlyErrors.checked && !groupedList.some(exceptional))) {
         group.root.remove();
         groups.delete(key);
       }
+    }
     const approvalsDisabled =
       state.connection !== "connected" ||
       state.busy ||
@@ -391,8 +393,15 @@ export function createTranscriptReader(
         ...(snapshot?.interactions ?? []).map((request) =>
           approvalCard(
             request,
-            (decision) => {
-              tasks.run(client.command("approval.resolve", { id: request.id, decision }));
+            (decision, feedback) => {
+              tasks.run(
+                client.command(
+                  "approval.resolve",
+                  { id: request.id, decision },
+                  undefined,
+                  feedback ? { feedback } : undefined,
+                ),
+              );
             },
             approvalsDisabled,
             extensions,
@@ -420,6 +429,7 @@ export function createTranscriptReader(
   return {
     toolbar,
     toggleDetails: () => expand(!defaultExpanded),
+    getLoadedBlocks: (): readonly UiBlock[] => visible,
     update(next: UiClientState) {
       state = next;
       const nextScope = `${next.snapshot?.hostId ?? ""}:${next.snapshot?.selectedId ?? ""}`;
@@ -438,7 +448,9 @@ export function createTranscriptReader(
         initialized = false;
         toolOpen.clear();
         groupClosed.clear();
+        exploreOpen.clear();
         nodes.clear();
+        exploreNodes.clear();
         groups.clear();
         messages.replaceChildren();
         previousSignatures.clear();
@@ -458,7 +470,9 @@ export function createTranscriptReader(
       }
       toolOpen.clear();
       groupClosed.clear();
+      exploreOpen.clear();
       nodes.clear();
+      exploreNodes.clear();
       groups.clear();
       previousSignatures.clear();
       previousInteractions = "";

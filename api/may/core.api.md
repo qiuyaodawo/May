@@ -461,6 +461,13 @@ export interface MayOptions {
     // (undocumented)
     model: Model;
     // (undocumented)
+    recoverContextOverflow?: (targetRatio: number, options: {
+        readonly runId: string;
+        readonly step: number;
+        readonly signal: AbortSignal;
+        readonly originalMessageBytes: number;
+    }) => Promise<boolean>;
+    // (undocumented)
     responseFormat?: ModelResponseFormat;
     // (undocumented)
     runBudget?: RunBudget;
@@ -525,6 +532,8 @@ export interface Model {
     stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
     // (undocumented)
     readonly supportsRequestRecording?: boolean;
+    // (undocumented)
+    readonly tokenPrices?: Readonly<TokenPrices> | undefined;
 }
 
 // @public (undocumented)
@@ -812,7 +821,7 @@ export class RunBudgetMeter {
     // (undocumented)
     readonly limits: Readonly<RunBudget>;
     // (undocumented)
-    recordUsage(usage?: Usage, preparedCost?: UsageCost): void;
+    recordUsage(usage?: Usage, preparedCost?: UsageCost, fallbackPrices?: TokenPrices): void;
     // (undocumented)
     reserveTools(count: number): void;
     // (undocumented)
@@ -989,6 +998,8 @@ export interface SerializedError {
     // (undocumented)
     code?: string;
     // (undocumented)
+    feedback?: string;
+    // (undocumented)
     message: string;
     // (undocumented)
     name: string;
@@ -1041,6 +1052,7 @@ export function setTraceAttributes(span: TraceSpan | undefined, attributes: Trac
 export interface SnapshotOptions extends AppendOptions {
     // (undocumented)
     signal?: AbortSignal;
+    skipAutomaticCompaction?: boolean;
 }
 
 // @public
@@ -1221,6 +1233,10 @@ export interface ToolInputHook {
     readonly denyReason?: string;
     // (undocumented)
     readonly input: unknown;
+    // (undocumented)
+    readonly toolName?: string;
+    // (undocumented)
+    readonly tools?: readonly ToolDefinition[];
 }
 
 // @public (undocumented)
@@ -1517,6 +1533,7 @@ export interface UsageTotals {
 export interface UserMessage {
     // (undocumented)
     content: ContentPart[];
+    readonly hostInstructionDelta?: true;
     // (undocumented)
     role: "user";
 }

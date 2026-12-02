@@ -8,6 +8,27 @@ import { ChildProcess } from 'node:child_process';
 import { Tool } from '@sortedyuan/may/core';
 import { Usage } from '@sortedyuan/may/core';
 
+// @public (undocumented)
+export interface ApplyPatchToolOptions {
+    // (undocumented)
+    readonly cwd: string;
+    // (undocumented)
+    readonly fileFeedback?: WorkspaceFileFeedback;
+    // (undocumented)
+    readonly guard?: WorkspaceFileGuard;
+}
+
+// @public (undocumented)
+export interface ApplyPatchToolOutput {
+    // (undocumented)
+    readonly diagnostics?: Readonly<Record<string, WorkspaceFileFeedbackResult["diagnostics"]>>;
+    // (undocumented)
+    readonly files: readonly {
+        readonly path: string;
+        readonly kind: "added" | "modified" | "deleted";
+    }[];
+}
+
 // @public
 export function assertFileExistence(path: WorkspacePath, signal?: AbortSignal): Promise<boolean>;
 
@@ -167,6 +188,11 @@ export interface CodingToolsOptions {
 }
 
 // @public (undocumented)
+export function createApplyPatchTool(options: ApplyPatchToolOptions): Tool<{
+    readonly patch: string;
+}, ApplyPatchToolOutput>;
+
+// @public (undocumented)
 export function createBashShellProfile(options?: {
     readonly executable?: string;
     readonly displayName?: string;
@@ -188,6 +214,16 @@ export function createDeepSeekSearchBackend(options: BackendOptions): WebSearchB
 export function createDefaultShellProfile(platform?: NodeJS.Platform): ShellProfile;
 
 // @public (undocumented)
+export function createDeleteTool(options: {
+    readonly cwd: string;
+    readonly guard?: WorkspaceFileGuard;
+}): Tool<{
+    readonly path: string;
+}, {
+    readonly path: string;
+}>;
+
+// @public (undocumented)
 export function createEditTool(options: EditToolOptions): Tool<EditToolInput, EditToolOutput>;
 
 // @public (undocumented)
@@ -200,10 +236,21 @@ export function createGlobTool(options: SearchToolOptions): Tool<GlobInput, Glob
 export function createGrepTool(options: SearchToolOptions): Tool<GrepInput, GrepOutput>;
 
 // @public (undocumented)
+export function createMoveTool(options: {
+    readonly cwd: string;
+    readonly guard?: WorkspaceFileGuard;
+}): Tool<MoveToolInput, MoveToolInput>;
+
+// @public (undocumented)
 export function createPowerShellProfile(options?: {
     readonly executable?: string;
     readonly displayName?: string;
 }): ShellProfile;
+
+// @public (undocumented)
+export function createQuestionTool(options: QuestionToolOptions): Tool<{
+    readonly questions: readonly ToolQuestion[];
+}, readonly ToolQuestionAnswer[]>;
 
 // @public (undocumented)
 export function createReadOnlyTools(options: CodingToolsOptions): Tool[];
@@ -216,6 +263,11 @@ export function createShellTool(options: ShellToolOptions): Tool<ShellToolInput,
 
 // @public (undocumented)
 export function createTextChangePreview(tool: "edit" | "write", path: string, original: string | undefined, updated: string): ToolChangePreview;
+
+// @public (undocumented)
+export function createTodoTool(options?: {
+    readonly store?: ToolTodoStore;
+}): Tool<TodoToolInput, readonly ToolTodo[]>;
 
 // @public (undocumented)
 export function createToolChangePreview(workspace: string, toolName: string, input: unknown): Promise<ToolChangePreview | undefined>;
@@ -271,14 +323,12 @@ export const DEFAULT_SYSTEM_INSTRUCTIONS_FILENAME = "system.md";
 export const DEFAULT_WRITE_MAX_BYTES: number;
 
 // @public (undocumented)
-export interface EditToolInput {
-    // (undocumented)
-    readonly newText: string;
-    // (undocumented)
-    readonly oldText: string;
-    // (undocumented)
+export type EditToolInput = ({
     readonly path: string;
-}
+} & EditToolReplacement) | {
+    readonly path: string;
+    readonly edits: readonly EditToolReplacement[];
+};
 
 // @public (undocumented)
 export interface EditToolOptions {
@@ -300,7 +350,17 @@ export interface EditToolOutput {
     // (undocumented)
     readonly path: string;
     // (undocumented)
-    readonly replacements: 1;
+    readonly replacements: number;
+}
+
+// @public (undocumented)
+export interface EditToolReplacement {
+    // (undocumented)
+    readonly newText: string;
+    // (undocumented)
+    readonly oldText: string;
+    // (undocumented)
+    readonly replaceAll?: boolean | undefined;
 }
 
 // @public (undocumented)
@@ -410,11 +470,25 @@ export interface LoadCodingInstructionsOptions {
     readonly workspace: string;
 }
 
+// @public (undocumented)
+export function loadSubdirectoryInstructions(workspace: string, targetFilePath: string, options?: SubdirectoryInstructionsOptions): Promise<readonly CodingInstructionDocument[]>;
+
 // @public @deprecated (undocumented)
 export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_KIND = "maybecode.change-preview";
 
 // @public @deprecated (undocumented)
 export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_VERSION = 1;
+
+// @public (undocumented)
+export const minimizeShellOutput: ShellOutputMinimizer;
+
+// @public (undocumented)
+export interface MoveToolInput {
+    // (undocumented)
+    readonly from: string;
+    // (undocumented)
+    readonly to: string;
+}
 
 // @public (undocumented)
 export function openCodingExecutionEnvironment(options: {
@@ -425,7 +499,17 @@ export function openCodingExecutionEnvironment(options: {
 }): Promise<CodingExecutionEnvironment>;
 
 // @public (undocumented)
+export interface QuestionToolOptions {
+    // (undocumented)
+    ask(questions: readonly ToolQuestion[], signal: AbortSignal): Promise<readonly ToolQuestionAnswer[]>;
+}
+
+// @public (undocumented)
 export interface ReadToolInput {
+    // (undocumented)
+    readonly includeFileHash?: boolean;
+    // (undocumented)
+    readonly includeLineNumbers?: boolean;
     // (undocumented)
     readonly limit?: number;
     readonly offset?: number;
@@ -436,9 +520,13 @@ export interface ReadToolInput {
 // @public (undocumented)
 export interface ReadToolOptions {
     // (undocumented)
+    readonly allowDirectories?: boolean;
+    // (undocumented)
     readonly allowHardLinks?: boolean;
     // (undocumented)
     readonly cwd: string;
+    // (undocumented)
+    readonly detectImages?: boolean;
     readonly guard?: WorkspaceFileGuard;
     // (undocumented)
     readonly maxBytes?: number;
@@ -451,7 +539,16 @@ export interface ReadToolOutput {
     // (undocumented)
     readonly content: string;
     // (undocumented)
+    readonly directory?: true;
+    // (undocumented)
     readonly endLine: number;
+    // (undocumented)
+    readonly fileHash?: string;
+    // (undocumented)
+    readonly image?: {
+        readonly mediaType: string;
+        readonly bytes: number;
+    };
     // (undocumented)
     readonly path: string;
     // (undocumented)
@@ -473,6 +570,9 @@ export function runSearch(options: SearchToolOptions, args: readonly string[], p
     readonly data: Buffer;
     readonly truncated: boolean;
 }>;
+
+// @public
+export function scanShellCommand(command: string, kind: ShellKind): ShellCommandScan;
 
 // @public (undocumented)
 export function searchLimits(options: SearchToolOptions): {
@@ -496,7 +596,32 @@ export interface SearchToolOptions {
 }
 
 // @public (undocumented)
+export interface ShellCommandScan {
+    // (undocumented)
+    readonly commands: readonly {
+        readonly words: readonly string[];
+        readonly permissionPrefix: string;
+        readonly directoryTarget?: string;
+        readonly redirections: readonly {
+            readonly operator: string;
+            readonly target: string;
+        }[];
+    }[];
+    // (undocumented)
+    readonly destructiveGit: readonly string[];
+    // (undocumented)
+    readonly unverifiable: boolean;
+}
+
+// @public (undocumented)
 export type ShellKind = "powershell" | "bash" | "custom";
+
+// @public (undocumented)
+export type ShellOutputMinimizer = (text: string, context: {
+    readonly command: string;
+    readonly channel: "stdout" | "stderr";
+    readonly scan: ShellCommandScan;
+}) => string;
 
 // @public (undocumented)
 export interface ShellProfile {
@@ -534,9 +659,13 @@ export interface ShellToolInput {
 // @public (undocumented)
 export interface ShellToolOptions {
     // (undocumented)
+    readonly authorizeCommand?: (scan: ShellCommandScan, signal: AbortSignal) => boolean | Promise<boolean>;
+    // (undocumented)
     readonly cwd: string;
     // (undocumented)
     readonly defaultTimeoutMs?: number;
+    // (undocumented)
+    readonly denyUnverifiableCommands?: boolean;
     // (undocumented)
     readonly env?: Readonly<NodeJS.ProcessEnv>;
     // (undocumented)
@@ -546,11 +675,17 @@ export interface ShellToolOptions {
     // (undocumented)
     readonly execution?: CodingExecutionEnvironment;
     // (undocumented)
+    readonly guardDestructiveGit?: boolean;
+    // (undocumented)
     readonly inheritEnv?: boolean;
     // (undocumented)
     readonly maxOutputBytes?: number;
     // (undocumented)
     readonly maxTimeoutMs?: number;
+    // (undocumented)
+    readonly outputArtifactDirectory?: string;
+    // (undocumented)
+    readonly outputMinimizer?: true | ShellOutputMinimizer;
     // (undocumented)
     readonly profile?: ShellProfile;
 }
@@ -559,6 +694,7 @@ export interface ShellToolOptions {
 export interface ShellToolOutput {
     // (undocumented)
     readonly exitCode: number | null;
+    readonly outputPath?: string;
     // (undocumented)
     readonly signal: NodeJS.Signals | null;
     // (undocumented)
@@ -569,6 +705,22 @@ export interface ShellToolOutput {
     readonly stdout: string;
     // (undocumented)
     readonly stdoutTruncated: boolean;
+}
+
+// @public (undocumented)
+export type SubdirectoryInstructionsOptions = Pick<LoadCodingInstructionsOptions, "projectInstructionsFilename" | "projectInstructionsFallbackFilenames" | "maxBytes" | "signal">;
+
+// @public (undocumented)
+export interface TodoToolInput {
+    // (undocumented)
+    readonly action: "list" | "replace" | "update";
+    // (undocumented)
+    readonly items?: readonly {
+        readonly id: string;
+        readonly content?: string | undefined;
+        readonly status?: ToolTodo["status"] | undefined;
+        readonly priority?: ToolTodo["priority"] | undefined;
+    }[] | undefined;
 }
 
 // @public
@@ -592,6 +744,49 @@ export type ToolChangePreview = {
     readonly path: string;
     readonly reason: string;
 };
+
+// @public (undocumented)
+export interface ToolQuestion {
+    // (undocumented)
+    readonly allowFreeText?: boolean | undefined;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly multiple?: boolean | undefined;
+    // (undocumented)
+    readonly options?: readonly string[] | undefined;
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export interface ToolQuestionAnswer {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly selected?: readonly string[];
+    // (undocumented)
+    readonly text?: string;
+}
+
+// @public (undocumented)
+export interface ToolTodo {
+    // (undocumented)
+    readonly content: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly priority: "low" | "normal" | "high";
+    // (undocumented)
+    readonly status: "pending" | "in_progress" | "completed" | "cancelled";
+}
+
+// @public (undocumented)
+export interface ToolTodoStore {
+    // (undocumented)
+    read(): Promise<readonly ToolTodo[]>;
+    write(update: (current: readonly ToolTodo[]) => readonly ToolTodo[]): Promise<readonly ToolTodo[]>;
+}
 
 // @public (undocumented)
 export interface WebSearchBackend {

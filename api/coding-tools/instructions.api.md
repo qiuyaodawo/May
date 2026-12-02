@@ -113,6 +113,12 @@ export interface LoadCodingInstructionsOptions {
     readonly workspace: string;
 }
 
+// @public (undocumented)
+export function loadSubdirectoryInstructions(workspace: string, targetFilePath: string, options?: SubdirectoryInstructionsOptions): Promise<readonly CodingInstructionDocument[]>;
+
+// @public (undocumented)
+export type SubdirectoryInstructionsOptions = Pick<LoadCodingInstructionsOptions, "projectInstructionsFilename" | "projectInstructionsFallbackFilenames" | "maxBytes" | "signal">;
+
 // (No @packageDocumentation comment for this package)
 
 ```

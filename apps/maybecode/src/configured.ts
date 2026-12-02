@@ -83,10 +83,12 @@ export async function openConfiguredMaybeCode(
   const selectConfiguredModel = (
     profile?: string,
     runtimeOptions: Readonly<Record<string, unknown>> = {},
+    withoutServerSearch = false,
   ): SelectedMaybeCodeModel => {
     const selected = selectionFor(profile);
+    const disableSearch = settings.webSearch === false || withoutServerSearch;
     if (
-      settings.webSearch === false &&
+      disableSearch &&
       ((selected.adapter === "openai-chat-completions" && selected.model === "gpt-5-search-api") ||
         selected.capabilities?.fields?.["serverTools.alwaysSearches"] === true ||
         selected.providerConfig.capabilities?.fields?.["serverTools.alwaysSearches"] === true)
@@ -96,12 +98,11 @@ export async function openConfiguredMaybeCode(
     const { webSearch: _webSearch, ...withoutSearch } = mergedOptions;
     return {
       ...selected,
-      options:
-        settings.webSearch === false
-          ? ["deepseek-chat", "kimi-chat"].includes(selected.adapter)
-            ? withoutSearch
-            : { ...mergedOptions, webSearch: false }
-          : mergedOptions,
+      options: disableSearch
+        ? ["deepseek-chat", "kimi-chat"].includes(selected.adapter)
+          ? withoutSearch
+          : { ...mergedOptions, webSearch: false }
+        : mergedOptions,
     };
   };
   const configureModel = (
@@ -373,6 +374,16 @@ export async function openConfiguredMaybeCode(
         : {
             createModelConfiguration: (profile: string, runtimeOptions?: Readonly<Record<string, unknown>>) =>
               configureModel(profile, runtimeOptions),
+            createAsideModel: (profile, active) => {
+              const selection = selectConfiguredModel(
+                profile,
+                omitUndefined({ reasoningEffort: active?.configuration?.reasoningEffort }),
+                true,
+              );
+              return (dependencies.createModel ?? ((selected) => createMaybeCodeModel(selected, adapterRegistry)))(
+                selection,
+              );
+            },
             resolveModelCapabilities: async (profile: string, options?: { readonly refresh?: boolean }) =>
               capabilityResolver.resolve(selectionFor(profile), options),
           }),

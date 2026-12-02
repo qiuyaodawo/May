@@ -7,6 +7,7 @@ import { createPatch, diffLines } from "diff";
 import writeFileAtomic from "write-file-atomic";
 import { omitUndefined } from "../core/index.js";
 import { canonicalizePath } from "../internal/canonical-path.js";
+import { sanitizedGitEnv } from "./git-environment.js";
 import { acquireFileLock, hasErrorCode, withFileAccess, type FileLock } from "../storage/index.js";
 
 /** @experimental */
@@ -1176,24 +1177,6 @@ function diffStatus(value: unknown): GitDiffFile["status"] {
       return "unknown";
   }
 }
-const SECRET_ENV_PATTERN = /(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|APIKEY)/iu;
-const GUARDED_GIT_ENV_KEYS = new Set(["editor", "pager", "prefix", "ssh_askpass", "visual"]);
-
-function sanitizedGitEnv(allowEnvironment: readonly string[] = []): Record<string, string> {
-  const allowed = new Set(allowEnvironment.map((name) => name.toLowerCase().trim()));
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined) continue;
-    if (SECRET_ENV_PATTERN.test(key)) continue;
-    const normalized = key.toLowerCase().trim();
-    if (!allowed.has(normalized) && (normalized.startsWith("git_") || GUARDED_GIT_ENV_KEYS.has(normalized))) {
-      continue;
-    }
-    env[key] = value;
-  }
-  return env;
-}
-
 function createGit(options: Parameters<typeof simpleGit>[0]): SimpleGit {
   const allowEnvironment =
     typeof options === "object" && options !== null && "allowEnvironment" in options
@@ -1277,3 +1260,9 @@ async function regularFile(path: string): Promise<{ content: Buffer; mode: strin
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("File restoration supports regular files only");
   return { content: await readFile(path), mode: (stat.mode & 0o111) === 0 ? "100644" : "100755" };
 }
+export {
+  openShadowGitSnapshotStore,
+  type ShadowGitSnapshotOptions,
+  type ShadowGitSnapshotStore,
+  type StagedShadowGitRevert,
+} from "./shadow-git-snapshot.js";

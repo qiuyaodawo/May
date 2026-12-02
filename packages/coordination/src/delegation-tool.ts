@@ -11,6 +11,7 @@ export interface DelegationToolOptions {
   readonly guidance?: string;
   /** 单个子任务说明的最大字节数，与宿主输入限制一致。 */
   readonly maxInputBytes?: number;
+  readonly background?: boolean;
 }
 
 const MAX_CHILDREN = 8;
@@ -35,12 +36,18 @@ export function delegationTool(
       "Do not poll, cancel or approve for children, do not resubmit the same work, and never ask a child for a decision only the user can make. Do not promise an intermediate answer while children run.",
       ...(agents.length === 0 ? [] : [`Currently authorized roles: ${agents.join(", ")}.`]),
       ...(options.guidance === undefined ? [] : [options.guidance]),
+      ...(options.background === true
+        ? [
+            "Set background to true to continue immediately with the returned task IDs. Use check_delegated_task to inspect progress or steer_delegated_task to guide a running child where authorized.",
+          ]
+        : []),
     ].join(" "),
     inputSchema: {
       type: "object",
       additionalProperties: false,
       required: ["tasks"],
       properties: {
+        ...(options.background === true ? { background: { type: "boolean" } } : {}),
         tasks: {
           type: "array",
           minItems: 1,
@@ -65,18 +72,21 @@ export function delegationTool(
         },
       },
     },
-    parse(value: unknown): { tasks: TaskSpec[] } {
+    parse(value: unknown): { tasks: TaskSpec[]; background?: boolean } {
       if (
         typeof value !== "object" ||
         value === null ||
         Array.isArray(value) ||
-        Object.keys(value).some((key) => key !== "tasks")
+        Object.keys(value).some((key) => key !== "tasks" && !(options.background === true && key === "background"))
       )
         throw new TypeError("Expected only a tasks array");
-      const tasks = (value as { tasks?: unknown }).tasks;
+      const { tasks, background } = value as { tasks?: unknown; background?: unknown };
+      if (background !== undefined && typeof background !== "boolean")
+        throw new TypeError("background must be a boolean");
       if (!Array.isArray(tasks) || tasks.length === 0 || tasks.length > MAX_CHILDREN)
         throw new TypeError(`Between 1 and ${MAX_CHILDREN} child tasks are required`);
       return {
+        ...(background === undefined ? {} : { background }),
         tasks: tasks.map((task) => {
           if (
             !task ||
@@ -102,8 +112,13 @@ export function delegationTool(
       call.signal.throwIfAborted();
       if (!context.delegate) throw new Error("Delegation is not available in this host");
       const commandId = `delegate-${createHash("sha256").update(call.idempotencyKey).digest("hex")}`;
-      const receipt = await context.delegate(commandId, (input as { tasks: TaskSpec[] }).tasks);
-      yielded();
+      const request = input as { tasks: TaskSpec[]; background?: boolean };
+      const background = request.background === true;
+      if (background && options.background !== true) throw new Error("Background delegation is not enabled");
+      const receipt = background
+        ? await context.delegate(commandId, request.tasks, { background })
+        : await context.delegate(commandId, request.tasks);
+      if (!background) yielded();
       return receipt;
     },
   };

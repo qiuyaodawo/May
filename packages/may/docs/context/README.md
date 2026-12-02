@@ -95,6 +95,30 @@ their tool results. The default is two recent turns. An empty summary is
 rejected, and a summary that would increase serialized context size is not
 applied.
 
+`ShakeCompactionStrategy` mechanically replaces older tool outputs and fenced code
+of approximately 400 tokens or more. Set `protectRecentTurns` and
+`cacheProtectedPrefixCount` to preserve the recent user turns and leading messages.
+Supply `storeArtifact({ id, kind, text })` to store the original content by its
+content hash and return a reference. Without an artifact store, the pointer
+records the content kind and byte count.
+
+`incrementalInstructions: true` in the application options freezes the system
+instructions and adds source updates in chronological order. A committed
+compaction folds those updates into a new prefix. A reopened application starts
+an epoch from its current instruction sources.
+
+`emergencyOverflowRecovery: true` in the application options enables recovery
+from HTTP 400 context-length failures before any model content has been emitted.
+The controller tries targets of 85%, 70%, 50%, and 35% of the original message
+size and keeps the latest user message.
+
+Register `createContextCheckpointPlugin()` from
+`@sortedyuan/may/context/checkpoint` to expose `context_checkpoint` and
+`context_rewind`. The latter takes the model's investigation report, keeps
+subsequent user input, and replaces the exploration in the active model view at
+the next model request. The session history keeps the original messages.
+Named checkpoints belong to the active runtime.
+
 ```ts
 import { SummaryTailStrategy } from "@sortedyuan/may/context";
 

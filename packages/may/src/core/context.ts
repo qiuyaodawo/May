@@ -16,6 +16,8 @@ export interface AppendOptions {
 /** @experimental */
 export interface SnapshotOptions extends AppendOptions {
   signal?: AbortSignal;
+  /** Skip budget-triggered compaction when rebuilding an overflow retry request. */
+  skipAutomaticCompaction?: boolean;
 }
 
 /** @experimental */

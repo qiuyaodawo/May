@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { omitUndefined, type Tool, type ToolProgressUpdate } from "@sortedyuan/may/core";
 import { CodingToolError } from "./errors.js";
 import type { CodingExecutionEnvironment } from "./execution.js";
@@ -11,6 +12,12 @@ import {
 } from "./process-termination.js";
 import { optionalPositiveInteger, requireObject, requirePositiveIntegerOption, requireString } from "./input.js";
 import { resolveExistingWorkspacePath } from "./workspace-path.js";
+import { ShellOutputCapture } from "./shell-output.js";
+import { minimizeShellOutput, type ShellOutputMinimizer } from "./shell-minimizer.js";
+import { scanShellCommand, type ShellCommandScan } from "./shell-scanner.js";
+import type { ShellKind } from "./shell-kind.js";
+
+export type { ShellKind } from "./shell-kind.js";
 
 /** @experimental */
 export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;
@@ -18,9 +25,6 @@ export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;
 export const DEFAULT_SHELL_MAX_TIMEOUT_MS = 600_000;
 /** @experimental */
 export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 1024 * 1024;
-
-/** @experimental */
-export type ShellKind = "powershell" | "bash" | "custom";
 
 /** @experimental */
 export interface ShellProfile {
@@ -49,6 +53,11 @@ export interface ShellToolOptions {
   readonly inheritEnv?: boolean;
   readonly envAllowlist?: readonly string[];
   readonly envDenylist?: readonly string[];
+  readonly outputArtifactDirectory?: string;
+  readonly outputMinimizer?: true | ShellOutputMinimizer;
+  readonly denyUnverifiableCommands?: boolean;
+  readonly guardDestructiveGit?: boolean;
+  readonly authorizeCommand?: (scan: ShellCommandScan, signal: AbortSignal) => boolean | Promise<boolean>;
 }
 
 /** @experimental */
@@ -65,6 +74,8 @@ export interface ShellToolOutput {
   readonly signal: NodeJS.Signals | null;
   readonly stdoutTruncated: boolean;
   readonly stderrTruncated: boolean;
+  /** Directory containing raw stdout and stderr files. */
+  readonly outputPath?: string;
 }
 
 const shellToolInfo = Symbol("may.coding-tools.shell-info");
@@ -164,16 +175,54 @@ export function createShellTool(options: ShellToolOptions): Tool<ShellToolInput,
         throw new CodingToolError("CODING_TOOL_CANCELLED", "shell: command was cancelled");
       }
       const workspace = await resolveExistingWorkspacePath(options.cwd, ".");
-      return executeCommand(
-        input.command,
-        input.timeoutMs ?? defaultTimeoutMs,
-        maxOutputBytes,
-        workspace.absolute,
-        options,
-        profile,
-        context.signal,
-        context.report,
-      );
+      const scan = scanShellCommand(input.command, profile.kind);
+      if (
+        (options.denyUnverifiableCommands === true ||
+          options.guardDestructiveGit === true ||
+          options.authorizeCommand !== undefined) &&
+        scan.unverifiable
+      ) {
+        throw new CodingToolError("CODING_TOOL_COMMAND_DENIED", "shell: command syntax cannot be verified");
+      }
+      if (options.guardDestructiveGit === true && scan.destructiveGit.length > 0) {
+        throw new CodingToolError(
+          "CODING_TOOL_COMMAND_DENIED",
+          `shell: shared workspace disallows ${scan.destructiveGit.join(", ")}`,
+        );
+      }
+      if (options.authorizeCommand !== undefined && !(await options.authorizeCommand(scan, context.signal))) {
+        throw new CodingToolError("CODING_TOOL_COMMAND_DENIED", "shell: command was denied by the host");
+      }
+      context.signal.throwIfAborted();
+      const directory =
+        options.outputArtifactDirectory === undefined
+          ? undefined
+          : resolve(workspace.absolute, options.outputArtifactDirectory);
+      const capture = new ShellOutputCapture(workspace.absolute, directory, maxOutputBytes);
+      const minimize = options.outputMinimizer === true ? minimizeShellOutput : options.outputMinimizer;
+      try {
+        const result = await executeCommand(
+          input.command,
+          input.timeoutMs ?? defaultTimeoutMs,
+          capture,
+          workspace.absolute,
+          options,
+          profile,
+          context.signal,
+          context.report,
+        );
+        return {
+          ...result,
+          ...capture.finish((channel, text) => {
+            const minimized = minimize?.(text, { command: input.command, channel, scan }) ?? text;
+            if (Buffer.byteLength(minimized) > maxOutputBytes)
+              throw new RangeError("Minimized output exceeds maxOutputBytes");
+            return minimized;
+          }),
+        };
+      } finally {
+        capture.discard();
+      }
     },
   };
   Object.defineProperty(tool, shellToolInfo, {
@@ -207,13 +256,13 @@ export function shellRuntimeInstructions(info: ShellToolInfo): string {
 function executeCommand(
   command: string,
   timeoutMs: number,
-  maxOutputBytes: number,
+  capture: ShellOutputCapture,
   cwd: string,
   options: ShellToolOptions,
   profile: ShellProfile,
   abortSignal: AbortSignal,
   report: (update: ToolProgressUpdate) => void,
-): Promise<ShellToolOutput> {
+): Promise<Pick<ShellToolOutput, "exitCode" | "signal">> {
   return new Promise((resolve, reject) => {
     const executionAbort = new AbortController();
     const child =
@@ -239,11 +288,12 @@ function executeCommand(
       );
       return;
     }
-    const stdout = createOutputCollector(maxOutputBytes);
-    const stderr = createOutputCollector(maxOutputBytes);
+    const stdout = new StringDecoder("utf8");
+    const stderr = new StringDecoder("utf8");
     let settled = false;
     let timedOut = false;
     let cancelled = false;
+    let captureFailure: CodingToolError | undefined;
     let drainTimer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       if (options.execution !== undefined) {
@@ -253,10 +303,11 @@ function executeCommand(
             childStdout.destroy();
             childStderr.destroy();
             fail(
-              new CodingToolError(
-                cancelled ? "CODING_TOOL_CANCELLED" : "CODING_TOOL_COMMAND_TIMEOUT",
-                "shell: command stopped; process-tree termination could not be confirmed",
-              ),
+              captureFailure ??
+                new CodingToolError(
+                  cancelled ? "CODING_TOOL_CANCELLED" : "CODING_TOOL_COMMAND_TIMEOUT",
+                  "shell: command stopped; process-tree termination could not be confirmed",
+                ),
             );
           }, getHostProcessCloseTimeoutMs() + 500);
           drainTimer.unref();
@@ -281,10 +332,11 @@ function executeCommand(
             childStderr.destroy();
             child.unref();
             fail(
-              new CodingToolError(
-                cancelled ? "CODING_TOOL_CANCELLED" : "CODING_TOOL_COMMAND_TIMEOUT",
-                "shell: command stopped; process-tree termination could not be confirmed",
-              ),
+              captureFailure ??
+                new CodingToolError(
+                  cancelled ? "CODING_TOOL_CANCELLED" : "CODING_TOOL_COMMAND_TIMEOUT",
+                  "shell: command stopped; process-tree termination could not be confirmed",
+                ),
             );
           },
           Math.min(1000, terminationBudgetMs),
@@ -293,16 +345,21 @@ function executeCommand(
       }
     };
 
-    childStdout.setEncoding("utf8");
-    childStderr.setEncoding("utf8");
-    childStdout.on("data", (chunk: string) => {
-      stdout.append(chunk);
-      report({ type: "output.delta", channel: "stdout", delta: chunk });
-    });
-    childStderr.on("data", (chunk: string) => {
-      stderr.append(chunk);
-      report({ type: "output.delta", channel: "stderr", delta: chunk });
-    });
+    const append = (channel: "stdout" | "stderr", chunk: Buffer) => {
+      if (captureFailure !== undefined || settled) return;
+      try {
+        capture.append(channel, chunk);
+        const delta = (channel === "stdout" ? stdout : stderr).write(chunk);
+        if (delta !== "") report({ type: "output.delta", channel, delta });
+      } catch (error) {
+        captureFailure = new CodingToolError("CODING_TOOL_COMMAND_FAILED", "shell: could not capture command output", {
+          cause: error,
+        });
+        stop();
+      }
+    };
+    childStdout.on("data", (chunk: Buffer) => append("stdout", chunk));
+    childStderr.on("data", (chunk: Buffer) => append("stderr", chunk));
 
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -325,6 +382,10 @@ function executeCommand(
       if (settled) return;
       settled = true;
       cleanup();
+      if (captureFailure !== undefined) {
+        reject(captureFailure);
+        return;
+      }
       reject(error);
     };
 
@@ -384,14 +445,18 @@ function executeCommand(
         reject(new CodingToolError("CODING_TOOL_COMMAND_TIMEOUT", `shell: command exceeded ${timeoutMs}ms`));
         return;
       }
-      resolve({
-        stdout: stdout.text(),
-        stderr: stderr.text(),
-        exitCode,
-        signal,
-        stdoutTruncated: stdout.truncated(),
-        stderrTruncated: stderr.truncated(),
-      });
+      try {
+        for (const [channel, decoder] of [
+          ["stdout", stdout],
+          ["stderr", stderr],
+        ] as const) {
+          const delta = decoder.end();
+          if (delta !== "") report({ type: "output.delta", channel, delta });
+        }
+        resolve({ exitCode, signal });
+      } catch (error) {
+        reject(error);
+      }
     });
   });
 }
@@ -434,32 +499,6 @@ function validateShellProfile(profile: ShellProfile): ShellProfile {
     throw new TypeError("Shell profile executable cannot be empty");
   }
   return profile;
-}
-
-interface OutputCollector {
-  readonly append: (chunk: Buffer | string) => void;
-  readonly text: () => string;
-  readonly truncated: () => boolean;
-}
-
-function createOutputCollector(maxBytes: number): OutputCollector {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  let wasTruncated = false;
-  return {
-    append(chunk) {
-      const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-      const remaining = maxBytes - bytes;
-      if (remaining > 0) {
-        const kept = buffer.subarray(0, remaining);
-        chunks.push(kept);
-        bytes += kept.byteLength;
-      }
-      if (buffer.byteLength > remaining) wasTruncated = true;
-    },
-    text: () => new TextDecoder().decode(Buffer.concat(chunks), { stream: true }),
-    truncated: () => wasTruncated,
-  };
 }
 
 function shellEnvironment(options: ShellToolOptions): NodeJS.ProcessEnv {

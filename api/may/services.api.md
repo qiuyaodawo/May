@@ -13,6 +13,10 @@ export interface ContextOptions {
     // (undocumented)
     readonly compactionStrategy?: ContextCompactionStrategy;
     // (undocumented)
+    readonly emergencyOverflowRecovery?: boolean;
+    // (undocumented)
+    readonly incrementalInstructions?: boolean;
+    // (undocumented)
     readonly providerNativeAutoCompaction?: boolean;
 }
 
@@ -60,12 +64,16 @@ export type InstructionSource = () => string;
 export interface InstructionSourceRegistry extends ContributionRegistry<InstructionSource> {
     // (undocumented)
     snapshot(): string;
+    // (undocumented)
+    snapshotEntries?(): readonly InstructionSourceEntry[];
 }
 
 // @public (undocumented)
 export class InstructionSources extends Contributions<InstructionSource> implements InstructionSourceRegistry {
     // (undocumented)
     snapshot(): string;
+    // (undocumented)
+    snapshotEntries(): readonly InstructionSourceEntry[];
 }
 
 // @public (undocumented)

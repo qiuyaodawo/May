@@ -2,11 +2,13 @@ import { Notification, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "e
 import { stat } from "node:fs/promises";
 import type {
   DesktopNotificationPayload,
+  DesktopOnboardingConfigInput,
   DesktopWorkspaceEntry,
   EditableDesktopPreferencesPatch,
   WorkspaceRuntimeSummary,
 } from "../shared/types.js";
 import type { AttachManager } from "./attach-manager.js";
+import { checkMayConfigStatus, saveInitialMayConfig } from "./config-setup.js";
 import type { HostSupervisor } from "./host-supervisor.js";
 import { resolveSafeDroppedPaths } from "./path-guard.js";
 import type { RuntimeMonitor } from "./runtime-monitor.js";
@@ -274,6 +276,24 @@ export function registerDesktopIpcHandlers(ctx: DesktopIpcContext): void {
       workspaceId: typeof payload.workspaceId === "string" ? payload.workspaceId : "",
       title: payload.title,
       body: payload.body,
+    });
+  });
+
+  handle("desktop:config:status", () => checkMayConfigStatus());
+
+  handle("desktop:config:saveInitial", async (_event, rawInput) => {
+    if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
+      throw new Error("无效的初始化配置。");
+    }
+    const input = rawInput as Partial<DesktopOnboardingConfigInput>;
+    return saveInitialMayConfig({
+      adapter: expectString(input.adapter, "模型适配器", 64) as DesktopOnboardingConfigInput["adapter"],
+      baseURL: expectString(input.baseURL, "API 地址", 512),
+      model: expectString(input.model, "模型 ID", 160),
+      credentialMode: input.credentialMode === "key" ? "key" : "env",
+      ...(typeof input.apiKeyEnv === "string" ? { apiKeyEnv: input.apiKeyEnv } : {}),
+      ...(typeof input.apiKey === "string" ? { apiKey: input.apiKey } : {}),
+      ...(typeof input.profileName === "string" ? { profileName: input.profileName } : {}),
     });
   });
 

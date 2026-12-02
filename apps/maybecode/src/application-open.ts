@@ -36,6 +36,7 @@ import type { PermissionPolicy, PermissionRuleStore } from "@sortedyuan/may/perm
 import type { MaybeCodePermissionMode } from "./policy.js";
 import type { AnyPlugin } from "@sortedyuan/may/plugin";
 import type { SessionStore } from "@sortedyuan/may/session";
+import { enforcePlanTool } from "./policy.js";
 
 import type { MaybeCodeAutoCompactionMode, MaybeCodeModelInfo } from "./controller.js";
 import { loadMaybeCodeInstructions, MaybeCodeInstructionState } from "./instructions.js";
@@ -78,6 +79,7 @@ export interface MaybeCodeApplicationOptions {
   readonly workspace: string;
   readonly model?: Model;
   readonly modelInfo?: MaybeCodeModelInfo;
+  readonly createAsideModel?: (profile: string | undefined, active: Model | undefined) => Model;
   readonly modelRuntimeOptions?: Readonly<Record<string, unknown>>;
   readonly store: SessionStore;
   readonly sessionId?: string;
@@ -124,6 +126,7 @@ export type CreateMaybeCodeApplication = (
   permissionScopeId: string | undefined,
   lsp?: LanguageServerManager,
   contextSource?: () => Context | undefined,
+  createAsideModel?: MaybeCodeApplicationOptions["createAsideModel"],
 ) => MaybeCodeApplication;
 
 export async function openMaybeCodeApplication(
@@ -205,6 +208,7 @@ async function openWithExecution(
           createMaybeCodeInstructionsPlugin(instructionState, {
             workspace,
             options: current,
+            agentModeInstructions: () => product?.agentModeInstructions ?? "",
             historicalBranch: forkOrigin !== undefined || fork !== undefined,
             ...omitUndefined({ historicalSource: forkOrigin?.sessionId }),
           }),
@@ -224,6 +228,7 @@ async function openWithExecution(
           activeContext = context;
         },
         gitRequest,
+        planPath: () => (product?.agentMode === "plan" ? product.planPath : undefined),
         instructions: instructions.system.content,
         instructionsSource: () => instructionState.current.system.content,
         projectInstructionsSource: () => instructionState.projectInstructions(),
@@ -243,7 +248,13 @@ async function openWithExecution(
     forkStateTransform: (key, value) => migrateForkSkillState(key, value, fork?.sourceWorkspace, workspace),
     tools: configuredTools,
     toolScope: { workspaceId: resolve(options.workspace) },
-    beforeToolExecute: gitRequest.beforeToolExecute,
+    beforeToolExecute: async (execution) => {
+      if (product?.agentMode === "plan") {
+        await enforcePlanTool(workspace, product.planPath, execution.tool.name, execution.input);
+        return;
+      }
+      await gitRequest.beforeToolExecute(execution);
+    },
     instructions: instructions.system.content,
     ...omitUndefined({
       permissionRuleStore: options.permissionRuleStore,
@@ -303,8 +314,10 @@ async function openWithExecution(
       : (options.permissionScopeId ?? `maybecode:${workspace}:main`),
     lsp,
     () => activeContext,
+    options.createAsideModel,
   );
   try {
+    await product.restoreAgentMode();
     await product.recordModel(options.modelRuntimeOptions);
   } catch (error) {
     await product.close();

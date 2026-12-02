@@ -1,6 +1,7 @@
 import type { ContextCompactionResult, ContextCompactionStrategy, ContextInspection } from "../context/index.js";
 import type {
   ApprovalDecision,
+  ApprovalDenialOptions,
   ApprovalResolveOptions,
   CreatePermissionRuleOptions,
   PermissionCheck,
@@ -43,7 +44,11 @@ export interface AgentController<
   submit(options: SessionSubmitOptions): Promise<Run>;
   retry(): Promise<Run>;
   cancel(reason?: string): boolean;
-  resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean>;
+  resolveApproval(
+    requestId: string,
+    decision: ApprovalDecision,
+    options?: ApprovalResolveOptions | ApprovalDenialOptions,
+  ): Promise<boolean>;
   listPermissionRules?(scopeId?: string): Promise<readonly PersistentPermissionRule[]>;
   createPermissionRule?(
     check: PermissionCheck,

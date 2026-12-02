@@ -1,6 +1,7 @@
 import {
   UiError,
   type UiCommand,
+  type UiImageAttachmentInput,
   type UiReceipt,
   type UiSnapshot,
   type UiPage,
@@ -12,6 +13,12 @@ import {
   type UiCompletion,
   type UiWorkspaceDiff,
 } from "./protocol.js";
+
+/** @experimental */
+export interface UiCommandOptions {
+  readonly attachments?: readonly UiImageAttachmentInput[];
+  readonly feedback?: string;
+}
 
 /** @experimental */
 export interface UiClientState {
@@ -236,6 +243,7 @@ export class UiClient {
     name: string,
     args: Record<string, string> = {},
     targetId = this.value.snapshot?.selectedId ?? null,
+    options?: UiCommandOptions,
   ): Promise<void> {
     const snapshot = this.value.snapshot;
     if (
@@ -248,6 +256,7 @@ export class UiClient {
       throw new UiError(409, "当前未连接、正在浏览切换或已有操作正在提交。");
     const generation = this.generation,
       selectionVersion = this.selectionVersion;
+    const trimmedFeedback = options?.feedback?.trim();
     const command: UiCommand = {
       version: 1,
       hostId: snapshot.hostId,
@@ -256,6 +265,8 @@ export class UiClient {
       targetId,
       ...(snapshot.activeId === undefined ? {} : { expectedActiveId: snapshot.activeId }),
       args,
+      ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
+      ...(trimmedFeedback ? { feedback: trimmedFeedback } : {}),
     };
     this.update({ busy: true, error: null });
     try {

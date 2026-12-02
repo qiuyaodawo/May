@@ -38,11 +38,12 @@ export function toPermissionSessionEvent(event: RecordablePermissionEvent): Sess
     return { type: "approval.requested", request };
   }
   if (event.type === "approval.resolved") {
-    return {
-      type: "approval.resolved",
+    return omitUndefined({
+      type: "approval.resolved" as const,
       requestId: event.requestId,
       decision: event.decision,
-    };
+      feedback: event.feedback,
+    });
   }
   return omitUndefined({ type: "approval.cancelled", requestId: event.requestId, reason: event.reason });
 }

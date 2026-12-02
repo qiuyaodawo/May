@@ -214,6 +214,9 @@ export function withModelRequestRecording(model: Model, sink: ModelRequestSink):
     get limits() {
       return model.limits;
     },
+    get tokenPrices() {
+      return model.tokenPrices;
+    },
     ...(model.preflight === undefined ? {} : { preflight: model.preflight.bind(model) }),
     stream(request, options) {
       return model.stream(request, {

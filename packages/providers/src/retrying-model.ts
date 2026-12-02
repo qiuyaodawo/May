@@ -14,17 +14,15 @@ import {
 import { nextSleepChunkMs } from "./sleep-chunks.js";
 
 const RETRYABLE_STATUSES = new Set([408, 409, 429]);
+const NETWORK_OUTAGE_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN"]);
 const RETRYABLE_CODES = new Set([
+  ...NETWORK_OUTAGE_CODES,
   "ECONNABORTED",
   "ECONNREFUSED",
   "ECONNRESET",
-  "EHOSTUNREACH",
-  "ENETDOWN",
   "ENETRESET",
-  "ENETUNREACH",
   "EPIPE",
   "ETIMEDOUT",
-  "EAI_AGAIN",
   "UND_ERR_CONNECT_TIMEOUT",
   "UND_ERR_HEADERS_TIMEOUT",
   "UND_ERR_SOCKET",
@@ -53,6 +51,10 @@ export interface RetryingModelOptions {
   readonly baseDelayMs?: number;
   /** Upper bound for calculated delays. Defaults to 8 seconds. */
   readonly maxDelayMs?: number;
+  /** Maximum cumulative network-outage retry time. Defaults to 30 seconds. Set to zero to use only standard retries. */
+  readonly maxNetworkOutageMs?: number;
+  /** Maximum backoff per network-outage retry. Defaults to 8 seconds. */
+  readonly networkRetryMaxDelayMs?: number;
   /** Random variation applied to calculated delays. Defaults to 0.2. */
   readonly jitterRatio?: number;
   readonly shouldRetry?: (error: unknown, context: ModelRetryContext) => boolean;
@@ -83,10 +85,15 @@ export class RetryingModel implements Model {
   get limits(): ModelLimits | undefined {
     return this.model.limits;
   }
+  get tokenPrices(): Model["tokenPrices"] {
+    return this.model.tokenPrices;
+  }
   readonly contextCompactor?: ModelContextCompactor;
   private readonly maxAttempts: number;
   private readonly baseDelayMs: number;
   private readonly maxDelayMs: number;
+  private readonly maxNetworkOutageMs: number;
+  private readonly networkRetryMaxDelayMs: number;
   private readonly jitterRatio: number;
   private readonly shouldRetry: NonNullable<RetryingModelOptions["shouldRetry"]>;
   private readonly sleep: NonNullable<RetryingModelOptions["sleep"]>;
@@ -96,12 +103,31 @@ export class RetryingModel implements Model {
     private readonly model: Model,
     options: RetryingModelOptions = {},
   ) {
-    if (model.contextCompactor !== undefined) {
-      this.contextCompactor = model.contextCompactor;
+    const compactor = model.contextCompactor;
+    if (compactor !== undefined) {
+      this.contextCompactor = {
+        name: compactor.name,
+        compact: async (snapshot, compactOptions) => {
+          const signal = compactOptions.signal ?? new AbortController().signal;
+          const state = new RetryState();
+          for (;;) {
+            signal.throwIfAborted();
+            try {
+              return await compactor.compact(snapshot, compactOptions);
+            } catch (error) {
+              const delay = this.nextDelay(state, error, signal);
+              if (delay === undefined) throw error;
+              await this.sleep(delay, signal);
+            }
+          }
+        },
+      };
     }
     this.maxAttempts = positiveInteger(options.maxAttempts ?? 3, "maxAttempts");
     this.baseDelayMs = nonNegativeNumber(options.baseDelayMs ?? 500, "baseDelayMs");
     this.maxDelayMs = nonNegativeNumber(options.maxDelayMs ?? 8_000, "maxDelayMs");
+    this.maxNetworkOutageMs = nonNegativeNumber(options.maxNetworkOutageMs ?? 30_000, "maxNetworkOutageMs");
+    this.networkRetryMaxDelayMs = positiveInteger(options.networkRetryMaxDelayMs ?? 8_000, "networkRetryMaxDelayMs");
     if (this.baseDelayMs > this.maxDelayMs) {
       throw new RangeError("baseDelayMs cannot exceed maxDelayMs");
     }
@@ -117,7 +143,10 @@ export class RetryingModel implements Model {
 
   async *stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent> {
     await this.preflight(request, options);
-    for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
+    const state = new RetryState();
+    for (;;) {
+      const attempt = state.attempt;
+      options.signal.throwIfAborted();
       let completed = false;
       let emittedContent = false;
       let usage: import("@sortedyuan/may/core").Usage | undefined;
@@ -164,26 +193,13 @@ export class RetryingModel implements Model {
             usage,
           }),
         );
-        const context: ModelRetryContext = {
-          attempt,
-          maxAttempts: this.maxAttempts,
-          signal: options.signal,
-        };
-        if (
-          options.signal.aborted ||
-          completed ||
-          emittedContent ||
-          attempt >= this.maxAttempts ||
-          !this.shouldRetry(error, context)
-        ) {
-          throw error;
-        }
-
-        const delayMs = this.retryDelay(error, attempt);
+        if (completed || emittedContent) throw error;
+        const delayMs = this.nextDelay(state, error, options.signal);
+        if (delayMs === undefined) throw error;
         yield {
           type: "retrying",
-          attempt: attempt + 1,
-          maxAttempts: this.maxAttempts,
+          attempt: state.attempt,
+          maxAttempts: state.attempt + this.maxAttempts - state.standardAttempt,
           delayMs,
           error: serializeError(error),
         };
@@ -199,6 +215,39 @@ export class RetryingModel implements Model {
     }
   }
 
+  private nextDelay(state: RetryState, error: unknown, signal: AbortSignal): number | undefined {
+    const outage = this.maxNetworkOutageMs > 0 && isNetworkOutage(error);
+    if (
+      signal.aborted ||
+      (error instanceof Error && "code" in error && error.code === "RUN_CHECKPOINT_FAILED") ||
+      (!outage && state.standardAttempt >= this.maxAttempts) ||
+      !this.shouldRetry(error, { attempt: state.standardAttempt, maxAttempts: this.maxAttempts, signal })
+    ) {
+      return undefined;
+    }
+    if (outage) {
+      const now = performance.now();
+      state.outageStarted ??= now;
+      const elapsed = Math.max(state.outageWait, now - state.outageStarted);
+      const delay = Math.min(Math.max(1, this.baseDelayMs) * 2 ** state.outageAttempts, this.networkRetryMaxDelayMs);
+      if (state.pastOutageTime + elapsed + delay > this.maxNetworkOutageMs) return undefined;
+      state.outageWait = elapsed + delay;
+      state.outageAttempts++;
+      state.attempt++;
+      return delay;
+    }
+    if (state.outageStarted !== undefined) {
+      state.pastOutageTime += Math.max(state.outageWait, performance.now() - state.outageStarted);
+      state.outageStarted = undefined;
+      state.outageAttempts = 0;
+      state.outageWait = 0;
+    }
+    const delay = this.retryDelay(error, state.standardAttempt);
+    state.standardAttempt++;
+    state.attempt++;
+    return delay;
+  }
+
   private retryDelay(error: unknown, failedAttempt: number): number {
     const requested = retryAfterMs(error);
     if (requested !== undefined) {
@@ -206,6 +255,7 @@ export class RetryingModel implements Model {
       if (requested > this.maxDelayMs) throw error;
       return requested;
     }
+    if (this.baseDelayMs === 0) return 0;
 
     const exponential = Math.min(this.baseDelayMs * 2 ** (failedAttempt - 1), this.maxDelayMs);
     if (exponential === 0 || this.jitterRatio === 0) return exponential;
@@ -217,6 +267,29 @@ export class RetryingModel implements Model {
     const factor = 1 - this.jitterRatio + random * this.jitterRatio * 2;
     return Math.round(Math.min(exponential * factor, this.maxDelayMs));
   }
+}
+
+class RetryState {
+  attempt = 1;
+  standardAttempt = 1;
+  outageAttempts = 0;
+  outageWait = 0;
+  pastOutageTime = 0;
+  outageStarted: number | undefined;
+}
+
+function isNetworkOutage(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (typeof current === "object" && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const { code, errno, cause } = current as { code?: unknown; errno?: unknown; cause?: unknown };
+    if ([code, errno].some((value) => typeof value === "string" && NETWORK_OUTAGE_CODES.has(value.toUpperCase()))) {
+      return true;
+    }
+    current = cause;
+  }
+  return false;
 }
 
 /** @experimental */

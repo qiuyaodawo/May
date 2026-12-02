@@ -1,7 +1,8 @@
 import type { ModelCapabilityDeclaration, ModelCapabilityKey } from "@sortedyuan/may/config";
 import { omitUndefined } from "@sortedyuan/may/core";
-import type { ModelCapabilityFields, ReasoningEffortCapabilities } from "./capabilities.js";
+import type { CapabilityValue, ModelCapabilityFields, ReasoningEffortCapabilities } from "./capabilities.js";
 import { known } from "./capability-values.js";
+import { lookupModelCatalogEntry } from "./model-catalog.js";
 import type { ProviderModelSelection } from "./types.js";
 
 /** @experimental */
@@ -99,6 +100,19 @@ export function builtinReasoningEffort(selection: ProviderModelSelection): Reaso
         efforts: [...entry.efforts],
         defaultEffort: entry.defaultEffort,
       });
+}
+
+export function builtinModelCapability(
+  selection: ProviderModelSelection,
+  field: ModelCapabilityKey,
+): CapabilityValue | undefined {
+  const entry = lookupModelCatalogEntry(selection.adapter, selection.model);
+  if (entry === undefined) return undefined;
+  if (field === "contextWindowTokens") return known(entry.contextWindowTokens, "builtin");
+  if (field === "maxOutputTokens") return known(entry.maxOutputTokens, "builtin");
+  if (field === "input.image") return known(entry.vision, "builtin");
+  if (field === "tools") return known(entry.tools, "builtin");
+  return undefined;
 }
 function catalogKey(adapter: string, model: string): string {
   return `${adapter}\u0000${model}`;

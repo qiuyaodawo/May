@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-为 May 提供 stdio 语言服务器管理和七个工作区工具。要求 Node >= 22.16.0。
+为 May 提供 stdio 语言服务器管理和十一个工作区工具。要求 Node >= 22.16.0。
 仅启动 `servers` 中显式列出的服务器，并在首次使用时启动。
 
 ```ts
@@ -44,11 +44,17 @@ typescript-language-server 6.0.3 要求 Node >= 22.22.2。
 容器服务器需要安装在镜像中。工作区内的 npm 入口使用映射路径和镜像中的 `node`。
 
 工具名称为 `lsp_diagnostics`、`lsp_definition`、`lsp_references`、`lsp_hover`、
-`lsp_document_symbols`、`lsp_workspace_symbols` 和 `lsp_rename`。
+`lsp_document_symbols`、`lsp_workspace_symbols`、`lsp_rename`、`lsp_implementation`、
+`lsp_code_actions`、`lsp_call_hierarchy` 和 `lsp_formatting`。
 位置接受 `path`、从 1 开始的 `line`，以及 `symbol` 或从 1 开始的 UTF-16 `column`，
 两者必须提供其中一个。`symbol` 可以附带从 1 开始的 `occurrence`。
 工作区符号需要 `language`（配置的服务器 id）和 `query`。
 引用接受 `includeDeclaration`，默认为 false。重命名需要 `newName`。
+
+调用层级接受 `direction: "incoming"` 或 `"outgoing"`。代码操作接受 `preview: true`，
+用于预览文本修改。格式化接受 `tabSize` 和 `insertSpaces`，默认值分别是 2 和 `true`。
+预览工具只读取工作区。在同一种语言的文件中找到更多文本匹配时，引用查询和重命名可以返回
+`completenessWarning`，供使用者检查。
 
 诊断状态为 `complete`、`pending`、`unknown` 或 `unavailable`。
 只有与请求文档版本对应的报告才能获得 `complete`。
@@ -56,6 +62,11 @@ typescript-language-server 6.0.3 要求 Node >= 22.22.2。
 typescript-language-server 6.0.3 发布没有版本号的诊断。
 编辑成功后，反馈错误返回 `unavailable`。调用方取消操作时仍然抛出错误。
 反馈默认包含 error 和 warning 诊断。
+
+编辑反馈等待 `inlineDiagnosticsMs`（默认 250 毫秒）后可返回 `pending`。通过
+`lsp_diagnostics` 的 `deferred: true` 或 `takeDeferredDiagnostics(path, signal)` 读取完成的反馈。
+反馈舍弃已被后续编辑取代的结果，并报告新增的诊断。常规 `lsp_diagnostics` 调用读取当前诊断报告，
+诊断条数受结果上限控制。
 
 审批重命名时，调用 `createRenamePreview(manager, input, toolCallId, signal)`，
 随后使用相同的 input 和 toolCallId 执行工具。

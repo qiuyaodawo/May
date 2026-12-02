@@ -6,6 +6,8 @@ import type { McpClientPool, McpServerStatus, McpResourceSubscription, McpIntera
 import type { MaybeCodeEvent, MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
 import type { SkillDescriptor, SkillDocument } from "@sortedyuan/may/skills";
 import type { MaybeCodePermissionMode } from "./policy.js";
+import type { MaybeCodeAgentMode } from "./agent-mode.js";
+import type { MaybeCodeFollowUp } from "./follow-up-queue.js";
 import type { UiForkPoint, UiWorkspaceGit, UiCheckpoint, UiWorktree, UiWorkspaceDiff } from "@sortedyuan/ui-client";
 
 /** @experimental */
@@ -83,6 +85,13 @@ export interface MaybeCodeController extends Omit<
 > {
   /** Application of the active Session; a Session change replaces it. */
   readonly application: MaybeCodeApplication;
+  readonly agentMode?: MaybeCodeAgentMode;
+  setAgentMode?(mode: MaybeCodeAgentMode): Promise<void>;
+  askAside?(question: string, signal?: AbortSignal): Promise<string>;
+  enqueueFollowUp?(message: string): MaybeCodeFollowUp;
+  listFollowUps?(): readonly MaybeCodeFollowUp[];
+  cancelFollowUp?(id?: string): boolean;
+  clearFollowUps?(): void;
   /** Run a state change on the Session queue of the active application. */
   transition<T>(
     action: (application: MaybeCodeApplication) => T | Promise<T>,

@@ -47,6 +47,7 @@ export function createMaybeCodePlugins(
     readonly lsp?: LanguageServerManager;
     readonly onContext?: (context: Context) => void;
     readonly gitRequest: GitRequestController;
+    readonly planPath?: () => string | undefined;
     readonly instructions: string;
     readonly contextBudget?: ContextBudget;
     readonly instructionsSource?: () => string;
@@ -84,7 +85,12 @@ export function createMaybeCodePlugins(
     createPermissionPlugin({
       create: () =>
         createCodingPermissionPolicy({
-          ...omitUndefined({ policy: options.permissionPolicy, mode: options.permissionModeSource }),
+          ...omitUndefined({
+            policy: options.permissionPolicy,
+            mode: options.permissionModeSource,
+            planPath: environment.planPath,
+          }),
+          workspace,
           ...(options.gitWorkspace?.readOnly === true ? { readOnly: true } : {}),
           ...(options.permissionRuleStore === undefined
             ? {}

@@ -45,7 +45,7 @@ export class HistoryReferenceStrategy implements ContextCompactionStrategy {
   ): Promise<readonly Message[]> {
     throwIfAborted(options.signal);
     const userIndexes = snapshot.messages
-      .map((message, index) => (message.role === "user" ? index : undefined))
+      .map((message, index) => (message.role === "user" && !isInstructionDelta(message) ? index : undefined))
       .filter((index): index is number => index !== undefined);
     if (userIndexes.length <= this.keepRecentTurns) return snapshot.messages;
 
@@ -86,3 +86,4 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
   error.name = "AbortError";
   throw error;
 }
+import { isInstructionDelta } from "./incremental-instructions.js";

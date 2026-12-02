@@ -16,7 +16,7 @@ import {
   OpenAICompatibleProtocolError,
 } from "./errors.js";
 import { parseRetryAfterMs } from "./http.js";
-import { normalizeBaseURL } from "../http.js";
+import { isLoopbackURL, normalizeBaseURL } from "../http.js";
 import type { OpenAICompatibleMessage, OpenAICompatibleToolDefinition } from "./protocol.js";
 import { streamOpenAICompatibleResponse } from "./stream.js";
 import { assertServerToolOrigin, serverToolOrigin, validateWebSearch, type WebSearchOptions } from "../web-search.js";
@@ -62,7 +62,8 @@ export interface OpenAICompatibleDialect {
 /** @experimental */
 export interface OpenAICompatibleChatModelOptions {
   webSearch?: false | WebSearchOptions;
-  apiKey: string;
+  apiKey?: string;
+  allowEmptyApiKey?: boolean;
   model: string;
   baseURL?: string;
   maxOutputTokens?: number;
@@ -85,7 +86,11 @@ export class OpenAICompatibleChatModel implements Model {
     options: OpenAICompatibleChatModelOptions,
     private readonly dialect: OpenAICompatibleDialect,
   ) {
-    if (options.apiKey.trim() === "") throw new TypeError("apiKey must not be empty");
+    const baseURL = normalizeBaseURL(options.baseURL ?? dialect.defaultBaseURL);
+    const apiKey = options.apiKey ?? "";
+    if (apiKey.trim() === "" && options.allowEmptyApiKey !== true && !isLoopbackURL(baseURL)) {
+      throw new TypeError("apiKey must not be empty");
+    }
     if (options.model.trim() === "") throw new TypeError("model must not be empty");
     if (
       options.maxOutputTokens !== undefined &&
@@ -93,10 +98,10 @@ export class OpenAICompatibleChatModel implements Model {
     ) {
       throw new RangeError("Maximum output tokens must be a positive safe integer");
     }
-    this.apiKey = options.apiKey;
+    this.apiKey = apiKey.trim() === "" ? "" : apiKey;
     this.webSearch = validateWebSearch(dialect.adapter, options.webSearch);
     this.model = options.model;
-    this.baseURL = normalizeBaseURL(options.baseURL ?? dialect.defaultBaseURL);
+    this.baseURL = baseURL;
     this.maxOutputTokens = options.maxOutputTokens;
     this.reasoningEffort = options.reasoningEffort;
     this.fetchImplementation = options.fetch ?? globalThis.fetch;
@@ -125,7 +130,10 @@ export class OpenAICompatibleChatModel implements Model {
   private async *execute(body: string, request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent> {
     const response = await this.fetchImplementation(`${this.baseURL}/chat/completions`, {
       method: "POST",
-      headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(this.apiKey === "" ? {} : { authorization: `Bearer ${this.apiKey}` }),
+      },
       body,
       signal: options.signal,
     });

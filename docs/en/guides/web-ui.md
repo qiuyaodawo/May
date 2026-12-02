@@ -67,9 +67,9 @@ The Electron desktop client (`apps/maybecode-desktop`) reuses `@sortedyuan/web-u
 pnpm maybecode:desktop
 ```
 
-- The unified sidebar includes a top workspace switcher for managing multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens.
+- The unified sidebar includes a top workspace switcher and a toggleable **Inbox** view (**Needs Attention**, **Working**, and **Recent / Idle**) for managing multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens. When `~/.may/config.json` is missing, an in-app first-run onboarding screen writes the initial configuration atomically via `@sortedyuan/may/config` before starting the workspace host.
 - Attach to external loopback `/web` ticket URLs or local URL + token pairs; detaching never stops the external CLI host.
-- Dragging local code files or folders into the window adds `@path` reference chips above the composer (image files are skipped for path injection), alongside `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+,`, and `Ctrl/Cmd+1..9` shortcuts.
+- Dragging local code files or folders into the window adds `@path` reference chips above the composer, while dragging valid image files (`PNG`, `JPEG`, `WebP`, `GIF`) attaches them as multimodal image preview chips; shortcuts include `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+,`, and `Ctrl/Cmd+1..9`.
 - Only workspace lists, window geometry, and preferences are persisted locally (`~/.may-dev/desktop/` in development, `~/.may/desktop/` when packaged, overridable via `MAYBECODE_DESKTOP_DATA_DIR`); control tokens and provider credentials are never written to disk.
 
 ### Start MaybeClaw
@@ -101,21 +101,26 @@ history.
 | Select model/default profile | Model dropdown; `/model`; `/model profile --default`              |
 | Select reasoning effort      | Effort dropdown; `/effort`; `/effort default`                     |
 | Manage Sessions              | Sidebar; `/new`, `/resume [id]`; rename and confirmed deletion    |
+| Switch Agent mode            | `/mode [build\|plan]`, `/plan [on\|off\|show\|exit]`              |
+| Ask side questions or queue  | `/btw <question>`, `/queue <message\|list\|clear>`                |
 | Retry or inspect execution   | `/retry`, `/instructions`, `/status`, `/context`                  |
 | Manage goals                 | `/goal start`, `status`, `pause`, `resume`, `cancel`              |
 | Compact Context              | `/compact [history-reference\|provider-native]` or compact button |
 | Use Skills                   | `/skills`, `/skills show name`, `/skills use name [task]`         |
 | Use MCP                      | `/mcp` catalog, resource, prompt, watch and task commands         |
 | Investigate recovery         | `/recovery`, `/recovery resolve id finding`                       |
-| Read details                 | `/details`, `/thinking`, transcript search and inspector          |
+| Read details or export       | `/details`, `/thinking`, `/export`, transcript search, inspector  |
 | Exit the host                | `/quit` or `/exit`, then confirm                                  |
 
 An ordinary message cancels active execution, waits for cancellation and starts
 the new request. `/steer <message>` saves FIFO input for the next complete Step
-boundary, including its tools and approvals; idle steering starts a Run.
-`/stop` and the cancel control cancel active work and queued input. Cancelled
-input needs explicit resubmission. Delivered steering text appears once and
-remains available after reopening the Session.
+boundary, including its tools and approvals; idle steering starts a Run. `/queue <message>`
+queues non-destructive follow-up input to run after the active Run settles.
+The composer also supports clipboard image paste, drag-and-drop and picker image
+attachments (up to 4 images, 3 MB each) and `@` file mention completion when the
+host supplies `suggestFiles`. `/stop` and the cancel control cancel active work,
+pending steering and queued input. Cancelled input needs explicit resubmission.
+Delivered steering text appears once and remains available after reopening the Session.
 
 MCP forms and editable reviews show the exact JSON submitted and require
 confirmation. URL requests require consent, manual navigation and an explicit
@@ -136,10 +141,12 @@ recorded commit. Forking requires recoverable Session state; worktree creation
 also requires a recorded file version. In-progress messages cannot be selected.
 
 **本轮文件变化** shows that reply's changes. Header **查看文件变化** provides
-Session-wide and current-workspace comparisons. The diff viewer uses a split file list
-and dual line-number gutters; added, modified, deleted and binary files have explicit
-states, and text diffs support search and change navigation. Uncommitted changes are
-labeled as current workspace content.
+Session-wide and current-workspace comparisons. The diff viewer uses a split file list,
+dual line-number gutters, Unified and Side-by-Side view switching, and syntax highlighting;
+added, modified, deleted and binary files have explicit states, and text diffs support
+search, change navigation, and PR-style inline line comments (added as jumpable chips
+above the composer or sent immediately). Uncommitted changes are labeled as current
+workspace content.
 
 To restore a file, select **预览恢复**, inspect the restoration diff, then select
 **确认恢复文件**. A manual change after preview causes a conflict and prevents
@@ -160,10 +167,14 @@ host-retained preview. Controls appear only for supplied capabilities.
 
 ## Read history and details
 
-The transcript groups records by Run and shows tool counts, approvals and exceptional
-states. Expand/collapse and exception filtering affect the local view. Approval
-controls remain accessible. New output preserves the visible history position
-and offers **有新内容 / 回到最新**.
+The transcript groups records by Run, collapses consecutive read-only exploration
+tool cards (`read`, `glob`, `grep`, `fetch`, `web_search`) into an expandable cluster,
+and shows tool counts, approvals and exceptional states. Expand/collapse and exception
+filtering affect the local view. Pending approvals, failed tools and diagnostics never
+collapse inside exploration groups and remain directly accessible. New output preserves
+the visible history position and offers **有新内容 / 回到最新**. The header also offers
+client-side export to Markdown or sanitized JSON (redacting secrets, paths and reasoning),
+and cross-tab notifications deduplicate across open windows via Web Locks.
 
 **查看详情** opens a side panel for overview, input, output, errors and presentation
 fields. Read-only fields provide previous/next chunks and refresh. The host binds
@@ -209,9 +220,11 @@ Saved recovery findings appear as user messages. History search and full-field
 reads include their complete text. Web and retained TUI history share
 `SessionTranscriptReader`, which also handles ordinary input and delivered steering.
 
-Only current `snapshot.interactions` creates decision controls. History retains
-read-only approval evidence. The host rejects expired or unavailable choices.
-Session-wide approval requires a grant key. Truncated approval inputs are deny-only.
+Only current `snapshot.interactions` creates decision controls. Denial actions accept
+optional inline feedback (up to 4 KiB) forwarded to the permission executor so the model
+can adjust its approach. History retains read-only approval evidence. The host rejects
+expired or unavailable choices. Session-wide approval requires a grant key. Truncated
+approval inputs are deny-only.
 
 Persistent approval requires host-provided scope metadata and operator identity.
 `ApplicationUiHost.permissionActor()` supplies that identity; clients cannot supply
@@ -311,9 +324,10 @@ the host supplies `snapshot.contextUsage`. Browser text currently uses Chinese.
 | `GET /api/ui/complete`               | Authenticated host/Session-bound completion                               |
 
 Clients resnapshot on connect, invalidation and reconnect. A two-second heartbeat
-observes external owners, and live changes are coalesced for 120 ms. Slow event
-connections close; clients reconnect with backoff. Old responses cannot replace
-newer state. SSE does not provide durable replay.
+observes external owners, and live changes are coalesced for 120 ms through an
+encode-once bounded per-client SSE feed (`SseEventFeed`). Slow event connections close
+under backpressure without stalling healthy subscribers; clients reconnect with backoff.
+Old responses cannot replace newer state. SSE does not provide durable replay.
 
 Commands are never automatically retried. A host-local receipt binds request ID
 and content; identical reuse returns the receipt and conflicting reuse fails.
@@ -331,16 +345,18 @@ provide historical tool results after restart. Task, verification and delivery
 policy remain product-owned.
 
 The server binds to `127.0.0.1` for a local single operator. Keep it local.
-Request bodies allow 256 KiB and argument strings 65,536 characters. Snapshots
-show at most 50 recent blocks and approximately 64K-character previews; field
-reads return 32,768-character chunks. Provider continuation state remains private.
-Tool details are sensitive authenticated workspace data. File browsing and artifact
-downloads are unavailable.
+Standard JSON request bodies allow 256 KiB; `/api/ui/commands` allows up to 18 MiB
+for multimodal image attachments, argument strings allow 65,536 characters, and denial
+feedback allows 4,096 characters. Snapshots show at most 50 recent blocks and
+approximately 64K-character previews; field reads return 32,768-character chunks.
+Provider continuation state remains private. Tool details are sensitive authenticated
+workspace data. File browsing and artifact downloads are unavailable.
 
-Markdown supports paragraphs, headings, lists, quotes, code, tables, bold and
-HTTP(S) links. Raw HTML, remote images, generated scripts and executable previews
-are disabled. Recovery uses the current execution owner; each Session has one
-runtime owner.
+Markdown supports GFM paragraphs, headings, nested lists, task checkboxes, quotes,
+syntax-highlighted fenced code blocks with copy actions, aligned tables, bold, italic,
+strikethrough, streaming tail-healing and HTTP(S) links. Raw HTML, remote images,
+generated scripts and executable previews are disabled. Recovery uses the current
+execution owner; each Session has one runtime owner.
 
 ## Verification
 

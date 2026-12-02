@@ -49,7 +49,7 @@ export class SummaryTailStrategy implements ContextCompactionStrategy {
     options: ContextCompactionOptions = {},
   ): Promise<readonly Message[]> {
     const userIndexes = snapshot.messages
-      .map((message, index) => (message.role === "user" ? index : undefined))
+      .map((message, index) => (message.role === "user" && !isInstructionDelta(message) ? index : undefined))
       .filter((index): index is number => index !== undefined);
     if (userIndexes.length <= this.keepRecentTurns) return snapshot.messages;
 
@@ -91,3 +91,4 @@ export class SummaryTailStrategy implements ContextCompactionStrategy {
 function serializedBytes(messages: readonly Message[]): number {
   return new TextEncoder().encode(JSON.stringify(messages)).byteLength;
 }
+import { isInstructionDelta } from "./incremental-instructions.js";

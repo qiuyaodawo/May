@@ -3,10 +3,12 @@ import { FatalToolExecutionError, MayError } from "../core/index.js";
 /** @experimental */
 export class PermissionDeniedError extends MayError {
   readonly toolName: string;
+  declare readonly feedback?: string;
 
-  constructor(toolName: string) {
-    super("PERMISSION_DENIED", `Permission denied for tool "${toolName}"`);
+  constructor(toolName: string, options?: { readonly reason?: string; readonly feedback?: string }) {
+    super("PERMISSION_DENIED", options?.reason ?? `Permission denied for tool "${toolName}"`);
     this.toolName = toolName;
+    if (options?.feedback !== undefined) this.feedback = options.feedback;
   }
 }
 

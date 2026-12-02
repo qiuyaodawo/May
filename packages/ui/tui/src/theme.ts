@@ -47,6 +47,23 @@ export interface MarkdownTheme {
 }
 
 /**
+ * Semantic syntax highlighting tokens for fenced code blocks, file reads, and diffs.
+ * @experimental
+ */
+export interface SyntaxTheme {
+  readonly keyword: TextStyle;
+  readonly string: TextStyle;
+  readonly comment: TextStyle;
+  readonly number: TextStyle;
+  readonly type: TextStyle;
+  readonly function: TextStyle;
+  readonly operator: TextStyle;
+  readonly punctuation: TextStyle;
+  readonly property: TextStyle;
+  readonly constant: TextStyle;
+}
+
+/**
  * Semantic tokens shared by May-owned terminal applications.
  * @experimental
  */
@@ -74,7 +91,36 @@ export interface TuiTheme {
   readonly diffRemoved: TextStyle;
   readonly diffContext: TextStyle;
   readonly markdown: MarkdownTheme;
+  readonly syntax?: SyntaxTheme;
 }
+
+/** @experimental */
+export const DEFAULT_DARK_SYNTAX_THEME: SyntaxTheme = {
+  keyword: { foreground: "brightMagenta", bold: true },
+  string: { foreground: "brightGreen" },
+  comment: { foreground: "brightBlack", italic: true },
+  number: { foreground: "brightYellow" },
+  type: { foreground: "brightCyan" },
+  function: { foreground: "brightBlue" },
+  operator: { foreground: "cyan" },
+  punctuation: { foreground: "white" },
+  property: { foreground: "brightCyan" },
+  constant: { foreground: "brightYellow" },
+};
+
+/** @experimental */
+export const DEFAULT_LIGHT_SYNTAX_THEME: SyntaxTheme = {
+  keyword: { foreground: "#7c3aed", bold: true },
+  string: { foreground: "#15803d" },
+  comment: { foreground: "#64748b", italic: true },
+  number: { foreground: "#b45309" },
+  type: { foreground: "#0f766e" },
+  function: { foreground: "#1d4ed8" },
+  operator: { foreground: "#0369a1" },
+  punctuation: { foreground: "#334155" },
+  property: { foreground: "#0e7490" },
+  constant: { foreground: "#b45309" },
+};
 
 /** @experimental */
 export const DEFAULT_DARK_THEME: TuiTheme = {
@@ -112,7 +158,55 @@ export const DEFAULT_DARK_THEME: TuiTheme = {
     horizontalRule: { foreground: "brightBlack" },
     listBullet: { foreground: "brightCyan" },
   },
+  syntax: DEFAULT_DARK_SYNTAX_THEME,
 };
+
+/**
+ * Light-background semantic palette with complete markdown and syntax tokens.
+ * @experimental
+ */
+export const DEFAULT_LIGHT_THEME: TuiTheme = {
+  name: "may-light",
+  text: { foreground: "#0f172a" },
+  accent: { foreground: "#0369a1", bold: true },
+  muted: { foreground: "#475569" },
+  dim: { foreground: "#64748b" },
+  success: { foreground: "#15803d" },
+  warning: { foreground: "#b45309" },
+  error: { foreground: "#be123c" },
+  border: { foreground: "#94a3b8" },
+  borderAccent: { foreground: "#0284c7" },
+  selected: { foreground: "#0f172a", background: "#dbeafe", bold: true },
+  userMessage: { foreground: "#0f172a", bold: true },
+  assistantLabel: { foreground: "#0369a1", bold: true },
+  thinking: { foreground: "#64748b", italic: true },
+  toolTitle: { foreground: "#1d4ed8", bold: true },
+  toolOutput: { foreground: "#1e293b" },
+  toolPending: { foreground: "#b45309" },
+  toolSuccess: { foreground: "#15803d" },
+  toolError: { foreground: "#be123c" },
+  diffAdded: { foreground: "#15803d" },
+  diffRemoved: { foreground: "#be123c" },
+  diffContext: { foreground: "#475569" },
+  markdown: {
+    heading: { foreground: "#0369a1", bold: true },
+    link: { foreground: "#1d4ed8", underline: true },
+    linkUrl: { foreground: "#64748b" },
+    code: { foreground: "#b45309" },
+    codeBlock: { foreground: "#1e293b" },
+    codeBlockBorder: { foreground: "#94a3b8" },
+    quote: { foreground: "#334155", italic: true },
+    quoteBorder: { foreground: "#0284c7" },
+    horizontalRule: { foreground: "#94a3b8" },
+    listBullet: { foreground: "#0369a1" },
+  },
+  syntax: DEFAULT_LIGHT_SYNTAX_THEME,
+};
+
+/** @experimental */
+export function resolveSyntaxTheme(theme: TuiTheme | undefined): SyntaxTheme {
+  return theme?.syntax ?? DEFAULT_DARK_SYNTAX_THEME;
+}
 
 /**
  * Apply framework-generated SGR styles without accepting raw escape codes.

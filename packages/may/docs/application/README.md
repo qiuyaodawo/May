@@ -250,3 +250,20 @@ const workspace = await AgentWorkspace.open({
     }),
 });
 ```
+
+## Shadow Git snapshots and context options
+
+`openShadowGitSnapshotStore({ workspace, storageDirectory })` from
+`@sortedyuan/may/application/git-workspace` stores snapshots outside the source
+repository. `capture()` returns a Git tree hash and `diff()` compares snapshots.
+`stageRevert(tree, paths)` applies file versions from a snapshot.
+`clearRevert(staged)` restores the original versions, while `commitRevert(staged)`
+keeps the applied versions. The active revert belongs to the store instance.
+The store uses a separate Git index and writes only regular files.
+
+Enable `incrementalInstructions` to append instruction changes chronologically
+and refresh the stable prefix on committed compaction. Enable
+`emergencyOverflowRecovery` to shrink older messages after an HTTP 400
+context-length error before the provider streams content. With
+`createContextCheckpointPlugin()`, the model can replace exploratory messages
+with a report while retaining the original messages in session history.

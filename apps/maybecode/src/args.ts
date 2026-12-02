@@ -1,11 +1,19 @@
 import { omitUndefined } from "@sortedyuan/may/core";
 import { MaybeCodeUsageError } from "./errors.js";
+import {
+  parseNoninteractiveArgs,
+  type MaybeCodeAcpCommand,
+  type MaybeCodeHeadlessCommand,
+} from "./noninteractive-args.js";
 import type { MaybeCodePermissionMode } from "./policy.js";
 
 export const MAYBE_CODE_USAGE = `MaybeCode
 
 Usage:
   maybecode [options] [workspace]
+  maybecode run [options] [prompt]
+  maybecode -p, --print <prompt> [options]
+  maybecode acp [--config <path>] [--model <name>] [--workspace <path>] [--yolo]
   maybecode mcp <login|logout|status> <server-id> [--config <path>]
   maybecode team run <prompt> [--workspace <path>] [--config <path>] [--model <name>]
   maybecode team <resume|status|cancel> <id> [--data-directory <path>]
@@ -20,12 +28,19 @@ Options:
   --model <name>       Use a named model profile
   --yolo               Auto-approve tool requests, preserving explicit denials
   --no-yolo            Use normal approvals, overriding configuration
-  --ui <name>          UI implementation: retained (default) or web
+  --ui <name>          UI implementation: retained (default), inline, or web
   --port <number>      Local Web UI port (default: 3940; requires --ui web)
   --ready-json         Emit one ready JSON line and exit on stdin EOF (requires --ui web)
   -c, --continue       Continue the most recent session for this workspace
   -r, --resume <id>    Resume a specific session (--session is an alias)
   -h, --help           Show this help
+
+Run and print options:
+  --format <text|json>  Stream text or JSONL (default: text)
+  --workspace <path>   Use the given workspace
+  --worktree [name]    Create a detached Git worktree (use -- before the prompt to omit the name)
+  --max-steps <number> Limit the number of steps
+  -p -                 Read the prompt from stdin
 
 MCP login prints a browser authorization URL and waits for a local callback.
 Web mode requires MAYBECODE_CONTROL_TOKEN (32..256 printable ASCII characters).
@@ -56,7 +71,7 @@ export interface MaybeCodeStartCommand {
   readonly readyJson?: boolean;
 }
 
-export type MaybeCodeUI = "retained" | "web";
+export type MaybeCodeUI = "retained" | "inline" | "web";
 
 export interface MaybeCodeMcpCommand {
   readonly type: "mcp";
@@ -91,11 +106,18 @@ export interface MaybeCodeTeamCommand {
 }
 
 export type MaybeCodeCommand =
-  MaybeCodeHelpCommand | MaybeCodeStartCommand | MaybeCodeMcpCommand | MaybeCodeTeamCommand;
+  | MaybeCodeHelpCommand
+  | MaybeCodeStartCommand
+  | MaybeCodeMcpCommand
+  | MaybeCodeTeamCommand
+  | MaybeCodeHeadlessCommand
+  | MaybeCodeAcpCommand;
 
 export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
   if (args[0] === "mcp") return parseMcpCommand(args.slice(1));
   if (args[0] === "team") return parseTeamCommand(args.slice(1));
+  if (args[0] === "run" || args[0] === "acp") return parseNoninteractiveArgs(args[0], args.slice(1));
+  if (args.includes("-p") || args.includes("--print")) return parseNoninteractiveArgs("run", args);
   let workspace: string | undefined;
   let configPath: string | undefined;
   let model: string | undefined;
@@ -131,8 +153,8 @@ export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
     }
     if (argument === "--ui") {
       const value = readValue(args, ++index, "--ui");
-      if (value !== "retained" && value !== "web") {
-        throw new MaybeCodeUsageError('--ui must be "retained" or "web"');
+      if (value !== "retained" && value !== "inline" && value !== "web") {
+        throw new MaybeCodeUsageError('--ui must be "retained", "inline", or "web"');
       }
       if (ui !== undefined) {
         throw new MaybeCodeUsageError("--ui may only be specified once");

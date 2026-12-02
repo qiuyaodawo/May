@@ -28,6 +28,8 @@ Root exports:
 - `FileSharedBudget`: durable local model-call reservations/accounting;
 - `FileArtifactStore`: immutable, scoped UTF-8 artifacts;
 - `TaskWorkspaceManager`: filtered per-task file copies and read-only change manifests.
+- `WorktreeTaskWorkspaceManager`: per-task Git worktrees, unified patch capture, and merge previews that retain the task branch on conflict. Start with a committed base and a state directory outside the source checkout.
+- `createStreamConcurrencyLimiter()` and `createStreamConcurrencyModel()`: share a limit across models for one provider. A slot is held while iterating the model stream and released before downstream tool execution.
 
 `FileCoordinationStore` is exported through `@sortedyuan/coordination/file-store`.
 Journal inspection and writes coordinate across processes through permanent
@@ -68,6 +70,14 @@ by coordination; injected providers may still have their own retry policies.
 
 The `delegate_tasks` description specifies standalone briefs with the goal,
 context, file ownership, constraints, expected evidence and report format.
+
+With `backgroundDelegation: true`, an application adapter also supplies
+`check_delegated_task` and `steer_delegated_task`. A `delegate_tasks` call with
+`background: true` returns task IDs without yielding or waiting. Children can
+continue after a successful parent turn and use the scheduler's available slots.
+Steering targets only running direct children and requires the host's
+`authorizeSteering` policy. `createDelegatedTaskTools(context)` exposes the same
+check and steer tools to host-managed adapters.
 Its host-provided guidance and authorized roles remain optional contributions;
 hosts provide their workspace rules and task limits through their instructions.
 

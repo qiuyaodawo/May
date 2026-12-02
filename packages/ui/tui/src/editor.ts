@@ -6,13 +6,20 @@ import type { Clipboard } from "./clipboard.js";
 import { normalizeValue, type EditorHistory } from "./editor-history.js";
 import { createEditorKeymap, EDITOR_ACTIONS, type EditorAction } from "./editor-keymap.js";
 import {
+  dispatchEditorAction,
   displayGrapheme,
+  EditorClipboardQueue,
+  EditorDragScroller,
   fitPrefix,
   indexAt,
   indexAtColumn,
   layoutEditor,
+  lineEnd,
+  lineStart,
+  segmentGraphemes,
   type EditorLayout,
 } from "./editor-layout.js";
+import { PasteFoldManager, type PasteFoldChip, type PasteFoldOptions } from "./paste-fold.js";
 import { styleText, type TextStyle } from "./theme.js";
 
 /** @experimental */
@@ -25,11 +32,15 @@ export interface EditorOptions {
   readonly placeholderStyle?: TextStyle;
   readonly history?: EditorHistory;
   readonly onChange?: (value: string) => void;
+  /** Optional paste interceptor; return true to consume the paste without inserting into the buffer. */
+  readonly onPaste?: (value: string) => boolean;
   readonly clipboard?: Clipboard;
   readonly onInvalidate?: () => void;
   readonly onError?: (error: unknown) => void;
   readonly keybindings?: readonly KeyBindingDefinition[];
   readonly selectionStyle?: TextStyle;
+  /** Smart paste folding for large multi-line pastes. Defaults to enabled (`true`). */
+  readonly foldPastes?: boolean | PasteFoldOptions;
   /** 未提供时，Enter 插入换行。Shift+Enter 始终插入换行。 */
   readonly onSubmit?: (value: string) => void;
 }
@@ -40,34 +51,45 @@ export class Editor implements InteractiveComponent, FocusTarget {
   private cursorIndex: number;
   private selectionAnchor: number | undefined;
   private focused = false;
-  private readonly prompt: string;
-  private readonly continuationPrompt: string;
+  private prompt: string;
+  private continuationPrompt: string;
+  private placeholderStyle: TextStyle | undefined;
   private readonly keymap;
+  private readonly pasteFolds: PasteFoldManager;
   private revision = 0;
   private layout: EditorLayout | undefined;
   private renderSize: RenderSize | undefined;
   private viewportStart = 0;
   private preferredColumn: number | undefined;
-  private dragging = false;
-  private dragPointer: PointerEvent | undefined;
-  private dragTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly dragScroller = new EditorDragScroller();
+  private readonly clipboardQueue = new EditorClipboardQueue();
   private disposed = false;
-  private pendingClipboard: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: EditorOptions = {}) {
-    this.graphemes = segment(normalizeValue(options.value ?? ""));
+    this.graphemes = segmentGraphemes(normalizeValue(options.value ?? ""));
     this.cursorIndex = this.graphemes.length;
     this.keymap = createEditorKeymap(options.keybindings);
+    this.pasteFolds = new PasteFoldManager(options.foldPastes ?? true);
     this.prompt = styleText(options.prompt ?? "> ", options.promptStyle);
     this.continuationPrompt = styleText(options.continuationPrompt ?? "  ", options.promptStyle);
+    this.placeholderStyle = options.placeholderStyle;
   }
 
   get value(): string {
-    return this.graphemes.join("");
+    return this.pasteFolds.expandGraphemes(this.graphemes);
+  }
+
+  get foldedPastes(): readonly PasteFoldChip[] {
+    return this.pasteFolds.activeChips;
   }
 
   get cursor(): number {
     return this.cursorIndex;
+  }
+
+  /** Code-unit offset of the cursor inside the expanded `value`. */
+  get valueCursorOffset(): number {
+    return this.pasteFolds.expandGraphemes(this.graphemes.slice(0, this.cursorIndex)).length;
   }
 
   get hasSelection(): boolean {
@@ -76,7 +98,14 @@ export class Editor implements InteractiveComponent, FocusTarget {
 
   get selectedText(): string {
     const [start, end] = this.selectionRange();
-    return this.graphemes.slice(start, end).join("");
+    return this.pasteFolds.expandGraphemes(this.graphemes.slice(start, end));
+  }
+
+  setStyles(styles: { readonly promptStyle?: TextStyle; readonly placeholderStyle?: TextStyle }): void {
+    this.prompt = styleText(this.options.prompt ?? "> ", styles.promptStyle);
+    this.continuationPrompt = styleText(this.options.continuationPrompt ?? "  ", styles.promptStyle);
+    this.placeholderStyle = styles.placeholderStyle;
+    this.revision += 1;
   }
 
   clearSelection(): void {
@@ -96,15 +125,16 @@ export class Editor implements InteractiveComponent, FocusTarget {
   }
 
   waitForPendingClipboard(): Promise<void> {
-    return this.pendingClipboard;
+    return this.clipboardQueue.wait();
   }
 
-  setValue(value: string, cursor = segment(normalizeValue(value)).length): void {
-    this.graphemes = segment(normalizeValue(value));
+  setValue(value: string, cursor = segmentGraphemes(normalizeValue(value)).length): void {
+    this.pasteFolds.clear();
+    this.graphemes = segmentGraphemes(normalizeValue(value));
     this.cursorIndex = clamp(cursor, 0, this.graphemes.length);
     this.clearSelection();
     this.preferredColumn = undefined;
-    this.stopDragging();
+    this.dragScroller.stop();
     this.keymap.reset();
     this.options.history?.reset();
     this.changed();
@@ -113,18 +143,18 @@ export class Editor implements InteractiveComponent, FocusTarget {
   setFocused(focused: boolean): void {
     if (this.focused === focused) return;
     this.focused = focused;
-    this.stopDragging();
+    this.dragScroller.stop();
     this.keymap.reset();
     this.revision += 1;
   }
 
   handleKey(stroke: KeyStroke): boolean {
     if (!this.focused || this.disposed) return false;
-    this.stopDragging();
+    this.dragScroller.stop();
     if (stroke.key === "paste") {
       this.keymap.reset();
       if (stroke.text === undefined) return false;
-      this.insert(stroke.text);
+      this.insertPasted(stroke.text);
       return true;
     }
     const match = this.keymap.resolve(stroke, this.hasSelection ? ["editor", "editor.selection"] : ["editor"]);
@@ -152,24 +182,37 @@ export class Editor implements InteractiveComponent, FocusTarget {
       this.keymap.reset();
       this.moveTo(this.pointerIndex(event.x, event.y), event.shift);
       if (this.selectionAnchor === undefined) this.selectionAnchor = this.cursorIndex;
-      this.dragging = true;
+      this.dragScroller.start();
       return true;
     }
-    if (!this.dragging) return false;
+    if (!this.dragScroller.active) return false;
     this.moveTo(this.pointerIndex(event.x, event.y), true);
-    if (event.type === "up") this.stopDragging();
-    else this.updateDragScroll(event);
+    if (event.type === "up") this.dragScroller.stop();
+    else {
+      const height = this.renderSize!.height;
+      this.dragScroller.update(event, { width: this.renderSize.width, height }, (pointer) => {
+        if (this.renderSize === undefined) return;
+        const revision = this.revision;
+        this.moveTo(this.pointerIndex(pointer.x, pointer.y), true);
+        if (this.revision !== revision) {
+          this.render(this.renderSize);
+          this.options.onInvalidate?.();
+        }
+      });
+    }
     return true;
   }
 
   dispose(): void {
     this.disposed = true;
-    this.stopDragging();
+    this.dragScroller.stop();
     this.keymap.reset();
+    this.pasteFolds.clear();
     this.revision += 1;
   }
 
   render(size: RenderSize): RenderResult {
+    const formatChip = (grapheme: string): string | undefined => this.pasteFolds.displayGrapheme(grapheme);
     const rendered = layoutEditor(
       this.graphemes,
       size.width,
@@ -177,6 +220,7 @@ export class Editor implements InteractiveComponent, FocusTarget {
       this.continuationPrompt,
       this.selectionRange(),
       this.options.selectionStyle ?? { inverse: true },
+      formatChip,
     );
     this.layout = rendered;
     this.renderSize = size;
@@ -186,7 +230,7 @@ export class Editor implements InteractiveComponent, FocusTarget {
       const prefix = fitPrefix(this.prompt, size.width);
       lines = [
         sliceAnsi(
-          `${prefix}${styleText(this.options.placeholder.replace(/[\r\n]+/gu, " "), this.options.placeholderStyle)}`,
+          `${prefix}${styleText(this.options.placeholder.replace(/[\r\n]+/gu, " "), this.placeholderStyle)}`,
           0,
           size.width,
         ),
@@ -208,109 +252,66 @@ export class Editor implements InteractiveComponent, FocusTarget {
   }
 
   performAction(action: EditorAction): void {
-    switch (action) {
-      case EDITOR_ACTIONS.left:
-        this.moveCursor(-1);
-        break;
-      case EDITOR_ACTIONS.right:
-        this.moveCursor(1);
-        break;
-      case EDITOR_ACTIONS.selectLeft:
-        this.moveCursor(-1, true);
-        break;
-      case EDITOR_ACTIONS.selectRight:
-        this.moveCursor(1, true);
-        break;
-      case EDITOR_ACTIONS.up:
-        this.moveVertical(-1);
-        break;
-      case EDITOR_ACTIONS.down:
-        this.moveVertical(1);
-        break;
-      case EDITOR_ACTIONS.selectUp:
-        this.moveVertical(-1, true);
-        break;
-      case EDITOR_ACTIONS.selectDown:
-        this.moveVertical(1, true);
-        break;
-      case EDITOR_ACTIONS.lineStart:
-        this.moveTo(lineStart(this.graphemes, this.cursorIndex));
-        break;
-      case EDITOR_ACTIONS.lineEnd:
-        this.moveTo(lineEnd(this.graphemes, this.cursorIndex));
-        break;
-      case EDITOR_ACTIONS.selectLineStart:
-        this.moveTo(lineStart(this.graphemes, this.cursorIndex), true);
-        break;
-      case EDITOR_ACTIONS.selectLineEnd:
-        this.moveTo(lineEnd(this.graphemes, this.cursorIndex), true);
-        break;
-      case EDITOR_ACTIONS.start:
-        this.moveTo(0);
-        break;
-      case EDITOR_ACTIONS.end:
-        this.moveTo(this.graphemes.length);
-        break;
-      case EDITOR_ACTIONS.selectStart:
-        this.moveTo(0, true);
-        break;
-      case EDITOR_ACTIONS.selectEnd:
-        this.moveTo(this.graphemes.length, true);
-        break;
-      case EDITOR_ACTIONS.wordLeft:
-        this.moveWord(-1);
-        break;
-      case EDITOR_ACTIONS.wordRight:
-        this.moveWord(1);
-        break;
-      case EDITOR_ACTIONS.selectWordLeft:
-        this.moveWord(-1, true);
-        break;
-      case EDITOR_ACTIONS.selectWordRight:
-        this.moveWord(1, true);
-        break;
-      case EDITOR_ACTIONS.selectAll:
-        this.selectAll();
-        break;
-      case EDITOR_ACTIONS.copy:
-        this.copy(false);
-        break;
-      case EDITOR_ACTIONS.cut:
-        this.copy(true);
-        break;
-      case EDITOR_ACTIONS.paste:
-        this.paste();
-        break;
-      case EDITOR_ACTIONS.backspace:
+    dispatchEditorAction(action, EDITOR_ACTIONS, {
+      moveCursor: (offset, extend) => this.moveCursor(offset, extend),
+      moveVertical: (direction, extend) => this.moveVertical(direction, extend),
+      moveLineStart: (extend) => this.moveTo(lineStart(this.graphemes, this.cursorIndex), extend),
+      moveLineEnd: (extend) => this.moveTo(lineEnd(this.graphemes, this.cursorIndex), extend),
+      moveStart: (extend) => this.moveTo(0, extend),
+      moveEnd: (extend) => this.moveTo(this.graphemes.length, extend),
+      moveWord: (direction, extend) => this.moveWord(direction, extend),
+      selectAll: () => this.selectAll(),
+      copy: (cut) => this.copy(cut),
+      paste: () => this.paste(),
+      backspace: () => {
         this.backspace();
-        break;
-      case EDITOR_ACTIONS.delete:
+      },
+      deleteForward: () => {
         this.deleteForward();
-        break;
-      case EDITOR_ACTIONS.deleteWord:
+      },
+      deleteWordBackward: () => {
         this.deleteWordBackward();
-        break;
-      case EDITOR_ACTIONS.newline:
-        this.insert("\n");
-        break;
-      case EDITOR_ACTIONS.tab:
-        this.insert("\t");
-        break;
-      case EDITOR_ACTIONS.submit:
+      },
+      insert: (value) => {
+        this.insert(value);
+      },
+      submit: () => {
         if (this.options.onSubmit === undefined) this.insert("\n");
         else {
           const value = this.value;
           this.options.history?.record(value);
           this.options.onSubmit(value);
         }
-        break;
-      default:
-        throw new Error(`Unknown editor action: ${action}`);
+      },
+    });
+  }
+
+  private insertPasted(raw: string): boolean {
+    if (this.options.onPaste?.(raw) === true) return true;
+    const resolution = this.pasteFolds.resolvePaste(this.graphemes, this.cursorIndex, this.hasSelection, raw);
+    if (resolution.kind === "expanded") {
+      const inserted = segmentGraphemes(resolution.text);
+      this.graphemes.splice(resolution.replaceIndex, 1, ...inserted);
+      this.cursorIndex = resolution.replaceIndex + inserted.length;
+      this.selectionAnchor = undefined;
+      this.preferredColumn = undefined;
+      this.changed();
+      return true;
     }
+    if (resolution.kind === "folded") {
+      const [start, end] = this.selectionRange();
+      this.graphemes.splice(start, end - start, resolution.chip.token);
+      this.cursorIndex = start + 1;
+      this.selectionAnchor = undefined;
+      this.preferredColumn = undefined;
+      this.changed();
+      return true;
+    }
+    return this.insert(resolution.text);
   }
 
   private insert(value: string): boolean {
-    const inserted = segment(normalizeValue(value));
+    const inserted = segmentGraphemes(normalizeValue(value));
     if (inserted.length === 0) return false;
     const [start, end] = this.selectionRange();
     this.graphemes.splice(start, end - start, ...inserted);
@@ -369,19 +370,26 @@ export class Editor implements InteractiveComponent, FocusTarget {
       if (!extend && !hadSelection) this.navigateHistory(direction);
       return;
     }
+    const formatChip = (grapheme: string): string | undefined => this.pasteFolds.displayGrapheme(grapheme);
     const start = lineStart(this.graphemes, this.cursorIndex);
     const column = this.graphemes
       .slice(start, this.cursorIndex)
-      .reduce((width, value) => width + stringWidth(displayGrapheme(value)), 0);
+      .reduce((width, value) => width + stringWidth(formatChip(value) ?? displayGrapheme(value)), 0);
     if (direction < 0) {
       if (start > 0) {
-        this.moveTo(indexAtColumn(this.graphemes, lineStart(this.graphemes, start - 1), start - 1, column), extend);
+        this.moveTo(
+          indexAtColumn(this.graphemes, lineStart(this.graphemes, start - 1), start - 1, column, formatChip),
+          extend,
+        );
         return;
       }
     } else {
       const end = lineEnd(this.graphemes, this.cursorIndex);
       if (end < this.graphemes.length) {
-        this.moveTo(indexAtColumn(this.graphemes, end + 1, lineEnd(this.graphemes, end + 1), column), extend);
+        this.moveTo(
+          indexAtColumn(this.graphemes, end + 1, lineEnd(this.graphemes, end + 1), column, formatChip),
+          extend,
+        );
         return;
       }
     }
@@ -413,7 +421,8 @@ export class Editor implements InteractiveComponent, FocusTarget {
     if (history === undefined) return false;
     const value = direction < 0 ? history.previous(this.value) : history.next();
     if (value === undefined) return false;
-    this.graphemes = segment(value);
+    this.pasteFolds.clear();
+    this.graphemes = segmentGraphemes(value);
     this.cursorIndex = this.graphemes.length;
     this.selectionAnchor = undefined;
     this.preferredColumn = undefined;
@@ -422,6 +431,7 @@ export class Editor implements InteractiveComponent, FocusTarget {
   }
 
   private changed(): void {
+    this.pasteFolds.prune(this.graphemes);
     this.revision += 1;
     this.preferredColumn = undefined;
     this.layout = undefined;
@@ -450,40 +460,29 @@ export class Editor implements InteractiveComponent, FocusTarget {
     const clipboard = this.requireClipboard();
     const text = this.selectedText;
     const revision = this.revision;
-    this.runClipboard(async () => {
+    this.clipboardQueue.enqueue(async () => {
       await clipboard.writeText(text);
       if (cut && this.revision === revision) {
         this.deleteSelection();
         this.options.onInvalidate?.();
       }
-    });
+    }, this.options.onError);
   }
 
   private paste(): void {
     const clipboard = this.requireClipboard();
     const revision = this.revision;
-    this.runClipboard(async () => {
+    this.clipboardQueue.enqueue(async () => {
       const text = await clipboard.readText();
       if (this.revision !== revision) return;
-      this.insert(text);
+      this.insertPasted(text);
       this.options.onInvalidate?.();
-    });
+    }, this.options.onError);
   }
 
   private requireClipboard(): Clipboard {
     if (this.options.clipboard === undefined) throw new Error("Editor clipboard is not configured");
     return this.options.clipboard;
-  }
-
-  private runClipboard(operation: () => Promise<void>): void {
-    this.pendingClipboard = this.pendingClipboard.then(operation, operation);
-    void this.pendingClipboard.catch((error: unknown) => {
-      if (this.options.onError !== undefined) this.options.onError(error);
-      else
-        queueMicrotask(() => {
-          throw error;
-        });
-    });
   }
 
   private pointerIndex(x: number, y: number): number {
@@ -495,53 +494,6 @@ export class Editor implements InteractiveComponent, FocusTarget {
     const row = clamp(this.viewportStart + clamp(y, 0, size.height - 1), 0, layout.rows.length - 1);
     return indexAt(layout.rows[row]!, x);
   }
-
-  private updateDragScroll(event: PointerEvent): void {
-    this.dragPointer = event;
-    const height = this.renderSize!.height;
-    if (event.y >= 0 && event.y < height) {
-      if (this.dragTimer !== undefined) clearInterval(this.dragTimer);
-      this.dragTimer = undefined;
-      return;
-    }
-    this.dragTimer ??= setInterval(() => {
-      const pointer = this.dragPointer;
-      if (!this.dragging || pointer === undefined || this.renderSize === undefined) return;
-      const revision = this.revision;
-      this.moveTo(this.pointerIndex(pointer.x, pointer.y), true);
-      if (this.revision !== revision) {
-        this.render(this.renderSize);
-        this.options.onInvalidate?.();
-      }
-    }, 60);
-    this.dragTimer.unref();
-  }
-
-  private stopDragging(): void {
-    this.dragging = false;
-    this.dragPointer = undefined;
-    if (this.dragTimer !== undefined) clearInterval(this.dragTimer);
-    this.dragTimer = undefined;
-  }
-}
-
-function segment(value: string): string[] {
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  return [...segmenter.segment(value)].map((part) => part.segment);
-}
-
-function lineStart(graphemes: readonly string[], cursor: number): number {
-  for (let index = cursor - 1; index >= 0; index--) {
-    if (graphemes[index] === "\n") return index + 1;
-  }
-  return 0;
-}
-
-function lineEnd(graphemes: readonly string[], cursor: number): number {
-  for (let index = cursor; index < graphemes.length; index++) {
-    if (graphemes[index] === "\n") return index;
-  }
-  return graphemes.length;
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {

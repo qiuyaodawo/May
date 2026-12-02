@@ -28,6 +28,7 @@ import type { PluginHost, AnyPlugin, ServiceToken } from "../plugin/index.js";
 import {
   type PermissionToolExecutor,
   type ApprovalDecision,
+  type ApprovalDenialOptions,
   type ApprovalResolveOptions,
   type CreatePermissionRuleOptions,
   type PermissionCheck,
@@ -674,7 +675,11 @@ export class AgentApplication implements SteerableAgentController {
   }
 
   /** @experimental */
-  resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean> {
+  resolveApproval(
+    requestId: string,
+    decision: ApprovalDecision,
+    options?: ApprovalResolveOptions | ApprovalDenialOptions,
+  ): Promise<boolean> {
     this.throwIfClosed();
     return this.permissions.resolve(requestId, decision, options);
   }

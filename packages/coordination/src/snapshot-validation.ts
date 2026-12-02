@@ -90,6 +90,11 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
       (!Number.isSafeInteger(task.turn) || task.turn < 0 || task.turn >= (snapshot.limits.maxTaskTurns ?? 16))
     )
       throw new Error("Invalid task turn");
+    if (
+      task.steeringTurn !== undefined &&
+      (!Number.isSafeInteger(task.steeringTurn) || task.steeringTurn < 0 || task.steeringTurn > (task.turn ?? 0))
+    )
+      throw new Error("Invalid steering turn");
     const ancestors = new Set([task.id]);
     let parent = task.parentTaskId;
     while (parent !== undefined) {
@@ -100,6 +105,18 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
       parent = record.parentTaskId;
     }
     if (ancestors.size - 1 > (snapshot.limits.maxDepth ?? 4)) throw new Error("Task nesting exceeds maxDepth");
+    if (task.backgroundFromTurn !== undefined) {
+      const parent = snapshot.tasks.find((entry) => entry.id === task.parentTaskId);
+      if (
+        parent === undefined ||
+        task.createdByCommand === undefined ||
+        !Number.isSafeInteger(task.backgroundFromTurn) ||
+        task.backgroundFromTurn < 0 ||
+        task.backgroundFromTurn > (parent.turn ?? 0)
+      ) {
+        throw new Error("Invalid background delegation ownership");
+      }
+    }
     for (const ids of [task.waitFor, task.wakeFrom]) {
       if (ids === undefined) continue;
       if (
@@ -271,7 +288,8 @@ function validateAttempts(
       old.input !== task.input ||
       canonical(old.dependsOn) !== canonical(task.dependsOn) ||
       old.parentTaskId !== task.parentTaskId ||
-      old.createdByCommand !== task.createdByCommand
+      old.createdByCommand !== task.createdByCommand ||
+      old.backgroundFromTurn !== task.backgroundFromTurn
     )
       throw new Error("Retry changed task specification or ownership");
     for (const [value, ids] of [

@@ -60,9 +60,10 @@ function openImageLightbox(src: string, alt: string): HTMLDialogElement {
 
 function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
   const root = element("div", "message-content");
+  const isStreaming = block.status === "streaming";
   for (const part of block.content ?? [{ type: "text", text: block.text }]) {
     if (part.type === "text") {
-      root.append(markdown(part.text));
+      root.append(markdown(part.text, isStreaming ? { streaming: true } : undefined));
       continue;
     }
     const attachment = part.image;
@@ -254,7 +255,7 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
 /** @experimental */
 export function approvalCard(
   interaction: UiInteraction,
-  decide: (value: string) => void,
+  decide: (value: string, feedback?: string) => void,
   disabled: boolean,
   extensions: WebUiExtensions = {},
   context?: WebUiContext,
@@ -269,10 +270,37 @@ export function approvalCard(
   section.append(header, element("pre", "tool-content", interaction.detail));
   const custom = extensionContent(extensions.approvalDetails?.[interaction.toolName], interaction, context);
   if (custom) section.append(custom);
+  const hasDeny = interaction.choices.some((choice) => choice.value === "deny");
+  let feedbackInput: HTMLInputElement | undefined;
+  if (hasDeny) {
+    const feedbackRow = element("div", "approval-feedback-row");
+    feedbackInput = element("input", "approval-feedback-input");
+    feedbackInput.type = "text";
+    feedbackInput.maxLength = 1000;
+    feedbackInput.disabled = disabled;
+    feedbackInput.placeholder = "可选：拒绝时附带说明，告知 Agent 应如何调整…";
+    feedbackInput.setAttribute("aria-label", "拒绝原因说明");
+    feedbackInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing && !disabled) {
+        event.preventDefault();
+        const reason = feedbackInput?.value.trim() ?? "";
+        decide("deny", reason || undefined);
+      }
+    });
+    feedbackRow.append(feedbackInput);
+    section.append(feedbackRow);
+  }
   const actions = element("div", "approval-actions");
   for (const choice of interaction.choices) {
     const tone = choice.value === "allow" ? "button primary" : choice.value === "deny" ? "button danger" : "button";
-    const b = button(choice.label, () => decide(choice.value), tone);
+    const b = button(
+      choice.label,
+      () => {
+        const reason = choice.value === "deny" ? feedbackInput?.value.trim() || undefined : undefined;
+        decide(choice.value, reason);
+      },
+      tone,
+    );
     b.disabled = disabled;
     actions.append(b);
   }

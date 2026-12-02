@@ -64,6 +64,34 @@ export interface AssistantTranscriptItem {
     readonly timestamp: number;
 }
 
+// @public
+export function expandTranscriptDisplayEntries(entries: readonly TranscriptDisplayEntry[], isGroupExpanded: (groupId: string) => boolean): readonly TranscriptDisplayEntry[];
+
+// @public
+export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+
+// @public (undocumented)
+export interface ExplorationToolGroup {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly items: readonly ToolTranscriptItem[];
+    // (undocumented)
+    readonly kind: "exploration-group";
+}
+
+// @public
+export function formatExplorationGroupSummary(group: ExplorationToolGroup): string;
+
+// @public
+export function groupTranscriptItems(items: readonly TranscriptItem[], options?: TranscriptGroupingOptions): readonly TranscriptDisplayEntry[];
+
+// @public
+export function isExplorationToolItem(item: TranscriptItem, options?: {
+    readonly explorationTools?: ReadonlySet<string>;
+    readonly pendingApprovalTools?: ReadonlySet<string>;
+}): item is ToolTranscriptItem;
+
 // @public (undocumented)
 export interface NoticeTranscriptItem {
     // (undocumented)
@@ -77,6 +105,13 @@ export interface NoticeTranscriptItem {
     // (undocumented)
     readonly timestamp: number;
 }
+
+// @public
+export function renderExplorationGroupDocument(group: ExplorationToolGroup, options: {
+    readonly theme: TuiTheme;
+    readonly selected?: boolean;
+    readonly hint?: string;
+}): readonly TextDocumentLine[];
 
 // @public
 export interface ToolPresentationProjection {
@@ -121,6 +156,22 @@ export interface ToolTranscriptItem {
 
 // @public (undocumented)
 export const TRANSCRIPT_KEYBINDINGS: readonly KeyBindingDefinition[];
+
+// @public (undocumented)
+export type TranscriptDisplayEntry = {
+    readonly kind: "item";
+    readonly item: TranscriptItem;
+} | ExplorationToolGroup;
+
+// @public (undocumented)
+export interface TranscriptGroupingOptions {
+    // (undocumented)
+    readonly enabled?: boolean;
+    // (undocumented)
+    readonly explorationTools?: ReadonlySet<string>;
+    // (undocumented)
+    readonly minGroupSize?: number;
+}
 
 // @public (undocumented)
 export type TranscriptItem = UserTranscriptItem | AssistantTranscriptItem | ToolTranscriptItem | ApprovalTranscriptItem | NoticeTranscriptItem;
@@ -194,6 +245,8 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     // (undocumented)
     setFocused(focused: boolean): void;
     // (undocumented)
+    setTheme(theme: TuiTheme): void;
+    // (undocumented)
     get showReasoning(): boolean;
     // (undocumented)
     get showToolDetails(): boolean;
@@ -213,6 +266,10 @@ export interface TranscriptViewOptions {
     // (undocumented)
     readonly emptyMessage?: string;
     // (undocumented)
+    readonly explorationTools?: ReadonlySet<string>;
+    // (undocumented)
+    readonly groupExplorationTools?: boolean;
+    // (undocumented)
     readonly images?: TerminalImages;
     // (undocumented)
     readonly keybindings?: readonly KeyBindingDefinition[];
@@ -226,6 +283,8 @@ export interface TranscriptViewOptions {
     readonly showReasoning?: boolean;
     // (undocumented)
     readonly showToolDetails?: boolean;
+    // (undocumented)
+    readonly streamingMarkdown?: boolean;
     // (undocumented)
     readonly theme?: TuiTheme;
     // (undocumented)

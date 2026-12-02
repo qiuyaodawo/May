@@ -50,6 +50,13 @@ export function createMaybeCodeInstructionsPlugin(
         }),
       );
       context.defer(
+        sources.add(() => environment.agentModeInstructions?.() ?? "", {
+          ...registration,
+          id: `${context.pluginId}.mode`,
+          order: -20,
+        }),
+      );
+      context.defer(
         sources.add(() => state.projectInstructions(), {
           ...registration,
           id: `${context.pluginId}.project`,

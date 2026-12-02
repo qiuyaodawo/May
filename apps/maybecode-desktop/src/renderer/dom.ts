@@ -39,7 +39,8 @@ export type DesktopIconName =
   | "alert"
   | "terminal"
   | "chevron"
-  | "check";
+  | "check"
+  | "inbox";
 
 const ICON_PATHS: Record<DesktopIconName, readonly string[]> = {
   plus: ["M12 5v14", "M5 12h14"],
@@ -73,6 +74,10 @@ const ICON_PATHS: Record<DesktopIconName, readonly string[]> = {
   terminal: ["m4 17 6-6-6-6", "M12 19h8"],
   chevron: ["m6 9 6 6 6-6"],
   check: ["M20 6 9 17l-5-5"],
+  inbox: [
+    "M22 12h-6l-2 3h-4l-2-3H2",
+    "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+  ],
 };
 
 export function svgIcon(name: DesktopIconName, size = 16): SVGSVGElement {

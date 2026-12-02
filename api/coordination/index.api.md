@@ -8,7 +8,7 @@ import type { AgentApplication } from '@sortedyuan/may';
 import type { AgentApplicationEvent } from '@sortedyuan/may';
 import type { AgentDefinition } from '@sortedyuan/may';
 import type { ApprovalDecision } from '@sortedyuan/may/permissions';
-import type { Model } from '@sortedyuan/may/core';
+import { Model } from '@sortedyuan/may/core';
 import type { RunBudget } from '@sortedyuan/may/core';
 import type { RunBudgetSnapshot } from '@sortedyuan/may/core';
 import type { SessionEvent } from '@sortedyuan/may/session';
@@ -26,6 +26,8 @@ import { UserMessage } from '@sortedyuan/may/core';
 
 // @public (undocumented)
 export interface ApplicationAgentOptions {
+    // (undocumented)
+    readonly backgroundDelegation?: boolean;
     // (undocumented)
     readonly definition: AgentDefinition | ((bindings: {
         readonly tools: readonly Tool[];
@@ -89,6 +91,8 @@ export interface CoordinationAgent {
     readonly recoveryVersion?: number;
     // (undocumented)
     resolveApproval?(sessionId: string, requestId: string, decision: ApprovalDecision): Promise<boolean>;
+    // (undocumented)
+    steer?(execution: TaskExecution, inputId: string, input: string): Promise<boolean>;
     // (undocumented)
     readonly version: string;
 }
@@ -159,6 +163,8 @@ export interface CoordinationPolicy {
     authorizeHandoff?(source: Readonly<TaskController_2>, target: Readonly<TaskSpec>, input: string, coordinationId: string): boolean | Promise<boolean>;
     authorizeMessage?(sender: Readonly<CoordinationTask>, recipient: Readonly<CoordinationTask>, message: Readonly<TaskMessageSpec>, coordinationId: string): boolean | Promise<boolean>;
     authorizeRetry?(task: Readonly<CoordinationTask>, finding: string, coordinationId: string): boolean | Promise<boolean>;
+    // (undocumented)
+    authorizeSteering?(parent: Readonly<CoordinationTask>, child: Readonly<CoordinationTask>, input: string, coordinationId: string): boolean | Promise<boolean>;
     readonly version: string;
 }
 
@@ -241,6 +247,7 @@ export interface CoordinationTask extends TaskSpec {
     readonly attempts?: readonly TaskAttempt[];
     // (undocumented)
     readonly attemptStartTurn?: number;
+    readonly backgroundFromTurn?: number;
     // (undocumented)
     readonly cancelRequested?: boolean;
     // (undocumented)
@@ -268,6 +275,7 @@ export interface CoordinationTask extends TaskSpec {
     readonly sessionStartTurn?: number;
     // (undocumented)
     readonly status: TaskStatus;
+    readonly steeringTurn?: number;
     readonly turn?: number;
     readonly waitFor?: readonly string[];
     readonly waitForMessages?: boolean;
@@ -292,12 +300,26 @@ export interface CreateCoordinationOptions extends CoordinationRuntimeOptions {
 // @public
 export function createCoordinationTools(context: TaskExecutionContext, onYield: () => void): readonly Tool[];
 
+// @public (undocumented)
+export function createDelegatedTaskTools(context: TaskExecutionContext): readonly Tool[];
+
 // @public
 export function createDelegationTool(context: TaskExecutionContext, yielded: () => void, options?: DelegationToolOptions): Tool;
 
 // @public (undocumented)
+export function createStreamConcurrencyLimiter(limit: number): StreamConcurrencyLimiter;
+
+// @public (undocumented)
+export function createStreamConcurrencyModel(model: Model, limit: number | StreamConcurrencyLimiter): Model;
+
+// @public (undocumented)
+export type DelegatedTaskStatus = Pick<CoordinationTask, "id" | "status" | "output" | "detail" | "turn">;
+
+// @public (undocumented)
 export interface DelegationToolOptions {
     readonly agents?: readonly string[];
+    // (undocumented)
+    readonly background?: boolean;
     readonly guidance?: string;
     readonly maxInputBytes?: number;
 }
@@ -443,6 +465,12 @@ export interface SharedBudgetTotals {
 // @public (undocumented)
 export function sharedBudgetTotals(snapshot: SharedBudgetSnapshot): SharedBudgetTotals;
 
+// @public
+export interface StreamConcurrencyLimiter {
+    // (undocumented)
+    acquire(signal: AbortSignal): Promise<() => void>;
+}
+
 // @public (undocumented)
 export interface TaskArtifacts {
     // (undocumented)
@@ -510,7 +538,11 @@ export interface TaskExecution {
 
 // @public (undocumented)
 export interface TaskExecutionContext {
-    delegate?(commandId: string, tasks: readonly TaskSpec[]): Promise<{
+    // (undocumented)
+    checkDelegatedTask?(taskId: string): Promise<DelegatedTaskStatus>;
+    delegate?(commandId: string, tasks: readonly TaskSpec[], options?: {
+        readonly background?: boolean;
+    }): Promise<{
         readonly taskIds: readonly string[];
     }>;
     // (undocumented)
@@ -526,6 +558,10 @@ export interface TaskExecutionContext {
     }>;
     // (undocumented)
     readonly signal: AbortSignal;
+    // (undocumented)
+    steerDelegatedTask?(commandId: string, taskId: string, input: string): Promise<{
+        readonly accepted: boolean;
+    }>;
     // (undocumented)
     waitForMessages?(commandId: string): Promise<void>;
 }
@@ -722,6 +758,62 @@ export interface WorkspacePatchSnapshot {
         readonly taskId: string;
         readonly digest: string;
     }[];
+}
+
+// @public (undocumented)
+export type WorktreeMergePreview = {
+    readonly status: "clean";
+    readonly tree: string;
+    readonly branch: string;
+} | {
+    readonly status: "conflict";
+    readonly details: string;
+    readonly rescueBranch: string;
+};
+
+// @public (undocumented)
+export interface WorktreeTaskPatch {
+    // (undocumented)
+    readonly base: string;
+    // (undocumented)
+    readonly branch: string;
+    // (undocumented)
+    readonly commit: string;
+    // (undocumented)
+    readonly patch: string;
+    // (undocumented)
+    readonly taskId: string;
+}
+
+// @public
+export class WorktreeTaskWorkspaceManager {
+    // (undocumented)
+    readonly base: string;
+    // (undocumented)
+    close(): Promise<void>;
+    collect(taskId: string): Promise<WorktreeTaskPatch>;
+    // (undocumented)
+    readonly directory: string;
+    // (undocumented)
+    static open(options: WorktreeTaskWorkspaceOptions): Promise<WorktreeTaskWorkspaceManager>;
+    // (undocumented)
+    prepare(taskId: string): Promise<TaskWorkspace>;
+    previewMerge(taskId: string, target?: string): Promise<WorktreeMergePreview>;
+    remove(taskId: string): Promise<void>;
+    // (undocumented)
+    readonly sourceDirectory: string;
+}
+
+// @public (undocumented)
+export interface WorktreeTaskWorkspaceOptions {
+    // (undocumented)
+    readonly base?: string;
+    // (undocumented)
+    readonly directory: string;
+    // (undocumented)
+    readonly maxOutputBytes?: number;
+    // (undocumented)
+    readonly sourceDirectory: string;
 }
 
 // (No @packageDocumentation comment for this package)

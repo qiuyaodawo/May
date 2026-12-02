@@ -1,15 +1,19 @@
+import { readFile, stat } from "node:fs/promises";
+import { extname } from "node:path";
 import {
-  FullscreenRenderer,
+  createTuiRenderer,
   NodeTerminalDriver,
   TuiRuntime,
   TerminalImages,
   createTerminalClipboard,
   type Clipboard,
+  type ComposerAttachment,
   type RuntimeRenderer,
   type RuntimeTerminal,
+  type TuiRenderMode,
 } from "@sortedyuan/tui";
 import { TranscriptStore } from "@sortedyuan/tui/transcript";
-import { omitUndefined } from "@sortedyuan/may/core";
+import { omitUndefined, type ContentPart, type UserMessage } from "@sortedyuan/may/core";
 import type { MaybeCodeController } from "../controller.js";
 import { createMaybeCodeSlashCommandSuggester } from "../slash-command-suggestions.js";
 import { MaybeCodeTerminalView } from "./terminal-view.js";
@@ -22,6 +26,7 @@ import { errorMessage, isCancellation, modelLabel, refreshModelLabel } from "./r
 export interface RunRetainedTerminalUIOptions {
   readonly terminal?: RuntimeTerminal;
   readonly renderer?: RuntimeRenderer;
+  readonly renderMode?: TuiRenderMode;
   readonly clipboard?: Clipboard;
   readonly keymap?: MaybeCodeKeymapOptions;
 }
@@ -32,7 +37,8 @@ export async function runRetainedTerminalUI(
   options: RunRetainedTerminalUIOptions = {},
 ): Promise<void> {
   const terminal = options.terminal ?? new NodeTerminalDriver();
-  const renderer = options.renderer ?? new FullscreenRenderer(terminal);
+  const renderer =
+    options.renderer ?? createTuiRenderer(terminal, { ...(options.renderMode ? { mode: options.renderMode } : {}) });
   const store = new TranscriptStore();
   const displayedSteering = new Set<string>();
   const images = new TerminalImages(undefined, terminal.imageSupport?.protocol, {
@@ -108,13 +114,14 @@ export async function runRetainedTerminalUI(
         finish();
       }
     },
-    onSubmit: async (value, accepted) => {
+    onSubmit: async (value, accepted, attachments) => {
       if (value.trimStart().startsWith("/")) {
         await handleCommand(value, app, store, view, finish, web, observeRun);
         return;
       }
       try {
-        const run = await app.submit({ input: value });
+        const input = await buildTerminalSubmissionInput(value, attachments);
+        const run = await app.submit({ input });
         accepted?.();
         observeRun(run.result);
       } catch (error) {
@@ -124,7 +131,26 @@ export async function runRetainedTerminalUI(
   });
   process.on("SIGINT", handleProcessSignal);
   process.on("SIGTERM", handleProcessSignal);
+  const refreshContextUsage = async (): Promise<void> => {
+    if (closing) return;
+    try {
+      const inspection = await app.inspectContext();
+      if (
+        inspection !== undefined &&
+        inspection.contextWindowTokens !== undefined &&
+        inspection.contextWindowTokens > 0
+      ) {
+        view.setContextUsage({
+          usedTokens: inspection.effectiveTokens,
+          maxTokens: inspection.contextWindowTokens,
+        });
+      }
+    } catch {
+      // Context inspection is best-effort for status display.
+    }
+  };
   await refreshModelLabel(view, app);
+  await refreshContextUsage();
   const refreshWorkspace = async () => {
     if (!app.getWorkspaceGit || closing) return;
     try {
@@ -151,7 +177,12 @@ export async function runRetainedTerminalUI(
       }, 2_000)
     : undefined;
 
-  runtime = new TuiRuntime({ terminal, renderer, root: view });
+  runtime = new TuiRuntime({
+    terminal,
+    renderer,
+    ...(options.renderMode ? { renderMode: options.renderMode } : {}),
+    root: view,
+  });
   let eventTask: Promise<void> | undefined;
   try {
     runtime.start();
@@ -183,4 +214,33 @@ export async function runRetainedTerminalUI(
     }
   }
   if (eventFailure !== undefined) throw eventFailure;
+}
+
+const MAX_TERMINAL_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+async function buildTerminalSubmissionInput(
+  value: string,
+  attachments?: readonly ComposerAttachment[],
+): Promise<string | UserMessage> {
+  if (!attachments || attachments.length === 0) return value;
+  const parts: ContentPart[] = [];
+  if (value.trim() !== "") parts.push({ type: "text", text: value });
+  for (const attachment of attachments) {
+    const mediaType = IMAGE_MIME_BY_EXT[extname(attachment.path).toLowerCase()];
+    if (mediaType === undefined) throw new Error(`Unsupported image attachment format: ${attachment.label}`);
+    const info = await stat(attachment.path);
+    if (!info.isFile() || info.size <= 0 || info.size > MAX_TERMINAL_IMAGE_BYTES) {
+      throw new Error(`Image attachment must be a regular file up to 10 MiB: ${attachment.label}`);
+    }
+    const bytes = await readFile(attachment.path);
+    parts.push({ type: "image", source: { type: "base64", mediaType, data: bytes.toString("base64") } });
+  }
+  return { role: "user", content: parts };
 }

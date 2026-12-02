@@ -4,11 +4,12 @@ import { KimiModel, type KimiModelOptions, type KimiThinkingConfig } from "./kim
 import { OpenAIResponsesModel, type OpenAIReasoningSummary, type OpenAIResponsesModelOptions } from "./openai/index.js";
 import { OpenAIChatCompletionsModel, type OpenAIChatCompletionsModelOptions } from "./openai-compatible/index.js";
 import { ZhipuModel, type ZhipuModelOptions } from "./zhipu/index.js";
-import { omitUndefined, type Model } from "@sortedyuan/may/core";
+import { omitUndefined, validateTokenPrices, type Model, type TokenPrices } from "@sortedyuan/may/core";
 import { GeminiModel, type GeminiModelOptions } from "./gemini/index.js";
 
 import { ProviderConfigurationError } from "./errors.js";
-import { normalizeBaseURL } from "./http.js";
+import { isLoopbackURL, normalizeBaseURL } from "./http.js";
+import { lookupModelCatalogEntry } from "./model-catalog.js";
 import { selectionWebSearch, validateWebSearch } from "./web-search.js";
 import {
   attachModelLimits,
@@ -33,6 +34,7 @@ const THINKING_TYPES = new Set(["enabled", "disabled"] as const);
 const ANTHROPIC_THINKING_TYPES = new Set(["enabled", "adaptive", "disabled"] as const);
 const THINKING_DISPLAYS = new Set(["summarized", "omitted"] as const);
 const ANTHROPIC_CACHE_TTLS = new Set(["5m", "1h"] as const);
+const CACHE_POLICIES = new Set(["auto", "off"] as const);
 
 /** @experimental */
 export interface BuiltinProviderAdapterRegistryOptions extends CapabilityValidatedModelOptions {
@@ -254,6 +256,11 @@ function createAnthropicModel(
     baseURL,
     apiVersion,
     promptCaching,
+    cachePolicy: optionalEnum(
+      tuningOption(selection, "cachePolicy") ?? selection.providerConfig.options?.cachePolicy,
+      optionField(selection, "cachePolicy"),
+      CACHE_POLICIES,
+    ),
     thinking,
     reasoningEffort,
     maxTokens,
@@ -313,7 +320,7 @@ function createOpenAIChatCompletionsModel(
   const baseURL = providerBaseURL(selection);
   const options: OpenAIChatCompletionsModelOptions = omitUndefined({
     webSearch: validateWebSearch(selection.adapter, selectionWebSearch(selection)),
-    ...credentials(selection),
+    ...chatCredentials(selection, baseURL),
     baseURL,
     maxOutputTokens,
     reasoningEffort,
@@ -331,6 +338,17 @@ function credentials(selection: ProviderModelSelection): {
     apiKey: requiredString(selection.providerConfig.apiKey, providerField(selection, "apiKey")),
     model: requiredString(selection.model, "model"),
   };
+}
+
+function chatCredentials(selection: ProviderModelSelection, baseURL: string | undefined) {
+  const allowEmptyApiKey = optionalBoolean(
+    tuningOption(selection, "allowEmptyApiKey") ?? selection.providerConfig.options?.allowEmptyApiKey,
+    optionField(selection, "allowEmptyApiKey"),
+  );
+  if (allowEmptyApiKey === true || (baseURL !== undefined && isLoopbackURL(baseURL))) {
+    return { apiKey: selection.providerConfig.apiKey ?? "", model: selection.model, allowEmptyApiKey };
+  }
+  return credentials(selection);
 }
 
 function providerBaseURL(selection: ProviderModelSelection): string | undefined {
@@ -380,5 +398,35 @@ function optionalAnthropicThinking(value: unknown, field: string): AnthropicThin
 }
 
 function factory(create: (selection: ProviderModelSelection) => Model): ProviderAdapterFactory {
-  return { create };
+  return {
+    create(selection) {
+      const model = create(selection);
+      const entry = lookupModelCatalogEntry(selection.adapter, selection.model);
+      const prices = configuredTokenPrices(selection) ?? entry?.pricing;
+      if (entry === undefined) return attachModelLimits(model, model.limits, undefined, prices);
+      return attachModelLimits(
+        model,
+        {
+          contextWindowTokens: model.limits?.contextWindowTokens ?? entry.contextWindowTokens,
+          maxOutputTokens: model.limits?.maxOutputTokens ?? entry.defaultOutputTokens ?? entry.maxOutputTokens,
+        },
+        undefined,
+        prices,
+      );
+    },
+  };
+}
+
+function configuredTokenPrices(selection: ProviderModelSelection): Readonly<TokenPrices> | undefined {
+  const value = tuningOption(selection, "tokenPrices") ?? selection.providerConfig.options?.tokenPrices;
+  if (value === undefined) return undefined;
+  const field = optionField(selection, "tokenPrices");
+  const prices = requireRecord(value, field);
+  const { inputUsdPerMillion, outputUsdPerMillion } = prices;
+  if (typeof inputUsdPerMillion !== "number" || typeof outputUsdPerMillion !== "number") {
+    throw new ProviderConfigurationError(`${field} requires numeric inputUsdPerMillion and outputUsdPerMillion`);
+  }
+  const checked = { ...prices, inputUsdPerMillion, outputUsdPerMillion };
+  validateTokenPrices(checked);
+  return Object.freeze(checked);
 }

@@ -97,6 +97,7 @@ export interface Model {
   readonly capabilityVersion?: string | undefined;
   readonly configuration?: Readonly<Record<string, string | number | boolean>> | undefined;
   readonly limits?: ModelLimits | undefined;
+  readonly tokenPrices?: Readonly<import("./pricing.js").TokenPrices> | undefined;
   /** Optional provider-native context compaction capability. */
   readonly contextCompactor?: ModelContextCompactor | undefined;
   preflight?(request: ModelRequest, options: ModelStreamOptions): Promise<void>;

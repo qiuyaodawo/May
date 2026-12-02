@@ -3,6 +3,7 @@ import { diffLines } from "./line-diff.js";
 import { isMissingPathError } from "./missing-path.js";
 import { renderUnifiedDiff } from "./unified-diff.js";
 import { resolveWritableWorkspacePath } from "./workspace-path.js";
+import { applyEditInput, parseEditInput } from "./edit.js";
 
 const MAX_PREVIEW_BYTES = 1024 * 1024;
 const MAX_PREVIEW_LINES = 20_000;
@@ -94,17 +95,9 @@ export async function createToolChangePreview(
       updated = content;
     } else {
       if (original === undefined) throw new Error(`file does not exist: ${path}`);
-      const oldText = stringField(input, "oldText");
-      const newText = stringField(input, "newText");
-      if (oldText === undefined || oldText === "") {
-        throw new Error("oldText is missing");
-      }
-      if (newText === undefined) throw new Error("newText is missing");
-      const occurrences = countOccurrences(original, oldText, 2);
-      if (occurrences === 0) throw new Error("oldText was not found");
-      if (occurrences > 1) throw new Error("oldText occurs more than once");
-      updated = original.replace(oldText, () => newText);
-      assertPreviewSize(updated, "updated content");
+      updated = applyEditInput(original, file.relative, parseEditInput(input), (text) => {
+        assertPreviewSize(text, "updated content");
+      }).updated;
     }
 
     assertTextShape(updated, "updated content");
@@ -243,19 +236,6 @@ function decodeDiffLine(line: string): {
 
 function renderDiffText(text: string): string {
   return text.startsWith("\uFEFF") ? `⟦UTF-8 BOM⟧${text.slice(1)}` : text;
-}
-
-function countOccurrences(source: string, search: string, stopAt: number): number {
-  let count = 0;
-  let offset = 0;
-  while (offset <= source.length - search.length) {
-    const match = source.indexOf(search, offset);
-    if (match === -1) break;
-    count += 1;
-    if (count >= stopAt) break;
-    offset = match + 1;
-  }
-  return count;
 }
 
 function stringField(value: unknown, name: string): string | undefined {

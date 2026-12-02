@@ -5,7 +5,7 @@ import {
   type ModelCapabilityKey,
 } from "@sortedyuan/may/config";
 import { omitUndefined, type ModelRequest } from "@sortedyuan/may/core";
-import { builtinAdapterCapabilities, builtinReasoningEffort } from "./builtin-capabilities.js";
+import { builtinAdapterCapabilities, builtinModelCapability, builtinReasoningEffort } from "./builtin-capabilities.js";
 import {
   UNKNOWN,
   assertCapabilityFields,
@@ -151,7 +151,7 @@ export class ModelCapabilityResolver {
         selection.model === "gpt-5-search-api" &&
         field === "serverTools.alwaysSearches"
           ? known(true, "builtin")
-          : undefined;
+          : builtinModelCapability(selection, field);
       const value =
         explicit[field] ?? declaredLimit(selection, field) ?? discovered.fields[field] ?? builtin ?? UNKNOWN;
       model[field] = value;

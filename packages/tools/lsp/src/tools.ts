@@ -21,6 +21,11 @@ function validPosition(value: {
     (value.occurrence === undefined || value.symbol !== undefined)
   );
 }
+function symbolPosition({ path, line, symbol, column, occurrence }: z.infer<typeof position>): SymbolPosition {
+  if (symbol !== undefined) return { path, line, symbol, ...(occurrence === undefined ? {} : { occurrence }) };
+  if (column !== undefined) return { path, line, column };
+  throw new TypeError("Provide symbol or column");
+}
 const position = z
   .object(positionFields)
   .strict()
@@ -55,8 +60,14 @@ export function createLspTools(manager: LanguageServerManager, options: LspTools
     };
   }
   return [
-    tool("lsp_diagnostics", "Get diagnostics for a workspace file.", file, (input, context) =>
-      manager.diagnostics(input.path, context.signal),
+    tool(
+      "lsp_diagnostics",
+      "Get diagnostics or previously deferred edit feedback for a workspace file.",
+      file.extend({ deferred: z.boolean().optional() }),
+      (input, context) =>
+        input.deferred === true
+          ? manager.takeDeferredDiagnostics(input.path, context.signal)
+          : manager.diagnostics(input.path, context.signal),
     ),
     tool(
       "lsp_definition",
@@ -85,6 +96,39 @@ export function createLspTools(manager: LanguageServerManager, options: LspTools
         .refine(validPosition, "Provide symbol or column"),
       (input, context) =>
         manager.references(input as SymbolPosition, input.includeDeclaration ?? false, context.signal),
+    ),
+    tool("lsp_implementation", "Find symbol implementations.", position, (input, context) =>
+      manager.implementation(input as SymbolPosition, context.signal),
+    ),
+    tool(
+      "lsp_code_actions",
+      "List code actions at a position with optional text-change previews.",
+      z
+        .object({ ...positionFields, preview: z.boolean().default(false) })
+        .strict()
+        .refine(validPosition),
+      (input, context) => manager.codeActions(symbolPosition(input), input.preview, context.signal),
+    ),
+    tool(
+      "lsp_call_hierarchy",
+      "Find callers or callees at a symbol position.",
+      z
+        .object({ ...positionFields, direction: z.enum(["incoming", "outgoing"]) })
+        .strict()
+        .refine(validPosition),
+      (input, context) => manager.callHierarchy(symbolPosition(input), input.direction, context.signal),
+    ),
+    tool(
+      "lsp_formatting",
+      "Preview formatting edits for a workspace file.",
+      z
+        .object({
+          path: z.string().min(1),
+          tabSize: z.number().int().min(1).max(16).default(2),
+          insertSpaces: z.boolean().default(true),
+        })
+        .strict(),
+      ({ path, tabSize, insertSpaces }, context) => manager.formatting(path, { tabSize, insertSpaces }, context.signal),
     ),
     tool("lsp_hover", "Get hover documentation as text.", position, (input, context) =>
       manager.hover(input as SymbolPosition, context.signal),
@@ -127,5 +171,9 @@ export async function createRenamePreview(
     createTextChangePreview("edit", file.path.relative, file.original, file.updated),
   );
   manager.cacheRename(toolCallId, parsed, plan);
-  return { kind: "maybecode.lsp-rename-preview", files };
+  return {
+    kind: "maybecode.lsp-rename-preview",
+    files,
+    ...(plan.completenessWarning ? { completenessWarning: plan.completenessWarning } : {}),
+  };
 }

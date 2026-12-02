@@ -1,5 +1,5 @@
 import { ToolRegistry, type Model, type Tool } from "../core/index.js";
-import type { ContextFactory } from "../context/index.js";
+import type { ContextFactory, InstructionSourceEntry } from "../context/index.js";
 import type { Disposer } from "../plugin/index.js";
 
 /** @experimental */
@@ -22,6 +22,7 @@ export interface ToolSourceRegistry extends ContributionRegistry<ToolSource> {
 /** @experimental */
 export interface InstructionSourceRegistry extends ContributionRegistry<InstructionSource> {
   snapshot(): string;
+  snapshotEntries?(): readonly InstructionSourceEntry[];
 }
 
 /** @experimental */
@@ -58,14 +59,16 @@ class Contributions<T> {
   }
 
   protected values(): readonly T[] {
-    return [...this.entries.values()]
-      .sort(
-        (left, right) =>
-          (left.options.order ?? 0) - (right.options.order ?? 0) ||
-          (left.options.pluginOrder ?? 0) - (right.options.pluginOrder ?? 0) ||
-          left.sequence - right.sequence,
-      )
-      .map((entry) => entry.value);
+    return this.orderedEntries().map((entry) => entry.value);
+  }
+
+  protected orderedEntries(): readonly Entry<T>[] {
+    return [...this.entries.values()].sort(
+      (left, right) =>
+        (left.options.order ?? 0) - (right.options.order ?? 0) ||
+        (left.options.pluginOrder ?? 0) - (right.options.pluginOrder ?? 0) ||
+        left.sequence - right.sequence,
+    );
   }
 }
 
@@ -85,14 +88,18 @@ export type InstructionSource = () => string;
 /** @experimental */
 export class InstructionSources extends Contributions<InstructionSource> implements InstructionSourceRegistry {
   snapshot(): string {
-    return this.values()
-      .map((source) => {
-        const instructions = source();
-        if (typeof instructions !== "string") throw new TypeError("Instruction source must return a string");
-        return instructions;
-      })
+    return this.snapshotEntries()
+      .map(({ text }) => text)
       .filter(Boolean)
       .join("\n\n");
+  }
+
+  snapshotEntries(): readonly InstructionSourceEntry[] {
+    return this.orderedEntries().map(({ options, value }) => {
+      const text = value();
+      if (typeof text !== "string") throw new TypeError("Instruction source must return a string");
+      return { id: options.id, text };
+    });
   }
 }
 

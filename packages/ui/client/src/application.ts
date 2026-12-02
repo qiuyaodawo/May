@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readEmbeddedImage, type MediaReader } from "@sortedyuan/media";
 import type { AgentApplicationEvent, AgentWorkspaceController } from "@sortedyuan/may";
-import { AsyncStateSerializer } from "@sortedyuan/may/core";
+import { AsyncStateSerializer, type ContentPart, type UserMessage } from "@sortedyuan/may/core";
 import type { PersistentPermissionRule } from "@sortedyuan/may/permissions";
 import {
   commandArgs,
   UiError,
   type UiCommand,
   type UiHost,
+  type UiImageAttachmentInput,
   type UiPanel,
   type UiProduct,
   type UiReceipt,
@@ -43,7 +44,12 @@ export interface ApplicationUiOptions {
   readonly interactionCommands?: readonly string[];
   readonly available?: (name: string) => boolean;
   readonly complete?: (text: string) => Promise<readonly UiCompletion[]>;
-  readonly submit?: (text: string) => Promise<UiReceipt | undefined>;
+  readonly submit?: (text: string, attachments?: readonly UiImageAttachmentInput[]) => Promise<UiReceipt | undefined>;
+  readonly onApprovalFeedback?: (
+    requestId: string,
+    decision: "allow" | "allow-session" | "allow-persistent" | "deny",
+    feedback: string,
+  ) => void | Promise<void>;
   readonly permissionActor?: () => string;
   readonly permissionRules?: {
     readonly list: () => Promise<readonly PersistentPermissionRule[]>;
@@ -358,13 +364,34 @@ export class ApplicationUiHost implements UiHost {
     assertAllowed();
     switch (command.name) {
       case "message.submit": {
-        commandArgs(command, ["text"]);
-        if (command.args.text!.length > 16_384) throw new UiError(400, "输入不能超过 16,384 个字符。");
-        const receipt = await this.options.submit?.(command.args.text!);
+        const attachments = command.attachments;
+        if (attachments?.length) {
+          commandArgs(command, [], ["text"]);
+        } else {
+          commandArgs(command, ["text"]);
+        }
+        const text = command.args.text ?? "";
+        if (text.length > 16_384) throw new UiError(400, "输入不能超过 16,384 个字符。");
+        const receipt = await this.options.submit?.(text, attachments);
         if (receipt) return receipt;
         assertAllowed();
-        const run = await this.app.submit({ input: command.args.text!, inputId: `web:${command.requestId}` });
-        void run.result.catch(() => {}).finally(() => this.changed());
+        let input: string | UserMessage = text;
+        if (attachments?.length) {
+          const parts: ContentPart[] = [];
+          if (text.trim()) parts.push({ type: "text", text });
+          for (const attachment of attachments) {
+            parts.push({
+              type: "image",
+              source: { type: "base64", mediaType: attachment.mimeType, data: attachment.data },
+            });
+          }
+          input = { role: "user", content: parts };
+        }
+        const run = await this.app.submit({ input, inputId: `web:${command.requestId}` });
+        run.result
+          .catch(() => undefined)
+          .finally(() => this.changed())
+          .catch(() => undefined);
         break;
       }
       case "run.cancel":
@@ -372,7 +399,7 @@ export class ApplicationUiHost implements UiHost {
         this.app.cancel("Cancelled by operator");
         break;
       case "approval.resolve": {
-        commandArgs(command, ["id", "decision"]);
+        commandArgs(command, ["id", "decision"], ["feedback"]);
         const decision = command.args.decision;
         if (
           decision !== "allow" &&
@@ -381,19 +408,20 @@ export class ApplicationUiHost implements UiHost {
           decision !== "deny"
         )
           throw new UiError(400, "无效的审批决定。");
-        const request = this.projection.interactions.get(command.args.id!);
+        const requestId = command.args.id ?? "";
+        const request = this.projection.interactions.get(requestId);
         if (!request?.choices.some((choice) => choice.value === decision))
           throw new UiError(409, "审批已失效或该选项不可用。请刷新后检查。");
         const actor = decision === "allow-persistent" ? this.options.permissionActor?.() : undefined;
         if (decision === "allow-persistent" && !actor?.trim()) throw new UiError(409, "宿主没有提供权限管理身份。");
-        if (
-          !(await this.app.resolveApproval(
-            command.args.id!,
-            decision,
-            actor === undefined ? undefined : { createdBy: actor },
-          ))
-        )
+        const feedback = (command.feedback?.trim() || command.args.feedback?.trim() || "").trim();
+        const resolveOptions =
+          actor !== undefined ? { createdBy: actor } : decision === "deny" && feedback ? { feedback } : undefined;
+        if (!(await this.app.resolveApproval(requestId, decision, resolveOptions)))
           throw new UiError(409, "此审批已经结束或失效。");
+        if (feedback && this.options.onApprovalFeedback) {
+          await this.options.onApprovalFeedback(requestId, decision, feedback);
+        }
         break;
       }
       case "permission.rules.list": {

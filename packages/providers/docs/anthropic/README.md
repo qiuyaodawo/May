@@ -21,8 +21,11 @@ adapter, or search configuration during unfinished interaction raises
 `ServerToolStateMismatchError`. Search usage appears as `web-search` requests.
 See [configuration](../../../../docs/en/reference/configuration.md#server-search).
 
-`promptCaching` defaults to disabled. Enable automatic caching with
-`{ ttl: "5m", cacheInstructions: true }` or choose `ttl: "1h"`.
+`cachePolicy: "auto"` adds breakpoints for the last tool, system instructions,
+and the trailing conversation when present. `cachePolicy: "off"` disables
+breakpoints for gateways that do not support them. The default is disabled
+when both options are omitted. Existing `promptCaching` settings accept
+`{ ttl: "5m", cacheInstructions: true }` or `ttl: "1h"`.
 Instruction caching marks the last system block and tool with the same TTL as the
 automatic breakpoint. Five-minute writes cost 1.25x base input price, one-hour
 writes cost 2x, and reads normally cost 0.1x. Minimum lengths vary by model

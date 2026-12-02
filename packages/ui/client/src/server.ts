@@ -3,7 +3,21 @@ import { BrowserLogin } from "./browser-login.js";
 export { BrowserLogin } from "./browser-login.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { UiError, type UiCommand, type UiHost, type UiReceipt, type UiField } from "./protocol.js";
+import {
+  UiError,
+  type UiCommand,
+  type UiHost,
+  type UiImageAttachmentInput,
+  type UiReceipt,
+  type UiField,
+} from "./protocol.js";
+import {
+  SseEventFeed,
+  type SseEventFeedOptions,
+  type SseFeedSubscriberOptions,
+  type SseWritableSink,
+} from "./sse-feed.js";
+export { SseEventFeed, type SseEventFeedOptions, type SseFeedSubscriberOptions, type SseWritableSink };
 import { readHostStatus } from "./status.js";
 
 /** @experimental */
@@ -15,7 +29,22 @@ export type UiAssets = ReadonlyMap<string, { readonly type: string; readonly bod
  */
 export function createUiRouter(host: UiHost, exit?: () => void) {
   const receipts = new Map<string, { key: string; result: Promise<UiReceipt> }>();
-  const streams = new Set<ServerResponse>();
+  let hostUnsubscribe: (() => void) | undefined;
+  const feed = new SseEventFeed({
+    maxSubscribers: 16,
+    maxQueueFrames: 256,
+    coalesceMs: 120,
+    encodeInvalidation: () => {
+      const status = readHostStatus(host);
+      return status ? JSON.stringify({ revision: status.revision }) : "{}";
+    },
+  });
+  const detachHostIfIdle = () => {
+    if (feed.size === 0 && hostUnsubscribe) {
+      hostUnsubscribe();
+      hostUnsubscribe = undefined;
+    }
+  };
   let closed = false;
   return {
     async route(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -86,47 +115,28 @@ export function createUiRouter(host: UiHost, exit?: () => void) {
             sendJson(res, 200, await host.field(selected, { blockId, field, offset, ...(version ? { version } : {}) }));
           } else throw new UiError(400, "宿主不支持此读取或未指定资源。");
         } else if (req.method === "GET" && url.pathname === "/api/ui/events") {
-          if (streams.size >= 16) throw new UiError(429, "连接窗口过多。");
-          streams.add(res);
+          if (!feed.canAccept()) throw new UiError(429, "连接窗口过多。");
           const hasStatus = readHostStatus(host) !== undefined;
           const statusMode = req.headers["x-may-ui-mode"] === "status";
+          if (!hostUnsubscribe) {
+            hostUnsubscribe = host.subscribe(() => feed.notify());
+          }
           res.writeHead(200, {
             "content-type": "text/event-stream; charset=utf-8",
             "cache-control": "no-store",
             "x-accel-buffering": "no",
             "x-may-ui-status": hasStatus ? "1" : "0",
           });
-          res.write(": connected\n\n");
-          let pending: ReturnType<typeof setTimeout> | undefined;
-          const invalidate = () => {
-            if (pending || res.destroyed) return;
-            pending = setTimeout(() => {
-              pending = undefined;
-              if (res.destroyed) return;
-              const status = readHostStatus(host);
-              const payload = status ? JSON.stringify({ revision: status.revision }) : "{}";
-              if (!res.write(`event: invalidate\ndata: ${payload}\n\n`)) res.destroy();
-            }, 120);
-          };
-          const unsubscribe = host.subscribe(invalidate);
-          // Background status monitors use comment-only keepalives to avoid idle snapshot/git storms;
-          // interactive browser sessions keep 2s periodic invalidation so out-of-band catalog edits sync.
-          const heartbeat = setInterval(
-            () => {
-              if (res.destroyed) return;
-              const frame = statusMode ? ": keepalive\n\n" : "event: invalidate\ndata: {}\n\n";
-              if (!res.write(frame)) res.destroy();
-            },
-            statusMode ? 15_000 : 2_000,
-          );
-          res.once("close", () => {
-            if (pending) clearTimeout(pending);
-            clearInterval(heartbeat);
-            unsubscribe();
-            streams.delete(res);
+          const accepted = feed.subscribe(res, {
+            mode: statusMode ? "status" : "interactive",
+            onDisconnect: detachHostIfIdle,
           });
+          if (!accepted) {
+            detachHostIfIdle();
+            res.destroy();
+          }
         } else if (req.method === "POST" && url.pathname === "/api/ui/commands") {
-          const command = validateCommand(await readJson(req));
+          const command = validateCommand(await readJson(req, MAX_COMMAND_BODY_BYTES));
           if (command.hostId !== host.hostId) throw new UiError(409, "宿主已重启。请检查最新状态后重新操作。");
           const key = JSON.stringify({
             ...command,
@@ -155,8 +165,8 @@ export function createUiRouter(host: UiHost, exit?: () => void) {
     },
     close() {
       closed = true;
-      for (const stream of streams) stream.destroy();
-      streams.clear();
+      feed.close();
+      detachHostIfIdle();
     },
   };
 }
@@ -306,24 +316,56 @@ export function sendJson(res: ServerResponse, status: number, data: unknown): vo
   res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(data));
 }
-async function readJson(req: IncomingMessage): Promise<unknown> {
+const DEFAULT_JSON_BODY_BYTES = 256 * 1024;
+const MAX_COMMAND_BODY_BYTES = 18 * 1024 * 1024;
+const MAX_IMAGE_ATTACHMENTS = 8;
+const MAX_IMAGE_BASE64_LENGTH = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME = /^image\/(png|jpeg|jpg|webp|gif)$/i;
+
+async function readJson(req: IncomingMessage, maxBytes = DEFAULT_JSON_BODY_BYTES): Promise<unknown> {
   if (req.headers["content-type"]?.split(";")[0]?.trim() !== "application/json") throw new UiError(400, "需要 JSON。");
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     const bytes = Buffer.from(chunk as Uint8Array);
     size += bytes.length;
-    if (size > 256 * 1024) throw new UiError(413, "请求过大。");
+    if (size > maxBytes) throw new UiError(413, "请求过大。");
     chunks.push(bytes);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+function isValidAttachment(value: unknown): value is UiImageAttachmentInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (Object.keys(item).some((key) => key !== "data" && key !== "mimeType" && key !== "filename")) return false;
+  if (typeof item.mimeType !== "string" || !ALLOWED_IMAGE_MIME.test(item.mimeType)) return false;
+  if (
+    typeof item.data !== "string" ||
+    item.data.length === 0 ||
+    item.data.length > MAX_IMAGE_BASE64_LENGTH ||
+    !/^[A-Za-z0-9+/=\s]+$/.test(item.data)
+  )
+    return false;
+  if (item.filename !== undefined && (typeof item.filename !== "string" || item.filename.length > 256)) return false;
+  return true;
 }
 function validateCommand(value: unknown): UiCommand {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new UiError(400, "无效的命令。");
   const c = value as UiCommand;
   if (
     Object.keys(c).some(
-      (key) => !["version", "hostId", "requestId", "name", "targetId", "expectedActiveId", "args"].includes(key),
+      (key) =>
+        ![
+          "version",
+          "hostId",
+          "requestId",
+          "name",
+          "targetId",
+          "expectedActiveId",
+          "args",
+          "attachments",
+          "feedback",
+        ].includes(key),
     ) ||
     c.version !== 1 ||
     typeof c.hostId !== "string" ||
@@ -339,7 +381,13 @@ function validateCommand(value: unknown): UiCommand {
     typeof c.args !== "object" ||
     Array.isArray(c.args) ||
     Object.keys(c.args).length > 12 ||
-    Object.values(c.args).some((v) => typeof v !== "string" || v.length > 64 * 1024)
+    Object.values(c.args).some((v) => typeof v !== "string" || v.length > 64 * 1024) ||
+    (c.args.feedback !== undefined && c.args.feedback.length > 4096) ||
+    (c.feedback !== undefined && (typeof c.feedback !== "string" || c.feedback.length > 4096)) ||
+    (c.attachments !== undefined &&
+      (!Array.isArray(c.attachments) ||
+        c.attachments.length > MAX_IMAGE_ATTACHMENTS ||
+        !c.attachments.every(isValidAttachment)))
   )
     throw new UiError(400, "无效的命令。");
   return c;

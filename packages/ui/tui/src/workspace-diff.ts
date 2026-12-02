@@ -177,7 +177,7 @@ export class WorkspaceDiffViewer implements InteractiveComponent {
       const file = this.selection.selected;
       body = file?.binary
         ? ["二进制文件无法显示文本 diff。"]
-        : renderDiff(file?.patch ?? "", theme)
+        : renderDiff(file?.patch ?? "", theme, { ...(file?.path ? { path: file.path } : {}), intraLine: true })
             .slice(this.offset, this.offset + this.pageSize)
             .map((line) => line.value);
       header[2] = `${sanitizeTerminalText(file?.path ?? "")} · 第 ${this.offset + 1} 行`;

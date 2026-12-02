@@ -45,14 +45,16 @@ May 要求 Node.js 22.16.0 或更高版本；安装的语言服务器还有各�
 `/lsp` 显示解析后的命令、状态、进度、最近错误和 stderr。
 `/lsp restart <id>` 停止服务器并清除连续退出造成的失败状态，下一次请求再次启动服务器。
 省略 `lsp` 或设置为 `false` 时关闭相关工具。配置的服务器提供诊断、定义、引用、
-hover、文档符号、工作区符号和重命名功能。位置使用从 1 开始的行号和 UTF-16 列号，
-也可以提供准确的符号和可选的出现次数。重命名审批显示所有修改文件；
-计划生成后文件发生变化时，在写入之前报告冲突。
+hover、文档符号、工作区符号、实现跳转、代码操作、调用层级、格式化预览和重命名功能。
+位置使用从 1 开始的行号和 UTF-16 列号，也可以提供准确的符号和可选的出现次数。
+当冷索引漏掉工作区文本匹配时，引用和重命名会附带文本完备性告警。重命名审批显示
+所有修改文件；计划生成后文件发生变化时，在写入之前报告冲突。
 
-edit 和 write 默认返回诊断；`lsp.editDiagnostics: false` 关闭该反馈。
-只有 `complete` 且列表为空时，才能确认当前版本没有报告问题。
-`pending` 表示等待诊断，`unknown` 表示诊断没有版本号，
-`unavailable` 表示文件已经写入成功，随后诊断反馈发生错误。
+edit 和 write 默认返回诊断；`lsp.editDiagnostics: false` 关闭该反馈。配置较短的
+`inlineDiagnosticsMs` 窗口时，编辑反馈可立即返回 `pending`，同时在后台继续收集
+带版本防过期与去重的诊断（`takeDeferredDiagnostics`）。只有 `complete` 且列表为
+空时，才能确认当前版本没有报告问题。`pending` 表示等待诊断，`unknown` 表示诊断
+没有版本号，`unavailable` 表示文件已经写入成功，随后诊断反馈发生错误。
 `lsp_diagnostics` 可以请求更新结果。子 Agent 角色可以选择已注册的 `lsp_*`
 和宿主 `web_search` 工厂；team 的各个 worktree 使用独立执行环境和语言服务器管理器。
 
@@ -72,9 +74,18 @@ MaybeCode 要求 Node.js 22.16.0 或更新版本。
 pnpm maybecode
 ```
 
-该命令构建后启动应用。浏览器界面按照 [WebUI 步骤](web-ui.md)生成
+该命令构建后启动应用。使用 `--ui inline` 可将已完成的对话块保留在终端原生滚动缓冲中，
+不占用备选屏幕。浏览器界面按照 [WebUI 步骤](web-ui.md)生成
 `MAYBECODE_CONTROL_TOKEN`，然后执行 `pnpm maybecode --ui web`。
 提交任务前核查显示的工作目录和模型。
+
+非交互脚本和 CI 工作流使用 `maybecode run [options] [prompt]` 或 `-p` / `--print <prompt>`。
+两者均支持 stdin 管道输入（或 `-p -`）、`--format text|json`（JSONL 事件流）、
+`--worktree [name]`（独立 detached Git worktree）、`--max-steps`、`--continue` /
+`--resume` 和 `--yolo`。未开启 `--yolo` 时，遇到需要审批的工具会以退出码 `1` 结束，
+不会挂起等待交互。IDE 与编辑器集成通过 `maybecode acp` 启动 stdio JSON-RPC 服务；
+协议帧严格独占 `stdout`、控制台日志重定向至 `stderr`，支持会话管理、`build`/`plan`
+模式与 `_session/steering`。
 
 ## 首次启动配置
 
@@ -195,11 +206,21 @@ MCP server 继续在宿主运行。`fetch` 使用独立的宿主网络策略和�
 ## 在 MaybeCode 执行期间发送消息
 
 普通消息取消当前操作，等待取消完成后在同一 Session 开始新请求。`/steer <消息>`
-等待当前 Step 及工具、审批完成后交付补充输入。消息保存后按照接收顺序交付。
-空闲时启动 Run；完成或宿主让出执行权后仍待交付的输入，在当前操作结束后执行。
+等待当前 Step 及工具、审批完成后交付补充输入。`/queue <消息>` 将后续消息加入非破坏性
+队列，在当前 Run 正常结束后按 FIFO 顺序自动提交（`/queue list` 与 `/queue clear` 查看或
+清空队列）。消息保存后按照接收顺序交付。空闲时启动 Run；完成或宿主让出执行权后仍待交付
+的输入，在当前操作结束后执行。
 
-`/stop` 和 Web 取消按钮取消活动工作与待交付输入。终端没有选择文字时，`Ctrl+C`
-执行相同操作。已取消的补充输入保留在历史中，需要重新提交才会执行。retained TUI
+`/mode [build|plan]` 与 `/plan [on|off|show|exit]` 在实现与规划模式间切换。`plan` 模式下，
+工作区写入仅限当前 Session 的计划文件（`.may/plans/<sessionId>.md`），只读工具保持可用。
+`/btw <问题>` 基于当前 Session 上下文回答临时问题，不修改持久化对话历史。位于
+`<workspace>/.may/commands/**/*.md` 与 `~/.may/commands/**/*.md` 的 Markdown 模板会自动注册为
+自定义斜杠命令（子目录映射为 `dir:name`，支持 `$ARGUMENTS`、`$1`–`$9` 以及工作区受限的
+`@path` 文件内联）。`/export [markdown|json] [--sanitize] [path]` 原子导出会话记录；
+`--sanitize` 会用哈希脱敏标记替换正文与工具载荷并保留结构。
+
+`/stop` 和 Web 取消按钮取消活动工作、待交付 steering 与排队中的后续输入。终端没有选择文字时，
+`Ctrl+C` 执行相同操作。已取消的补充输入保留在历史中，需要重新提交才会执行。retained TUI
 和 WebUI 均支持这些操作。
 
 ## 查看 MaybeCode 对话
@@ -224,9 +245,17 @@ PageUp、PageDown、Home 和 End 浏览内容。
 选择范围。Home/End 移动至逻辑行开头或末尾，输入与粘贴替换已选择的内容。拖动至
 显示区域边缘时滚动，复制保留缩进与换行。
 
-`Ctrl+G D` 切换工具详情，`Ctrl+G T` 切换思考内容。起始按键后的等待没有截止时间，
-保留阅读位置；Escape、切换焦点、鼠标浏览或弹窗结束等待。`MAY_TUI_LEADER` 设置
-包含修饰键的起始按键，需要检查它与输入框及终端快捷键的冲突。
+`Ctrl+G D` 切换工具详情，`Ctrl+G T` 切换思考内容。连续的只读探索工具调用（`read`、
+`glob`、`grep`、`fetch`、`web_search`）会折叠为可展开摘要组，待审批、失败工具与交互提问
+始终显示在折叠区之外。代码块、文件预览与差异支持语法高亮及行内词级差异着色；流式
+Markdown 会暂扣未闭合尾部标记以减少闪烁。`/theme [dark|light]` 切换深浅色终端主题，
+状态栏常驻显示工作区/分支状态、上下文用量条与活动指示器。
+
+retained 输入框自动将大段粘贴（`>= 3` 行或 `> 150` 字符）折叠为原子 `[Pasted ~N lines]`
+胶囊（紧接着再次粘贴相同文本会原地展开），提供模糊 `@path#start-end` 文件引用补全，
+将粘贴的本地图片路径转为可移除的多模态附件胶囊，并高亮 `!` / `!!` Shell 前缀。
+起始按键后的等待没有截止时间，保留阅读位置；Escape、切换焦点、鼠标浏览或弹窗结束等待。
+`MAY_TUI_LEADER` 设置包含修饰键的起始按键，需要检查它与输入框及终端快捷键的冲突。
 
 `MAY_CLIPBOARD` 支持 `auto`（本机系统剪贴板）、`system`、`osc52` 和 `disabled`。
 通过 SSH 使用时选择 `osc52`，允许终端写入剪贴板，并使用终端粘贴操作。OSC 52

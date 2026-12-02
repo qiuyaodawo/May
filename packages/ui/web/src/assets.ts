@@ -21,7 +21,7 @@ export async function webUiAssets(
     body: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escaped} · May ${kind === "task" ? "任务工作台" : "工作台"}</title><link rel="stylesheet" href="/app.css"><script type="module" src="/app.js"></script></head><body><div id="app" data-title="${escaped}" data-kind="${kind}"></div><noscript>工作台需要启用 JavaScript。</noscript></body></html>`,
   });
   const styles = await Promise.all(
-    ["tokens", "base", "sidebar", "transcript", "composer", "details", "dialogs"].map((name) =>
+    ["tokens", "base", "sidebar", "transcript", "composer", "details", "dialogs", "features"].map((name) =>
       readFile(new URL(`../assets/workbench-${name}.css`, import.meta.url), "utf8"),
     ),
   );
@@ -37,12 +37,18 @@ export async function webUiAssets(
     "dom",
     "components",
     "markdown",
+    "markdown-heal",
+    "syntax-highlight",
     "reading",
+    "reading-block",
+    "tool-group",
     "inspector",
     "resource-list",
     "connection-dialog",
     "choice-menu",
     "composer",
+    "composer-images",
+    "file-autocomplete",
     "browser-login",
     "commands",
     "navigation",
@@ -53,7 +59,10 @@ export async function webUiAssets(
     "context-ring",
     "tool-card",
     "diff-view",
+    "diff-comments",
     "change-preview",
+    "session-export-ui",
+    "notifications-coordinator",
   ]) {
     let body = await readFile(new URL(`./${name}.js`, import.meta.url), "utf8");
     if (name === "diff-view" || name === "change-preview") {

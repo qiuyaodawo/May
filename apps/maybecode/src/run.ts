@@ -12,7 +12,10 @@ import type { runMaybeCodeWebUI } from "./web-ui.js";
 export interface RunMaybeCodeDependencies {
   readonly terminal?: TerminalIO;
   readonly open?: (options: OpenConfiguredMaybeCodeOptions) => Promise<MaybeCodeController>;
-  readonly runRetainedUI?: (app: MaybeCodeController) => Promise<void>;
+  readonly runRetainedUI?: (
+    app: MaybeCodeController,
+    options?: { readonly renderMode?: "fullscreen" | "inline" },
+  ) => Promise<void>;
   readonly mcpAuth?: typeof runMaybeCodeMcpCommand;
   readonly team?: typeof runMaybeCodeTeamCommand;
   readonly runWebUI?: typeof runMaybeCodeWebUI;
@@ -34,8 +37,22 @@ export async function runMaybeCode(
     command = parseMaybeCodeArgs(args);
   } catch (error) {
     if (error instanceof MaybeCodeUsageError) {
-      outputTerminal().write(`Error: ${error.message}\n\n${MAYBE_CODE_USAGE}`);
-      await outputTerminal().close();
+      if (args[0] === "acp") {
+        process.stderr.write(`ACP: ${error.message}\n`);
+      } else if (args[0] === "run" || args.includes("--print") || args.includes("-p")) {
+        if (args.some((value, index) => value === "--format" && args[index + 1] === "json")) {
+          const { flushStdout } = await import("./stdio.js");
+          process.stdout.write(
+            JSON.stringify({ type: "error", error: { name: error.name, message: error.message } }) + "\n",
+          );
+          await flushStdout();
+        } else {
+          process.stderr.write(`Error: ${error.message}\n`);
+        }
+      } else {
+        outputTerminal().write(`Error: ${error.message}\n\n${MAYBE_CODE_USAGE}`);
+        await outputTerminal().close();
+      }
       return 2;
     }
     await terminal?.close();
@@ -49,6 +66,20 @@ export async function runMaybeCode(
   }
 
   try {
+    if (command.type === "run") {
+      const { runHeadless } = await import("./headless.js");
+      return await runHeadless(
+        command,
+        async () => dependencies.open ?? (await import("./configured.js")).openConfiguredMaybeCode,
+      );
+    }
+    if (command.type === "acp") {
+      const { runAcpServer } = await import("./acp/server.js");
+      return await runAcpServer(
+        command,
+        async () => dependencies.open ?? (await import("./configured.js")).openConfiguredMaybeCode,
+      );
+    }
     if (command.type === "team") {
       const cancellation = new AbortController();
       const interrupt = () => cancellation.abort(new Error("Team cancelled by user"));
@@ -96,7 +127,7 @@ export async function runMaybeCode(
       command.ui === "web" && dependencies.runWebUI === undefined ? await import("./web-ui.js") : undefined;
     const runWebUI = command.ui === "web" ? (dependencies.runWebUI ?? webUiModule?.runMaybeCodeWebUI) : undefined;
     const runRetainedUI =
-      command.ui === "retained"
+      command.ui === "retained" || command.ui === "inline"
         ? (dependencies.runRetainedUI ?? (await import("./ui/retained-tui.js")).runRetainedTerminalUI)
         : undefined;
     if (webUiModule !== undefined) webUiModule.captureMaybeCodeControlToken();
@@ -118,14 +149,22 @@ export async function runMaybeCode(
       throw error;
     }
     if (command.ui === "web") {
-      await runWebUI!(app, {
-        ...omitUndefined({ port: command.port, readyJson: command.readyJson }),
-        write: (text) => outputTerminal().write(text),
-      });
+      if (runWebUI !== undefined) {
+        await runWebUI(app, {
+          ...omitUndefined({ port: command.port, readyJson: command.readyJson }),
+          write: (text) => outputTerminal().write(text),
+        });
+      }
       await terminal?.close();
     } else {
       await terminal?.close();
-      await runRetainedUI!(app);
+      if (runRetainedUI !== undefined) {
+        if (command.ui === "inline") {
+          await runRetainedUI(app, { renderMode: "inline" });
+        } else {
+          await runRetainedUI(app);
+        }
+      }
     }
     return 0;
   } catch (error) {

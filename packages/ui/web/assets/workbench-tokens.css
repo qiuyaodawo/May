@@ -53,6 +53,16 @@
   --diff-del-bg: #fef2f2;
   --diff-del-border: #fecaca;
 
+  --tok-keyword: #18181b;
+  --tok-string: #166534;
+  --tok-number: #92400e;
+  --tok-comment: #71717a;
+  --tok-type: #3f3f46;
+  --tok-func: #27272a;
+  --tok-prop: #52525b;
+  --tok-tag: #18181b;
+  --tok-attr: #52525b;
+
   --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--line-strong);
   --backdrop-scrim: rgba(9, 9, 11, 0.42);
 
@@ -102,6 +112,16 @@
     --diff-del-bg: rgba(248, 113, 113, 0.1);
     --diff-del-border: rgba(248, 113, 113, 0.26);
 
+    --tok-keyword: #f4f4f5;
+    --tok-string: #86efac;
+    --tok-number: #fcd34d;
+    --tok-comment: #7c7c86;
+    --tok-type: #d4d4d8;
+    --tok-func: #e4e4e7;
+    --tok-prop: #a1a1aa;
+    --tok-tag: #f4f4f5;
+    --tok-attr: #a6a6af;
+
     --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--line-strong);
     --backdrop-scrim: rgba(0, 0, 0, 0.58);
 
@@ -145,6 +165,16 @@
   --diff-del-bg: rgba(248, 113, 113, 0.1);
   --diff-del-border: rgba(248, 113, 113, 0.26);
 
+  --tok-keyword: #f4f4f5;
+  --tok-string: #86efac;
+  --tok-number: #fcd34d;
+  --tok-comment: #7c7c86;
+  --tok-type: #d4d4d8;
+  --tok-func: #e4e4e7;
+  --tok-prop: #a1a1aa;
+  --tok-tag: #f4f4f5;
+  --tok-attr: #a6a6af;
+
   --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--line-strong);
   --backdrop-scrim: rgba(0, 0, 0, 0.58);
 
@@ -186,6 +216,16 @@
   --diff-del-ink: #dc2626;
   --diff-del-bg: #fef2f2;
   --diff-del-border: #fecaca;
+
+  --tok-keyword: #18181b;
+  --tok-string: #166534;
+  --tok-number: #92400e;
+  --tok-comment: #71717a;
+  --tok-type: #3f3f46;
+  --tok-func: #27272a;
+  --tok-prop: #52525b;
+  --tok-tag: #18181b;
+  --tok-attr: #52525b;
 
   --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--line-strong);
   --backdrop-scrim: rgba(9, 9, 11, 0.42);

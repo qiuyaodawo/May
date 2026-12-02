@@ -5,6 +5,7 @@ import { openAttachDialog, openSettingsDialog } from "./dialogs.js";
 import { btn, el, svgIcon } from "./dom.js";
 import { createDropFilesController } from "./drop-files.js";
 import { extensions } from "./extensions.js";
+import { createOnboardingView } from "./onboarding-dialog.js";
 import { createWorkspaceSwitcher } from "./workspace-switcher.js";
 
 const THEME_STORAGE_KEY = "may.ui.theme.v1";
@@ -115,6 +116,7 @@ async function startDesktopApp(): Promise<void> {
       if (switcher.footerActions.parentElement !== fallbackFooter) {
         fallbackFooter.append(switcher.footerActions);
       }
+      switcher.attachInboxHost(fallbackSidebar);
     }
   };
 
@@ -294,11 +296,13 @@ async function startDesktopApp(): Promise<void> {
       extensions,
       storage: uiStorage,
       attachments: dropFiles.provider,
+      notifications: false,
       sidebarHeader: switcher.root,
       sidebarFooterActions: switcher.footerActions,
       initialToken: Promise.resolve(bootstrap.sessionToken),
       connectionHint: "桌面客户端自动管理该工作区的本地宿主连接。",
     });
+    switcher.attachInboxHost(workbenchHost.querySelector<HTMLElement>("aside.sidebar"));
     dropFiles.bindWorkbench(workbenchHost);
   };
 
@@ -486,17 +490,38 @@ async function startDesktopApp(): Promise<void> {
     }
   });
 
+  const bootInitialView = async () => {
+    const initial =
+      (pendingFocusWorkspaceId ? workspaces.find((item) => item.id === pendingFocusWorkspaceId) : undefined) ??
+      workspaces[0];
+    pendingFocusWorkspaceId = null;
+    if (initial) {
+      await selectWorkspace(initial.id);
+    } else {
+      renderEmptyState();
+    }
+  };
+
   await syncData();
   initialized = true;
-  const initial =
-    (pendingFocusWorkspaceId ? workspaces.find((item) => item.id === pendingFocusWorkspaceId) : undefined) ??
-    workspaces[0];
-  pendingFocusWorkspaceId = null;
-  if (initial) {
-    await selectWorkspace(initial.id);
-  } else {
-    renderEmptyState();
+  const configStatus = bridge.getConfigStatus
+    ? await bridge.getConfigStatus().catch(() => ({ exists: true, configPath: "" }))
+    : { exists: true, configPath: "" };
+  if (!configStatus.exists) {
+    dockSwitcherToFallback(workspaces.length > 0);
+    stateOverlay.hidden = false;
+    stateOverlay.replaceChildren(
+      createOnboardingView(bridge, {
+        configPath: configStatus.configPath,
+        onSaved: () => {
+          bootInitialView().catch(() => undefined);
+        },
+        onSkipAttach: () => openAttach(),
+      }),
+    );
+    return;
   }
+  await bootInitialView();
 }
 
 startDesktopApp().catch((error: unknown) => {

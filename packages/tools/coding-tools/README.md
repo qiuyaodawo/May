@@ -2,9 +2,9 @@
 
 Basic filesystem and shell tools for May coding agents:
 
-- `read`: read a range from a UTF-8 text file
+- `read`: read a bounded range from a UTF-8 text file
 - `shell`: run a platform-appropriate shell command and capture its output
-- `edit`: replace one exact, unique text occurrence
+- `edit`: apply one replacement or an atomic batch of replacements to a file
 - `write`: create or overwrite a UTF-8 text file
 - `glob`: find file names with ripgrep glob matching
 - `grep`: search file contents with ripgrep regex or literal matching
@@ -45,6 +45,35 @@ import { createEditTool, createReadTool, createShellTool, createWriteTool } from
 
 const read = createReadTool({ cwd: process.cwd(), maxBytes: 2_000_000 });
 ```
+
+With `offset` or `limit`, `read` can scan files larger than `maxBytes`.
+`includeLineNumbers` adds one-based line numbers and `includeFileHash` returns
+a `[path#TAG]` anchor for the current file content. Pass that anchor back as
+`path` to check for changes. Use `allowDirectories` for sorted directory
+listings and `detectImages` for image media type and byte count.
+
+`edit` prefers exact matches, then normalizes selected Unicode punctuation and
+whitespace, then checks lines with trailing whitespace ignored. Set `replaceAll`
+to permit multiple matches. The `edits` array applies replacements in order and
+publishes the result only after all replacements succeed. Approval previews use
+the same matching rules.
+
+Register `createDeleteTool`, `createMoveTool`, `createApplyPatchTool`,
+`createQuestionTool`, and `createTodoTool` individually. The file tools accept
+`WorkspaceFileGuard`. `apply_patch` requires Git on PATH and supports unified
+patches for regular UTF-8 files. It validates every hunk in a staging directory
+before writing and restores published files if the write sequence fails.
+`question` receives an `ask` callback. `todo` owns a per-tool session list or
+uses a caller-supplied `ToolTodoStore`.
+
+`shell` preserves the beginning and end of long output. `outputPath` identifies
+the directory containing the full raw `stdout` and `stderr` files. The default
+artifact directory is `.test-output/shell-output` within the workspace. Set
+`outputArtifactDirectory` to retain raw output from every command or
+`outputMinimizer: true` to filter common progress messages. Hosts can inspect
+literal arguments, redirections, and working-directory changes with
+`scanShellCommand`. `denyUnverifiableCommands`, `guardDestructiveGit`, and
+`authorizeCommand` reject unverified syntax before the shell launches.
 
 ## Change previews
 
@@ -123,7 +152,11 @@ preceded by `Source: <absolute file path>` in the composed project section.
 Multiple documents also include their directory scope. Use
 `formatCodingProjectInstructions(projects, label?)` to produce this section
 independently. `projectInstructionsFilename: false` disables the entire
-project discovery chain, including overrides and fallback files.
+project discovery chain, including overrides and fallback files. Set
+`projectInstructionsFallbackFilenames` to include files such as `CLAUDE.md`,
+`.cursorrules`, or `.github/copilot-instructions.md`. Call
+`loadSubdirectoryInstructions(workspace, targetFilePath, options)` to discover
+the rules for a particular file, ordered from the workspace root to its parent.
 
 `CodingInstructions.projects` contains all selected documents in parent-to-child
 order. `project` retains the document from the closest selected directory for

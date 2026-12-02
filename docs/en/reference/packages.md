@@ -72,7 +72,10 @@ registration keeps schema references without deep freezing them.
 `May` snapshots iterable membership at construction. Each Run uses
 `ToolRegistry.snapshot()` to freeze copied descriptors and schemas and capture
 callbacks. An optional additive `toolSource` is resolved once for each
-Run/continue; authorization binds the tool definition and host version. See
+Run/continue; authorization binds the tool definition and host version.
+`@sortedyuan/may/core/plugins` exports `createToolLoopGuardPlugin`,
+`createToolInputRepairPlugin`, and `createSecretObfuscatorPlugin` for loop detection,
+schema-guided input repair, and outbound secret obfuscation. See
 [Custom tools](../guides/custom-tool.md) and the
 [Core README](../../../packages/may/docs/core/README.md).
 
@@ -95,7 +98,9 @@ install `session_history` and tool presentation support.
 `AgentWorkspace` and `AgentWorkspace.open` use the generic parameter order
 `<Event, Extension, Compaction, Run, Application>`.
 `@sortedyuan/may/application/git-workspace` exports `ProjectGitWorkspace` and its checkpoint,
-diff, restore and worktree types for host-controlled Git workflows.
+diff, restore and worktree types for host-controlled Git workflows, along with
+`openShadowGitSnapshotStore` for lock-free out-of-repo shadow Git snapshots and two-stage
+reversible revert (`stageRevert`, `clearRevert`, `commitRevert`).
 See [Agent and Application](../concepts/agent-application.md) and the
 [Application README](../../../packages/may/docs/application/README.md).
 
@@ -145,7 +150,11 @@ The `delegation` entry also exposes the `host`, `budget`, `files`, `configuratio
 The main `@sortedyuan/coordination` entry exports `FileSharedBudget` for shared usage
 reservations and `FileArtifactStore` for
 immutable, scoped text artifacts. `TaskWorkspaceManager` manages isolated file
-copies; applying their changes requires a host action. These resources use local
+copies and `WorktreeTaskWorkspaceManager` manages isolated Git worktrees with branch
+rescue on merge conflicts; applying their changes requires a host action. It also exports
+`createStreamConcurrencyLimiter` / `createStreamConcurrencyModel` for deadlock-free
+per-stream concurrency limiting and `createDelegatedTaskTools` for optional background
+delegation status and mid-flight steering. These resources use local
 ownership and journaling. Remote Workers retain their own receipts while one
 coordinator owns scheduling; high-availability or multiple-writer failover is
 outside the current transport.
@@ -275,8 +284,13 @@ exported capabilities. See [MCP tools](../guides/mcp.md),
 ### `@sortedyuan/may/context`
 
 Replaceable Context factories and compaction strategies include managed in-memory
-Context, inspection, automatic compaction, summary-tail, history-reference and
-pruning. `@sortedyuan/may/context/model-summarizer` provides model-backed summarization.
+Context, inspection, automatic compaction, summary-tail, history-reference, pruning,
+`createIncrementalInstructionTracker` (epoch-based stable-prefix instruction deltas),
+`EmergencyOverflowShrinkStrategy` (multi-stage overflow fallback), and
+`ShakeCompactionStrategy` (zero-LLM mechanical offload).
+`@sortedyuan/may/context/model-summarizer` provides model-backed summarization, and
+`@sortedyuan/may/context/checkpoint` exports `createContextCheckpointTools` /
+`createContextCheckpointPlugin` for model-controlled exploratory checkpoint and rewind.
 Context contains the current model-visible view; Session retains durable history.
 See [Context and history](../concepts/context-and-history.md).
 
@@ -293,8 +307,11 @@ See [Configure Session storage](../guides/custom-storage.md) and
 ### `@sortedyuan/may/permissions`
 
 A headless `ToolExecutor` evaluates `PermissionPolicy`, publishes approval
-requests and accepts allow/deny decisions. Session grants last within the
-configured executor lifetime. `PermissionRuleStore`, `PersistentPermissionRule`
+requests and accepts allow/deny decisions, including optional denial `feedback`
+forwarded to the model and recorded in Session history. Session grants last within the
+configured executor lifetime. `createDeclarativePermissionPolicy` evaluates ordered
+glob/prefix rules and `createPlanModePermissionPolicy` enforces read-only Plan Mode
+restricted to configured plan files. `PermissionRuleStore`, `PersistentPermissionRule`
 and `InMemoryPermissionRuleStore` support persistent approval rules;
 `@sortedyuan/may/permissions/file-store` exports `FilePermissionRuleStore`.
 The host provides approval UI and any required execution isolation. See
@@ -346,6 +363,13 @@ A Chat Completions chunk with a top-level `error` immediately fails the stream.
 Readable server `message`, `type` and `code` fields remain in the visible error;
 unreadable error shapes receive an explicit diagnostic. Failed streams omit
 `response.completed` and remain failed after `[DONE]` or `finish_reason`.
+The root entry also exports `BUILTIN_MODEL_CATALOG` / `lookupModelCatalogEntry` /
+`resolveModelPricing` (offline context-limit and USD pricing metadata),
+`compileCachePolicy` (multi-breakpoint cache policy compilation), and
+`FallbackModel` / `withModelFallback` (ordered model failover with primary cooldown).
+`RetryingModel` adds a dedicated network-outage retry budget and wraps native context
+compaction, and OpenAI-compatible adapters allow omitting `Authorization` for local
+loopback endpoints.
 See [Custom Models](../guides/custom-model.md) and
 [Provider compatibility](compatibility.md).
 
@@ -354,8 +378,17 @@ See [Custom Models](../guides/custom-model.md) and
 ### `@sortedyuan/coding-tools`
 
 Workspace-bound read, edit, write and shell tools support coding applications.
+`read` supports streaming windowed reads for files above `maxBytes`, optional line
+numbers and content hash anchors, directory listings, image metadata, and fuzzy path
+suggestions; `edit` supports three-level progressive matching, LCS line-ending
+preservation, multi-edit batches, and line-voting `missHint` diagnostics. Additional
+exports include `createDeleteTool`, `createMoveTool`, `createApplyPatchTool`,
+`createQuestionTool`, `createTodoTool`, `scanShellCommand` (zero-dependency
+Bash/PowerShell static command and destructive-Git scanning), and `minimizeShellOutput`
+(command noise reduction alongside grapheme-safe head/tail truncation and disk offload).
 Read, edit and write accept a host-owned path-lock `guard` for concurrent
-executors. `@sortedyuan/coding-tools/instructions` exports instruction loading and
+executors. `@sortedyuan/coding-tools/instructions` exports instruction loading
+(including `loadSubdirectoryInstructions` for lazy ancestor discovery) and
 `@sortedyuan/coding-tools/change-preview` exports coding change previews.
 
 `codingRuntimeInstructions()` generates workspace, operating system, shell, Agent
@@ -374,10 +407,14 @@ requirements.
 
 `openLanguageServerManager` manages stdio servers for explicitly enabled
 TypeScript/JavaScript, Python, Rust, Go, and custom language definitions.
-`createLspTools` provides six read-only queries and `lsp_rename`.
-`createRenamePreview` prepares approval data. Managers own process shutdown,
-document synchronization, diagnostics, and durable rename recovery; close them
-before their execution environment. See the [package README](../../../packages/tools/lsp/README.md).
+`createLspTools` provides ten read-only queries (diagnostics, definition, references,
+hover, document symbols, workspace symbols, implementation, code actions, call
+hierarchy, and formatting preview) and `lsp_rename`.
+`createRenamePreview` prepares approval data. References and rename include textual
+completeness cross-check warnings, and managers support optional deferred diagnostics
+with staleness tracking and deduplication (`takeDeferredDiagnostics`). Managers own
+process shutdown, document synchronization, diagnostics, and durable rename recovery;
+close them before their execution environment. See the [package README](../../../packages/tools/lsp/README.md).
 
 Coding hosts can pass `manager.fileFeedback` to coding-tools edit/write options.
 Those tools return optional `diagnostics` after writing. `WorkspaceFileGuard.runMany`
@@ -439,14 +476,23 @@ abort its controller to end the question with an `AbortError`. It works with
 both ordinary and password input; omitting it preserves normal readline behavior.
 
 The host application defines product commands, labels, layout and controller
-calls. See [Custom UI](../guides/custom-ui.md).
+calls. `@sortedyuan/tui` also exports `InlineRenderer` / `createTuiRenderer` (native
+scrollback primary-screen mode with DEC 2026 synchronized output),
+`StreamingMarkdown` (tail-healing incremental Markdown), zero-dependency syntax and
+intra-line diff highlighting, `PasteFoldManager`, `FileMentionIndex`,
+`ComposerAttachmentManager`, exploration tool grouping (`groupTranscriptItems`),
+`Spinner`, `StatusBar`, and `DEFAULT_LIGHT_THEME`. See [Custom UI](../guides/custom-ui.md).
 
 ### `@sortedyuan/ui-client` / `@sortedyuan/web-ui`
 
-`@sortedyuan/ui-client` exports the UI-neutral client protocol. Its `/application`,
-`/reading`, `/projection` and `/server` subpaths provide application adapters,
-reading state, projections and server support. `@sortedyuan/web-ui` provides browser
-workbench components; `/styles.css` and `/assets` expose styles and asset support.
+`@sortedyuan/ui-client` exports the UI-neutral client protocol (including optional
+`UiContextUsage.estimatedCostUsd`, `UiImageAttachmentInput`, and denial `feedback`).
+Its `/application`, `/reading`, `/projection` and `/server` (including `SseEventFeed`)
+subpaths provide application adapters, reading state, projections and server support.
+`@sortedyuan/web-ui` provides browser workbench components with full GFM + syntax
+highlighting, side-by-side diff and inline review comments, exploration tool grouping,
+image attachments, `@` file autocomplete, client-side session export, and Web Locks
+notification deduplication; `/styles.css` and `/assets` expose styles and asset support.
 `UiClient.disconnect()` and the cleanup function returned by `mountWebUI()`
 return `Promise<void>`. Await them before releasing the client or view.
 Standalone transcript reader, inspector, workspace UI, and navigation `dispose()`

@@ -27,6 +27,8 @@ const api = {
   openInFolder: (workspaceId) => ipcRenderer.invoke("desktop:native:openInFolder", workspaceId),
   resolveDroppedPaths: (paths) => ipcRenderer.invoke("desktop:native:resolveDroppedPaths", paths),
   notify: (payload) => ipcRenderer.invoke("desktop:native:notify", payload),
+  getConfigStatus: () => ipcRenderer.invoke("desktop:config:status"),
+  saveInitialConfig: (input) => ipcRenderer.invoke("desktop:config:saveInitial", input),
   windowAction: (action) => ipcRenderer.invoke("desktop:window:action", action),
   onRuntimeChange: (listener) => {
     const handler = (_event, states) => listener(states);

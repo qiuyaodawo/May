@@ -114,3 +114,14 @@ Git 管理并保存初始文件 checkpoint。每次完整请求通过 `beginRoun
 文件恢复预览和持久化 worktree 管理。
 宿主通过 `authorizeCommit` 执行项目要求的提交授权。
 详见 [Git 工作区与文件 checkpoint](../../../../docs/zh-CN/guides/git-workspaces.md)。
+
+`openShadowGitSnapshotStore({ workspace, storageDirectory })` 在源仓库以外保存文件快照。
+`capture()` 返回 Git tree hash，`diff()` 比较两个快照。
+`stageRevert(tree, paths)` 应用指定快照中的文件版本，
+`clearRevert(staged)` 恢复应用前的文件，`commitRevert(staged)` 保留已应用的版本。
+组件在当前 store 实例中管理待确认的恢复操作，使用独立索引且只写入普通文件。
+
+启用 `incrementalInstructions` 后，指令变更按时间顺序追加，压缩保存成功后生成新的系统指令前缀。
+启用 `emergencyOverflowRecovery` 后，模型在输出内容前返回 HTTP 400 上下文长度错误时，
+运行时可以缩减较早的消息并重试。注册 `createContextCheckpointPlugin()` 后，
+模型可以用调查报告替换当前上下文中的探索过程，完整消息仍保留在会话历史中。

@@ -1,17 +1,22 @@
 import { Keymap, mergeKeyBindings, type KeyBindingDefinition, type KeyStroke } from "../keybindings/index.js";
-import { diffChars } from "diff";
 import type { FocusTarget, InteractiveComponent, RenderResult, RenderSize, PointerEvent } from "../component.js";
 import { Markdown } from "../markdown.js";
 import { placeImages, type ImagePlacement } from "../component.js";
 import type { TerminalImages } from "../images.js";
 import type { ScrollRegion } from "../scroll-view.js";
 import { sanitizeTerminalText, Text } from "../text.js";
-import { DEFAULT_DARK_THEME, type TuiTheme } from "../theme.js";
-import { highlightTextRow, textRowOffset, type TextRow } from "../text-selection.js";
+import { DEFAULT_DARK_THEME, resolveSyntaxTheme, type TuiTheme } from "../theme.js";
+import { renderTextDocument, type TextRow } from "../text-selection.js";
 import type { TranscriptItem, TranscriptStore } from "./transcript-store.js";
 import { createCodingToolRendererRegistry, type ToolRendererRegistry } from "./tool-renderers.js";
+import {
+  expandTranscriptDisplayEntries,
+  groupTranscriptItems,
+  renderExplorationGroupDocument,
+  type TranscriptDisplayEntry,
+} from "./transcript-grouping.js";
 import { TranscriptItemView } from "./transcript-item-view.js";
-import { changedOffset, type TextAnchor } from "./transcript-selection.js";
+import { TranscriptSelectionController } from "./transcript-selection.js";
 
 /** @experimental */
 export interface TranscriptViewOptions {
@@ -19,6 +24,9 @@ export interface TranscriptViewOptions {
   readonly images?: TerminalImages;
   readonly showReasoning?: boolean;
   readonly showToolDetails?: boolean;
+  readonly streamingMarkdown?: boolean;
+  readonly groupExplorationTools?: boolean;
+  readonly explorationTools?: ReadonlySet<string>;
   readonly selected?: boolean;
   readonly maximumToolOutputCharacters?: number;
   readonly theme?: TuiTheme;
@@ -40,34 +48,32 @@ export const TRANSCRIPT_KEYBINDINGS: readonly KeyBindingDefinition[] = [
   { context: "transcript", keys: "space", action: "tool.toggle" },
 ];
 
+interface CachedEntryRender {
+  readonly key: string;
+  readonly lines: readonly string[];
+  readonly images?: readonly ImagePlacement[];
+  readonly replyStart?: number;
+  readonly textRows?: readonly (TextRow | undefined)[];
+}
+
 /** @experimental */
 export class TranscriptView implements InteractiveComponent, FocusTarget {
   private readonly keymap: Keymap;
-  private textRows: readonly (TextRow | undefined)[] = [];
-  private readonly sources = new Map<string, readonly TextRow[]>();
-  private selectionStart: TextAnchor | undefined;
-  private selectionEnd: TextAnchor | undefined;
-  private dragging = false;
+  private readonly selection = new TranscriptSelectionController();
   private reasoningVisible: boolean;
   private toolDetailsVisible: boolean;
+  private readonly groupExploration: boolean;
   private focused = false;
   private selectedToolId: string | undefined;
   private readonly toolDetailOverrides = new Map<string, boolean>();
+  private readonly groupExpandedOverrides = new Map<string, boolean>();
   private readonly toolAnchors = new Map<string, ScrollRegion>();
   private revealedReplyId: string | undefined;
   private replyAnchor: ScrollRegion | undefined;
-  private readonly theme: TuiTheme;
+  private theme: TuiTheme;
+  private themeRevision = 0;
   private readonly toolRenderers: ToolRendererRegistry;
-  private tailCache = new WeakMap<
-    TranscriptItem,
-    {
-      key: string;
-      lines: readonly string[];
-      images?: readonly ImagePlacement[];
-      replyStart?: number;
-      textRows?: readonly (TextRow | undefined)[];
-    }
-  >();
+  private tailCache = new WeakMap<TranscriptItem, CachedEntryRender>();
 
   constructor(
     private readonly store: TranscriptStore,
@@ -78,6 +84,7 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     });
     this.reasoningVisible = options.showReasoning ?? true;
     this.toolDetailsVisible = options.showToolDetails ?? false;
+    this.groupExploration = options.groupExplorationTools ?? true;
     this.theme = options.theme ?? DEFAULT_DARK_THEME;
     this.toolRenderers = options.toolRenderers ?? createCodingToolRendererRegistry();
   }
@@ -91,48 +98,28 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
   }
 
   get selectedText(): string {
-    const range = this.selectionRange();
-    if (range === undefined) return "";
-    return range.sources
-      .slice(range.startIndex, range.endIndex + 1)
-      .map((source, index) => {
-        const start = index === 0 ? range.start.offset : 0;
-        const end = index === range.endIndex - range.startIndex ? range.end.offset : source.source.length;
-        return source.source.slice(start, end);
-      })
-      .join("\n\n");
+    return this.selection.selectedText(this.displayEntryIds());
+  }
+
+  setTheme(theme: TuiTheme): void {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    this.themeRevision += 1;
+    this.tailCache = new WeakMap();
   }
 
   clearSelection(): void {
-    this.selectionStart = undefined;
-    this.selectionEnd = undefined;
-    this.dragging = false;
+    this.selection.clear();
   }
 
   dispose(): void {
-    this.clearSelection();
-    this.textRows = [];
-    this.sources.clear();
+    this.selection.dispose();
     this.toolAnchors.clear();
     this.tailCache = new WeakMap();
   }
 
   handlePointer(event: PointerEvent): boolean {
-    if (event.type === "down" && event.button !== 0) return false;
-    if (event.type !== "down" && !this.dragging) return false;
-    const anchor = this.pointerAnchor(event.x, event.y);
-    if (anchor === undefined) {
-      if (event.type === "down") this.clearSelection();
-      if (event.type === "up") this.dragging = false;
-      return false;
-    }
-    if (event.type === "down") {
-      if (!event.shift || this.selectionStart === undefined) this.selectionStart = anchor;
-      this.dragging = true;
-    }
-    this.selectionEnd = anchor;
-    if (event.type === "up") this.dragging = false;
-    return true;
+    return this.selection.handlePointer(event);
   }
 
   get showToolDetails(): boolean {
@@ -140,7 +127,7 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
   }
 
   get toolDetailsMode(): "all" | "off" | "custom" {
-    if (this.toolDetailOverrides.size > 0) return "custom";
+    if (this.toolDetailOverrides.size > 0 || this.groupExpandedOverrides.size > 0) return "custom";
     return this.toolDetailsVisible ? "all" : "off";
   }
 
@@ -184,126 +171,68 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
   toggleToolDetails(): boolean {
     this.toolDetailsVisible = !this.toolDetailsVisible;
     this.toolDetailOverrides.clear();
+    this.groupExpandedOverrides.clear();
     return this.toolDetailsVisible;
   }
 
   toggleSelectedTool(): boolean {
-    this.ensureSelectedTool();
+    const entries = this.displayEntries();
+    this.ensureSelectedTool(entries);
     const id = this.selectedToolId;
     if (id === undefined) return false;
+    const group = entries.find((entry) => entry.kind === "exploration-group" && entry.id === id);
+    if (group !== undefined && group.kind === "exploration-group") {
+      const next = !this.isGroupExpanded(id);
+      this.groupExpandedOverrides.set(id, next);
+      if (next && group.items[0] !== undefined) this.selectedToolId = group.items[0].id;
+      return true;
+    }
     this.toolDetailOverrides.set(id, !this.isToolExpanded(id));
     return true;
   }
 
   render(size: RenderSize): RenderResult {
-    return this.highlightSelection(this.renderItems(size, false));
+    const entries = this.displayEntries();
+    return this.selection.highlight(this.renderItems(entries, size, false), entries.map(entryId));
   }
 
   /** ScrollView hook: retain the latest rows when the bounded buffer overflows. */
   renderTail(size: RenderSize): RenderResult {
-    return this.highlightSelection(this.renderItems(size, true));
+    const entries = this.displayEntries();
+    return this.selection.highlight(this.renderItems(entries, size, true), entries.map(entryId));
   }
 
-  private pointerAnchor(x: number, y: number): TextAnchor | undefined {
-    if (this.textRows.length === 0) return undefined;
-    const rowIndex = Math.max(0, Math.min(this.textRows.length - 1, y));
-    const row = this.textRows[rowIndex];
-    if (row !== undefined) return { sourceId: row.sourceId, offset: textRowOffset(row, x) };
-    for (let index = rowIndex + 1; index < this.textRows.length; index++) {
-      const next = this.textRows[index];
-      if (next !== undefined) return { sourceId: next.sourceId, offset: next.start };
-    }
-    for (let index = rowIndex - 1; index >= 0; index--) {
-      const previous = this.textRows[index];
-      if (previous !== undefined) return { sourceId: previous.sourceId, offset: previous.end };
-    }
-    return undefined;
+  private displayEntries(): readonly TranscriptDisplayEntry[] {
+    const grouped = groupTranscriptItems(this.store.items, {
+      enabled: this.groupExploration,
+      ...(this.options.explorationTools === undefined ? {} : { explorationTools: this.options.explorationTools }),
+    });
+    return expandTranscriptDisplayEntries(grouped, (id) => this.isGroupExpanded(id));
   }
 
-  private selectionRange() {
-    const sources = this.store.items.flatMap((item) => this.sources.get(item.id) ?? []);
-    const first = this.selectionStart;
-    const last = this.selectionEnd;
-    if (first === undefined || last === undefined) return undefined;
-    const firstIndex = sources.findIndex((row) => row.sourceId === first.sourceId);
-    const lastIndex = sources.findIndex((row) => row.sourceId === last.sourceId);
-    if (firstIndex < 0 || lastIndex < 0) return undefined;
-    const forward = firstIndex < lastIndex || (firstIndex === lastIndex && first.offset <= last.offset);
-    return {
-      sources,
-      start: forward ? first : last,
-      end: forward ? last : first,
-      startIndex: forward ? firstIndex : lastIndex,
-      endIndex: forward ? lastIndex : firstIndex,
-    };
+  private displayEntryIds(): readonly string[] {
+    return this.displayEntries().map(entryId);
   }
 
-  private rememberSources(item: TranscriptItem, result: RenderResult): void {
-    const unique = new Map<string, TextRow>();
-    for (const row of result.textRows ?? []) if (row !== undefined) unique.set(row.sourceId, row);
-    for (const previous of this.sources.get(item.id) ?? []) {
-      const current = unique.get(previous.sourceId);
-      if (current === undefined || current.source.startsWith(previous.source)) continue;
-      const range = this.selectionRange();
-      if (
-        range === undefined ||
-        (this.selectionStart?.sourceId !== current.sourceId && this.selectionEnd?.sourceId !== current.sourceId)
-      )
-        continue;
-      const changes = diffChars(previous.source, current.source);
-      const update = (anchor: TextAnchor | undefined): TextAnchor | undefined =>
-        anchor?.sourceId !== current.sourceId
-          ? anchor
-          : { ...anchor, offset: changedOffset(changes, anchor.offset, anchor === range.start ? "right" : "left") };
-      this.selectionStart = update(this.selectionStart);
-      this.selectionEnd = update(this.selectionEnd);
-    }
-    this.sources.set(item.id, [...unique.values()]);
+  private isGroupExpanded(groupId: string): boolean {
+    return this.groupExpandedOverrides.get(groupId) ?? this.toolDetailsVisible;
   }
 
-  private highlightSelection(result: RenderResult): RenderResult {
-    this.textRows = result.textRows ?? [];
-    const ids = new Set(this.store.items.map((item) => item.id));
-    for (const id of this.sources.keys()) if (!ids.has(id)) this.sources.delete(id);
-    const range = this.selectionRange();
-    if (range === undefined) return result;
-    const sources = new Map(range.sources.map((source, index) => [source.sourceId, index]));
-    return {
-      ...result,
-      lines: result.lines.map((line, index) => {
-        const row = this.textRows[index];
-        const sourceIndex = row === undefined ? undefined : sources.get(row.sourceId);
-        if (
-          row === undefined ||
-          sourceIndex === undefined ||
-          sourceIndex < range.startIndex ||
-          sourceIndex > range.endIndex
-        )
-          return line;
-        return highlightTextRow(
-          line,
-          row,
-          sourceIndex === range.startIndex ? range.start.offset : 0,
-          sourceIndex === range.endIndex ? range.end.offset : row.source.length,
-        );
-      }),
-    };
-  }
-
-  private renderItems(size: RenderSize, retainTail: boolean): RenderResult {
+  private renderItems(entries: readonly TranscriptDisplayEntry[], size: RenderSize, retainTail: boolean): RenderResult {
     this.replyAnchor = undefined;
     if (this.store.items.length === 0) {
       return new Text(sanitizeTerminalText(this.options.emptyMessage ?? "No messages yet."), {
         style: this.theme.dim,
       }).render(size);
     }
-    this.ensureSelectedTool();
+    this.ensureSelectedTool(entries);
     this.toolAnchors.clear();
-    if (retainTail) return this.renderTailItems(size);
+    const orderedIds = entries.map(entryId);
+    if (retainTail) return this.renderTailItems(entries, orderedIds, size);
     const lines: string[] = [];
     const images: ImagePlacement[] = [];
     const textRows: Array<TextRow | undefined> = [];
-    for (const item of this.store.items) {
+    for (const entry of entries) {
       if (lines.length >= size.height) break;
       if (lines.length > 0) {
         lines.push("");
@@ -311,36 +240,24 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
       }
       if (lines.length >= size.height) break;
       const start = lines.length;
-      const selected = item.kind === "tool" && this.focused && item.id === this.selectedToolId;
-      const result = new TranscriptItemView(item, {
-        ...(this.options.images ? { images: this.options.images } : {}),
-        showReasoning: this.reasoningVisible,
-        showToolDetails: item.kind === "tool" ? this.isToolExpanded(item.id) : this.toolDetailsVisible,
-        selected,
-        maximumToolOutputCharacters: this.options.maximumToolOutputCharacters ?? 8_000,
-        theme: this.theme,
-        toolRenderers: this.toolRenderers,
-        ...(this.options.assistantLabel === undefined ? {} : { assistantLabel: this.options.assistantLabel }),
-        ...(this.options.userLabel === undefined ? {} : { userLabel: this.options.userLabel }),
-        ...(this.options.selectedToolDetailsHint === undefined
-          ? {}
-          : { selectedToolDetailsHint: this.options.selectedToolDetailsHint }),
-        ...(this.options.toolDetailsHint === undefined ? {} : { toolDetailsHint: this.options.toolDetailsHint }),
-      }).render({ width: size.width, height: size.height - lines.length });
+      const id = entryId(entry);
+      const result = this.renderEntry(entry, size.width, size.height - lines.length);
       lines.push(...result.lines.slice(0, size.height - lines.length));
       textRows.push(...result.lines.map((_, index) => result.textRows?.[index]));
-      this.rememberSources(item, result);
+      this.selection.rememberSources(id, result, orderedIds);
       images.push(...placeImages(result.images, start, size.height));
-      if (item.kind === "tool") {
-        this.toolAnchors.set(item.id, { start, end: start });
-      }
+      if (isSelectableEntry(entry)) this.toolAnchors.set(id, { start, end: start });
     }
     return { lines, textRows, ...(images.length ? { images } : {}) };
   }
 
-  private renderTailItems(size: RenderSize): RenderResult {
+  private renderTailItems(
+    entries: readonly TranscriptDisplayEntry[],
+    orderedIds: readonly string[],
+    size: RenderSize,
+  ): RenderResult {
     const chunks: Array<{
-      readonly item: TranscriptItem;
+      readonly entry: TranscriptDisplayEntry;
       readonly lines: readonly string[];
       readonly images?: readonly ImagePlacement[];
       readonly replyStart?: number;
@@ -350,29 +267,39 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     const latestReply = this.store.latestReply;
     const revealedIndex =
       latestReply?.id === this.revealedReplyId
-        ? this.store.items.findIndex((item) => item.id === this.revealedReplyId)
+        ? entries.findIndex((entry) => entry.kind === "item" && entry.item.id === this.revealedReplyId)
         : -1;
-    for (let index = this.store.items.length - 1; index >= 0; index--) {
-      const item = this.store.items[index]!;
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const entry = entries[index]!;
       const separator = chunks.length === 0 ? 0 : 1;
       const available = remaining - separator;
-      const revealReply = item.kind === "assistant" && index === revealedIndex;
+      const revealReply = entry.kind === "item" && entry.item.kind === "assistant" && index === revealedIndex;
       const keepForReply = revealedIndex >= 0 && index >= revealedIndex;
       if (available <= 0 && !keepForReply) break;
-      const key = `${this.options.images?.revision}:${this.toolRenderers.revision}:${size.width}:${size.height}:${this.reasoningVisible}:${item.kind === "tool" && this.isToolExpanded(item.id)}:${this.focused && item.id === this.selectedToolId}:${revealReply}`;
-      let cached = this.tailCache.get(item);
+      const id = entryId(entry);
+      const cacheOwner = entry.kind === "item" ? entry.item : entry.items[0];
+      const groupSignature =
+        entry.kind === "exploration-group"
+          ? `${entry.items.length}:${entry.items.map((item) => `${item.id}:${item.status}`).join(",")}`
+          : "";
+      const key = `${this.themeRevision}:${this.options.images?.revision}:${this.toolRenderers.revision}:${size.width}:${size.height}:${this.reasoningVisible}:${entry.kind === "item" && entry.item.kind === "tool" && this.isToolExpanded(id)}:${this.focused && id === this.selectedToolId}:${revealReply}:${groupSignature}`;
+      let cached = cacheOwner === undefined ? undefined : this.tailCache.get(cacheOwner);
       if (cached?.key !== key) {
-        const result = this.renderItem(item, size.width, Number.MAX_SAFE_INTEGER);
-        this.rememberSources(item, result);
+        const result = this.renderEntry(entry, size.width, Number.MAX_SAFE_INTEGER);
+        this.selection.rememberSources(id, result, orderedIds);
         const lines = result.lines;
-        const bodyLines = revealReply
-          ? item.kind === "assistant" && item.content?.some((part) => part.type === "image")
-            ? this.renderItem({ ...item, reasoning: "" }, size.width, Number.MAX_SAFE_INTEGER).lines.length - 1
-            : new Markdown(item.text, { theme: this.theme.markdown }).render({
-                width: size.width,
-                height: Number.MAX_SAFE_INTEGER,
-              }).lines.length
-          : undefined;
+        const bodyLines =
+          revealReply && entry.kind === "item" && entry.item.kind === "assistant"
+            ? entry.item.content?.some((part) => part.type === "image")
+              ? this.renderItem({ ...entry.item, reasoning: "" }, size.width, Number.MAX_SAFE_INTEGER).lines.length - 1
+              : new Markdown(entry.item.text, {
+                  theme: this.theme.markdown,
+                  syntaxTheme: resolveSyntaxTheme(this.theme),
+                }).render({
+                  width: size.width,
+                  height: Number.MAX_SAFE_INTEGER,
+                }).lines.length
+            : undefined;
         cached = {
           key,
           lines,
@@ -380,7 +307,7 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
           ...(result.textRows ? { textRows: result.textRows } : {}),
           ...(bodyLines === undefined ? {} : { replyStart: lines.length - bodyLines }),
         };
-        this.tailCache.set(item, cached);
+        if (cacheOwner !== undefined) this.tailCache.set(cacheOwner, cached);
       }
       const rendered = cached.lines;
       const replyStart = cached.replyStart;
@@ -390,7 +317,7 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
           : Math.max(0, Math.min(rendered.length - available, replyStart ?? rendered.length));
       const visible = rendered.slice(cut);
       chunks.unshift({
-        item,
+        entry,
         lines: visible,
         ...(cached.images ? { images: placeImages(cached.images, -cut, visible.length) } : {}),
         ...(cached.textRows ? { textRows: cached.textRows.slice(cut) } : {}),
@@ -412,8 +339,8 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
       lines.push(...chunk.lines);
       textRows.push(...chunk.lines.map((_, index) => chunk.textRows?.[index]));
       images.push(...placeImages(chunk.images, start, Number.MAX_SAFE_INTEGER));
-      if (chunk.item.kind === "tool") {
-        this.toolAnchors.set(chunk.item.id, { start, end: start });
+      if (isSelectableEntry(chunk.entry)) {
+        this.toolAnchors.set(entryId(chunk.entry), { start, end: start });
       }
       if (chunk.replyStart !== undefined) {
         this.replyAnchor = { start: start + chunk.replyStart, end: start + chunk.replyStart };
@@ -422,12 +349,25 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     return { lines, textRows, ...(images.length ? { images } : {}) };
   }
 
+  private renderEntry(entry: TranscriptDisplayEntry, width: number, height: number): RenderResult {
+    if (entry.kind === "exploration-group") {
+      const selected = this.focused && entry.id === this.selectedToolId;
+      const hint = selected
+        ? (this.options.selectedToolDetailsHint ?? "Enter expand")
+        : (this.options.toolDetailsHint ?? "Expand");
+      const doc = renderExplorationGroupDocument(entry, { theme: this.theme, selected, hint });
+      return renderTextDocument(doc, { width, height }, { sourceId: `${entry.id}:group` });
+    }
+    return this.renderItem(entry.item, width, height);
+  }
+
   private renderItem(item: TranscriptItem, width: number, height: number): RenderResult {
     const selected = item.kind === "tool" && this.focused && item.id === this.selectedToolId;
     return new TranscriptItemView(item, {
       ...(this.options.images ? { images: this.options.images } : {}),
       showReasoning: this.reasoningVisible,
       showToolDetails: item.kind === "tool" ? this.isToolExpanded(item.id) : this.toolDetailsVisible,
+      ...(this.options.streamingMarkdown === undefined ? {} : { streamingMarkdown: this.options.streamingMarkdown }),
       selected,
       maximumToolOutputCharacters: this.options.maximumToolOutputCharacters ?? 8_000,
       theme: this.theme,
@@ -445,23 +385,32 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     return this.toolDetailOverrides.get(id) ?? this.toolDetailsVisible;
   }
 
-  private ensureSelectedTool(): void {
-    const tools = this.store.items.filter((item) => item.kind === "tool");
-    if (tools.length === 0) {
+  private ensureSelectedTool(entries = this.displayEntries()): void {
+    const selectable = entries.filter(isSelectableEntry).map(entryId);
+    if (selectable.length === 0) {
       this.selectedToolId = undefined;
       return;
     }
-    if (tools.some((item) => item.id === this.selectedToolId)) return;
-    this.selectedToolId = tools.at(-1)!.id;
+    if (this.selectedToolId !== undefined && selectable.includes(this.selectedToolId)) return;
+    this.selectedToolId = selectable.at(-1)!;
   }
 
   private moveToolSelection(direction: -1 | 1): boolean {
-    const tools = this.store.items.filter((item) => item.kind === "tool");
-    if (tools.length === 0) return false;
-    this.ensureSelectedTool();
-    const current = tools.findIndex((item) => item.id === this.selectedToolId);
-    const next = Math.min(tools.length - 1, Math.max(0, current + direction));
-    this.selectedToolId = tools[next]!.id;
+    const entries = this.displayEntries();
+    const selectable = entries.filter(isSelectableEntry).map(entryId);
+    if (selectable.length === 0) return false;
+    this.ensureSelectedTool(entries);
+    const current = this.selectedToolId === undefined ? -1 : selectable.indexOf(this.selectedToolId);
+    const next = Math.min(selectable.length - 1, Math.max(0, current + direction));
+    this.selectedToolId = selectable[next]!;
     return true;
   }
+}
+
+function entryId(entry: TranscriptDisplayEntry): string {
+  return entry.kind === "exploration-group" ? entry.id : entry.item.id;
+}
+
+function isSelectableEntry(entry: TranscriptDisplayEntry): boolean {
+  return entry.kind === "exploration-group" || entry.item.kind === "tool";
 }

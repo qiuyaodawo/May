@@ -9,6 +9,7 @@ import {
   CodingInstructionsError,
   formatCodingProjectInstructions,
   loadCodingInstructions,
+  loadSubdirectoryInstructions,
 } from "../dist/instructions.js";
 
 test("项目规则从最近 Git 根目录组合到启动目录", async (t) => {
@@ -311,7 +312,7 @@ test("规则和标记配置拒绝目录跳转及错误类型", async (t) => {
   const root = await fixture(t);
   for (const options of [
     { projectInstructionsFallbackFilenames: ["../outside.md"] },
-    { projectInstructionsFallbackFilenames: ["nested/RULES.md"] },
+    { projectInstructionsFallbackFilenames: ["nested/../RULES.md"] },
     { projectInstructionsFallbackFilenames: [42] },
     { projectInstructionsFallbackFilenames: "RULES.md" },
     { projectRootMarkers: ["../.git"] },
@@ -322,6 +323,24 @@ test("规则和标记配置拒绝目录跳转及错误类型", async (t) => {
   ]) {
     await assert.rejects(load(root, options), hasCode("CODING_INSTRUCTIONS_INVALID_OPTION"));
   }
+});
+
+test("按需读取目标文件目录的规则和嵌套路径中的备选规则", async (t) => {
+  const root = await fixture(t);
+  await document(root, "AGENTS.md", "Root rules");
+  await document(join(root, "src", ".github"), "copilot-instructions.md", "Source rules");
+  await document(join(root, "other"), "AGENTS.md", "Other rules");
+  const docs = await loadSubdirectoryInstructions(root, "src/new.ts", {
+    projectInstructionsFallbackFilenames: [".github/copilot-instructions.md"],
+  });
+  assert.deepEqual(
+    docs.map(({ content }) => content),
+    ["Root rules", "Source rules"],
+  );
+  await assert.rejects(
+    loadSubdirectoryInstructions(root, "../outside.ts"),
+    hasCode("CODING_INSTRUCTIONS_OUTSIDE_WORKSPACE"),
+  );
 });
 
 test("启动前和读取过程中取消会保留取消原因", async (t) => {

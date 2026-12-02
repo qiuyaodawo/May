@@ -1,9 +1,11 @@
 import { lstat, readFile, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, resolve, relative, sep } from "node:path";
 import { omitUndefined } from "@sortedyuan/may/core";
-import { shellRuntimeInstructions, type ShellToolInfo } from "./shell.js";
 import { isMissingPathError } from "./missing-path.js";
-import type { CodingExecutionIsolation } from "./execution.js";
+import { CodingInstructionsError, invalidOption } from "./instruction-errors.js";
+
+export { CodingInstructionsError, type CodingInstructionsErrorCode } from "./instruction-errors.js";
+export { codingRuntimeInstructions, type CodingRuntimeInstructionsOptions } from "./runtime-instructions.js";
 
 /** @experimental */
 export const DEFAULT_CODING_INSTRUCTIONS_MAX_BYTES = 32 * 1024;
@@ -49,71 +51,6 @@ export interface CodingInstructions {
 }
 
 /** @experimental */
-export interface CodingRuntimeInstructionsOptions {
-  readonly workspace: string;
-  readonly execution?: CodingExecutionIsolation;
-  readonly shell?: ShellToolInfo;
-  readonly agentRole?: "main agent" | "sub-agent";
-  readonly sessionOrigin?: "new session" | "resumed session" | "historical branch";
-  readonly permissionMode?: string;
-  readonly assignedRole?: string;
-  readonly parentTask?: string;
-  readonly historicalSource?: string;
-}
-
-/** @experimental */
-export function codingRuntimeInstructions(options: Readonly<CodingRuntimeInstructionsOptions>): string {
-  if (options.workspace.trim() === "") {
-    throw invalidOption("workspace must not be empty");
-  }
-  const operatingSystem =
-    process.platform === "win32"
-      ? "Windows"
-      : process.platform === "darwin"
-        ? "macOS"
-        : process.platform === "linux"
-          ? "Linux"
-          : process.platform;
-  const sessionOrigin = options.sessionOrigin ?? "new session";
-  const lines = [
-    `Workspace: ${resolve(options.workspace)}`,
-    `Operating system: ${options.execution?.mode === "container" ? "Linux (container)" : operatingSystem}`,
-    ...(options.execution?.mode === "container"
-      ? [
-          "Execution workspace: /workspace. Shell commands use Linux paths; file tools use workspace-relative paths. Network access is disabled inside the container.",
-        ]
-      : []),
-    ...(options.shell === undefined ? [] : [`Shell: ${options.shell.displayName}`]),
-    `Agent role: ${options.agentRole ?? "main agent"}`,
-    `Session origin: ${sessionOrigin}`,
-  ];
-  if (options.permissionMode !== undefined) {
-    lines.push(`Permission mode: ${options.permissionMode}`);
-  }
-  if (options.assignedRole !== undefined) {
-    lines.push(`Assigned role: ${options.assignedRole}`);
-  }
-  if (options.parentTask !== undefined) {
-    lines.push(`Parent task: ${options.parentTask}`);
-  }
-  if (options.historicalSource !== undefined) {
-    lines.push(`Source session: ${options.historicalSource}`);
-  }
-  const sections = [lines.join("\n")];
-  if (sessionOrigin === "historical branch") {
-    sections.push(
-      "The conversation begins from a historical point.\n" +
-        "Workspace files may have changed since that point.\n" +
-        "Read current files before relying on historical file contents.",
-    );
-  }
-  if (options.shell !== undefined) {
-    sections.push(shellRuntimeInstructions(options.shell));
-  }
-  return sections.join("\n\n");
-}
-
-/** @experimental */
 export interface LoadCodingInstructionsOptions {
   /** 启动目录，也是项目规则搜索的终点。 */
   readonly workspace: string;
@@ -139,29 +76,6 @@ export interface LoadCodingInstructionsOptions {
   readonly maxBytes?: number;
   /** Optional cancellation signal for filesystem reads. */
   readonly signal?: AbortSignal;
-}
-
-/** @experimental */
-export type CodingInstructionsErrorCode =
-  | "CODING_INSTRUCTIONS_INVALID_OPTION"
-  | "CODING_INSTRUCTIONS_INVALID_WORKSPACE"
-  | "CODING_INSTRUCTIONS_READ_FAILED"
-  | "CODING_INSTRUCTIONS_NOT_A_FILE"
-  | "CODING_INSTRUCTIONS_UNSAFE_LINK"
-  | "CODING_INSTRUCTIONS_OUTSIDE_WORKSPACE"
-  | "CODING_INSTRUCTIONS_TOO_LARGE"
-  | "CODING_INSTRUCTIONS_INVALID_UTF8"
-  | "CODING_INSTRUCTIONS_EMPTY";
-
-/** @experimental */
-export class CodingInstructionsError extends Error {
-  readonly code: CodingInstructionsErrorCode;
-
-  constructor(code: CodingInstructionsErrorCode, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "CodingInstructionsError";
-    this.code = code;
-  }
 }
 
 /**
@@ -267,6 +181,7 @@ function validateOptions(options: Readonly<LoadCodingInstructionsOptions>): Vali
       : instructionFilename(
           options.projectInstructionsFilename ?? DEFAULT_PROJECT_INSTRUCTIONS_FILENAME,
           "projectInstructionsFilename",
+          true,
         );
   const labels = {
     runtime: sectionLabel(
@@ -281,33 +196,31 @@ function validateOptions(options: Readonly<LoadCodingInstructionsOptions>): Vali
   const projectFallbackFilenames = instructionFilenames(
     options.projectInstructionsFallbackFilenames ?? [],
     "projectInstructionsFallbackFilenames",
+    true,
   );
   const projectRootMarkers = instructionFilenames(options.projectRootMarkers ?? [".git"], "projectRootMarkers");
   return { maxBytes, systemFilename, projectFilename, projectFallbackFilenames, projectRootMarkers, labels };
 }
 
-function instructionFilenames(values: readonly string[], option: string): readonly string[] {
+function instructionFilenames(values: readonly string[], option: string, nested = false): readonly string[] {
   if (!Array.isArray(values)) throw invalidOption(`${option} must be an array of filenames`);
   return [
     ...new Set(
       values.map((value) => {
         if (typeof value !== "string") throw invalidOption(`${option} must contain filenames`);
-        return instructionFilename(value, option);
+        return instructionFilename(value, option, nested);
       }),
     ),
   ];
 }
 
-function instructionFilename(value: string, option: string): string {
+function instructionFilename(value: string, option: string, nested = false): string {
   if (
-    value.trim() === "" ||
-    value === "." ||
-    value === ".." ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    value.includes("\0")
+    /[\\:\u0000]/u.test(value) ||
+    (!nested && value.includes("/")) ||
+    value.split("/").some((part) => part.trim() === "" || part === "." || part === "..")
   ) {
-    throw invalidOption(`${option} must be a single non-empty filename`);
+    throw invalidOption(`${option} must be a safe ${nested ? "relative path" : "filename"}`);
   }
   return value;
 }
@@ -404,6 +317,58 @@ async function loadProjectInstructions(
       current = parent;
     }
   }
+  return loadProjectFiles(directories.reverse(), settings, signal);
+}
+
+/** @experimental */
+export type SubdirectoryInstructionsOptions = Pick<
+  LoadCodingInstructionsOptions,
+  "projectInstructionsFilename" | "projectInstructionsFallbackFilenames" | "maxBytes" | "signal"
+>;
+
+/** @experimental */
+export async function loadSubdirectoryInstructions(
+  workspace: string,
+  targetFilePath: string,
+  options: SubdirectoryInstructionsOptions = {},
+): Promise<readonly CodingInstructionDocument[]> {
+  const settings = validateOptions({ ...options, workspace, defaultSystemInstructions: "Unused" });
+  if (settings.projectFilename === false) return [];
+  const root = await resolveWorkspace(workspace);
+  const target = resolve(workspace, targetFilePath);
+  assertInside(resolve(workspace), target, targetFilePath);
+  if (relative(resolve(workspace), target) === "") throw invalidOption("targetFilePath must identify a file");
+  const parts = relative(resolve(workspace), target).split(sep);
+  const directories = [root];
+  let current = root;
+  for (const part of parts.slice(0, -1)) {
+    current = resolve(current, part);
+    try {
+      await assertInstructionDirectory(current, options.signal);
+    } catch (error) {
+      if (!isMissingPathError(error)) throw error;
+      break;
+    }
+    directories.push(current);
+  }
+  const targetInfo = await lstat(resolve(root, ...parts)).catch((error: unknown) => {
+    if (isMissingPathError(error)) return undefined;
+    throw error;
+  });
+  if (targetInfo !== undefined && (!targetInfo.isFile() || targetInfo.nlink > 1)) {
+    throw new CodingInstructionsError(
+      "CODING_INSTRUCTIONS_UNSAFE_LINK",
+      `Unsafe instruction target: ${targetFilePath}`,
+    );
+  }
+  return loadProjectFiles(directories, settings, options.signal);
+}
+
+async function loadProjectFiles(
+  directories: readonly string[],
+  settings: ValidatedOptions,
+  signal: AbortSignal | undefined,
+): Promise<readonly CodingInstructionDocument[]> {
   const filenames = [
     ...new Set([
       "AGENTS.override.md",
@@ -413,7 +378,7 @@ async function loadProjectInstructions(
   ];
   const documents: CodingInstructionDocument[] = [];
   let bytes = 0;
-  for (const directory of directories.reverse()) {
+  for (const directory of directories) {
     for (const filename of filenames) {
       const document = await loadOptionalProjectFile(directory, filename, settings.maxBytes, signal);
       if (document === undefined) continue;
@@ -482,6 +447,11 @@ async function loadSafeFile(
   let target: string;
   try {
     throwIfAborted(signal);
+    let parent = root;
+    for (const part of filename.split("/").slice(0, -1)) {
+      parent = resolve(parent, part);
+      await assertInstructionDirectory(parent, signal);
+    }
     const linkInformation = await lstat(candidate);
     if (linkInformation.isSymbolicLink()) {
       throw new CodingInstructionsError(
@@ -541,6 +511,14 @@ async function loadSafeFile(
   return { source: { type: "file", path: target }, content };
 }
 
+async function assertInstructionDirectory(path: string, signal: AbortSignal | undefined): Promise<void> {
+  throwIfAborted(signal);
+  const information = await lstat(path);
+  if (information.isSymbolicLink() || !information.isDirectory()) {
+    throw new CodingInstructionsError("CODING_INSTRUCTIONS_UNSAFE_LINK", `Unsafe instruction directory: ${path}`);
+  }
+}
+
 function assertInside(root: string, target: string, displayPath: string): void {
   const pathFromRoot = relative(root, target);
   if (pathFromRoot === ".." || pathFromRoot.startsWith(`..${sep}`) || isAbsolute(pathFromRoot)) {
@@ -557,10 +535,6 @@ function assertSize(size: number, label: string, maxBytes: number): void {
     "CODING_INSTRUCTIONS_TOO_LARGE",
     `${label} exceeds the ${maxBytes}-byte limit (${size} bytes)`,
   );
-}
-
-function invalidOption(message: string): CodingInstructionsError {
-  return new CodingInstructionsError("CODING_INSTRUCTIONS_INVALID_OPTION", message);
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

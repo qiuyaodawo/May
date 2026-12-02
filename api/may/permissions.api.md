@@ -8,6 +8,12 @@
 export type ApprovalDecision = "allow" | "allow-session" | "allow-persistent" | "deny";
 
 // @public (undocumented)
+export interface ApprovalDenialOptions {
+    // (undocumented)
+    readonly feedback?: string;
+}
+
+// @public (undocumented)
 export interface ApprovalRequest extends PermissionCheck {
     // (undocumented)
     readonly createdAt: number;
@@ -24,6 +30,16 @@ export interface ApprovalRequest extends PermissionCheck {
 }
 
 // @public (undocumented)
+export interface ApprovalResolution {
+    // (undocumented)
+    readonly decision: ApprovalDecision;
+    // (undocumented)
+    readonly feedback?: string;
+    // (undocumented)
+    readonly ruleId?: string;
+}
+
+// @public (undocumented)
 export interface ApprovalResolveOptions {
     // (undocumented)
     readonly createdBy: string;
@@ -32,9 +48,41 @@ export interface ApprovalResolveOptions {
 }
 
 // @public (undocumented)
+export function createDeclarativePermissionPolicy(options: DeclarativePermissionPolicyOptions): PermissionPolicy;
+
+// @public (undocumented)
 export interface CreatePermissionRuleOptions extends ApprovalResolveOptions {
     // (undocumented)
     readonly decision: "allow" | "deny";
+}
+
+// @public (undocumented)
+export function createPlanModePermissionPolicy(options: PlanModePermissionPolicyOptions): PermissionPolicy;
+
+// @public (undocumented)
+export interface DeclarativePermissionPolicyOptions {
+    // (undocumented)
+    readonly defaultDecision?: DeclarativePermissionRule["decision"];
+    // (undocumented)
+    readonly getCommand?: (check: PermissionCheck) => string | undefined;
+    // (undocumented)
+    readonly getPaths?: (check: PermissionCheck) => readonly string[];
+    // (undocumented)
+    readonly rules: readonly DeclarativePermissionRule[];
+}
+
+// @public (undocumented)
+export interface DeclarativePermissionRule {
+    // (undocumented)
+    readonly commandPattern?: RegExp;
+    // (undocumented)
+    readonly commandPrefix?: string;
+    // (undocumented)
+    readonly decision: "allow" | "deny" | "ask";
+    // (undocumented)
+    readonly path?: string;
+    // (undocumented)
+    readonly tool?: string;
 }
 
 // @public (undocumented)
@@ -56,6 +104,7 @@ export interface PermissionCheck {
     // (undocumented)
     readonly tool: ToolDefinition & {
         readonly permissionVersion?: string;
+        readonly workspaceEffect?: "read" | "write";
     };
 }
 
@@ -66,8 +115,21 @@ export type PermissionDecision = "allow" | "deny" | "ask" | ScopedPermissionDeci
 export function permissionDefinitionKey(tool: PermissionCheck["tool"]): string;
 
 // @public (undocumented)
+export interface PermissionDenial {
+    // (undocumented)
+    readonly decision: "deny";
+    // (undocumented)
+    readonly reason: string;
+}
+
+// @public (undocumented)
 export class PermissionDeniedError extends MayError {
-    constructor(toolName: string);
+    constructor(toolName: string, options?: {
+        readonly reason?: string;
+        readonly feedback?: string;
+    });
+    // (undocumented)
+    readonly feedback?: string;
     // (undocumented)
     readonly toolName: string;
 }
@@ -86,6 +148,7 @@ export type PermissionEventPayload = {
     type: "approval.resolved";
     requestId: string;
     decision: ApprovalDecision;
+    feedback?: string;
 } | {
     type: "approval.cancelled";
     requestId: string;
@@ -115,7 +178,7 @@ export class PermissionExecutorClosedError extends FatalToolExecutionError {
 }
 
 // @public (undocumented)
-export type PermissionPolicy = (check: PermissionCheck) => PermissionDecision | Promise<PermissionDecision>;
+export type PermissionPolicy = (check: PermissionCheck) => PermissionDecision | PermissionDenial | Promise<PermissionDecision | PermissionDenial>;
 
 // @public (undocumented)
 export interface PermissionRuleStore {
@@ -143,7 +206,7 @@ export class PermissionToolExecutor implements ToolExecutor {
     // (undocumented)
     listRules(scopeId?: string): Promise<readonly PersistentPermissionRule[]>;
     // (undocumented)
-    resolve(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean>;
+    resolve(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions | ApprovalDenialOptions): Promise<boolean>;
     // (undocumented)
     revokeRule(ruleId: string): Promise<boolean>;
     // (undocumented)
@@ -190,6 +253,19 @@ export interface PersistentPermissionRule {
     readonly scopeId: string;
     // (undocumented)
     readonly toolName: string;
+}
+
+// @public (undocumented)
+export interface PlanModePermissionPolicyOptions {
+    // (undocumented)
+    readonly planDirectory?: string;
+    // (undocumented)
+    readonly planFile?: string;
+    // (undocumented)
+    readonly readTools?: readonly string[];
+    // (undocumented)
+    readonly workspace: string;
+    readonly writeTools?: Readonly<Record<string, (check: PermissionCheck) => readonly string[]>>;
 }
 
 // @public (undocumented)

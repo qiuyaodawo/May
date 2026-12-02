@@ -63,6 +63,8 @@ export interface AnthropicModelOptions {
     // (undocumented)
     baseURL?: string;
     // (undocumented)
+    cachePolicy?: CachePolicy;
+    // (undocumented)
     fetch?: typeof globalThis.fetch;
     // (undocumented)
     maxTokens?: number;

@@ -28,18 +28,18 @@
     },
     {
       "heading": "@sortedyuan/may/core",
-      "en": "b2efc5d1ab084b7280e6e03f9364b6f263e25caa4333bd1dadce563d14dc0117",
-      "zh": "3215df62d26b7ca89c874a21214235e3a5846403d5cbb6f23db2225832dc6351"
+      "en": "8c40a18e94d1bdb3d997b99eb9fa2c2807b35b886f89e72245f7a31d0f503db6",
+      "zh": "ff83d51af67625fddeaa0ea7390ae4ae80dd86bb9201ba5284af06e2f246a9a4"
     },
     {
       "heading": "@sortedyuan/may and @sortedyuan/may/application",
-      "en": "aea4d1845e3d15b94ca2ac303d203b49837916d90efa1a7e932336b52d153b60",
-      "zh": "8c88686d6b7c73f62055500ddfae84c521e40398d2ecd1259ba19495e3f0bcc5"
+      "en": "c68b0572235e9abac480cacd8470a3657a9006803d1f579b1fff0779951e515c",
+      "zh": "c66985c938611cf6b010705693be36db9c6f786513894c23f5305c97c3867608"
     },
     {
       "heading": "@sortedyuan/coordination",
-      "en": "8ab50f3734143d478442153b2468e08ba08c0a2034d79bd89e4bf183ea35af32",
-      "zh": "a8187ed8da97cb040df7bdb2cb54e1cd19fd59af7703da9bebd928c675da09ac"
+      "en": "59f067503824ff2982cfc74dc03b55a1110fc571e9066a2edae00e91a1a42af4",
+      "zh": "d2739eedaa9e1aba90f1e4f252d4b9e7cbfea74c29e26efe8151938f46fe74c6"
     },
     {
       "heading": "@sortedyuan/may/goals",
@@ -93,8 +93,8 @@
     },
     {
       "heading": "@sortedyuan/may/context",
-      "en": "c24599db746f8ff882223045add01d14e13df0f411929e81373199d7b66c8cd3",
-      "zh": "83f3a20d3850f58f51c52e364e6ee38abfb978cef7797b2759aa8c68f3849070"
+      "en": "b399420188b54c9c9e814c640943702e465acaa5b17b62a61743c3a4d1ddceb6",
+      "zh": "1e953fd61f36311db956ec717b80e13b350172d3abe7fda43da3bb4ea0b5421b"
     },
     {
       "heading": "@sortedyuan/may/session",
@@ -103,8 +103,8 @@
     },
     {
       "heading": "@sortedyuan/may/permissions",
-      "en": "b6212c32ad3073c826d470a8b3d87d4ffb71753e7414c887140252ed6c586c25",
-      "zh": "98d6739d36833110e462d6c2777ed6d8df8237db29837da4fcc606df389f4ef4"
+      "en": "02f7029e11e4b2c82991812ee20ce7155133f179195c4de017d660a968977a28",
+      "zh": "477bf8ba14be09d7a5c24eb8f8e4757784c3f4e4c8db49a54df2c4d896f99b8b"
     },
     {
       "heading": "@sortedyuan/may/config",
@@ -118,8 +118,8 @@
     },
     {
       "heading": "@sortedyuan/providers",
-      "en": "42bbce6ca97098984337f8f55d1d2973bdd4a73f195b9532c0e58b0c28a77dd0",
-      "zh": "e226662152728c7b4305af830eadd8b9f1c7baa65b7f8c29b14ddc19c1ef9f00"
+      "en": "42d3f20f0a5b8321e2eac3dff8d2d4b42929a7607b81758d0794abd67a3d3664",
+      "zh": "9ab4b97837f7d1f3105bad692d6747dd357973ee1cb68b6d7f2c4c3b952a1ce6"
     },
     {
       "heading": "Tools and media",
@@ -128,13 +128,13 @@
     },
     {
       "heading": "@sortedyuan/coding-tools",
-      "en": "21213a49196f3a2fc80faeb10d1c0473d6019073910a656185464a6998812ee2",
-      "zh": "52e8cec2dc31bface270b06f916037412f6648a33208abe3b7d512e7b2025302"
+      "en": "4b1664793ddd513e1318754f0a2d5241b600d00644e2d9f5af4ced3e10ecfeb6",
+      "zh": "1af15f48e56ec4baa80b4e24e563e58ffa31cee6e3e86e5451208856d64029f2"
     },
     {
       "heading": "@sortedyuan/lsp-tools",
-      "en": "7292335b621007c31bfaf777fddba5f92d8885d8dd6cf9fc4790b3781fe6b787",
-      "zh": "3c77054994cf5ba64842cf8391b8818502a20d1fe820ee96a65261a9609a7879"
+      "en": "a47a9c31478374fdda509a906571ec7dd822c56996b19b87fa904b0fe4294a14",
+      "zh": "3d517b4e271479da88c64167eb5e18829fad53174c6bc0b0ad0fc33d58bb333d"
     },
     {
       "heading": "@sortedyuan/may/session/tools",
@@ -153,13 +153,13 @@
     },
     {
       "heading": "@sortedyuan/tui",
-      "en": "0d1d5cef220389359f2f6cb801bd58ef7b5c2ec4de14a3eda56a8ca80bd5d630",
-      "zh": "901d4af962857602b8f3934972abbedb449cedf75d739e5a0ad0f1c076452050"
+      "en": "11b9a1833c812d08a2007bc6bfa2edbeadcbfd44da430e2ee9c4f31c6c027920",
+      "zh": "8ec7f0006c01edbf37c74b7794d2ae9418dae13b6cccd3dc01d73342d87adfd8"
     },
     {
       "heading": "@sortedyuan/ui-client / @sortedyuan/web-ui",
-      "en": "ecb3ce2c0a13843eb1d692e5c75b712dc083f6c0db8df2fa5903b156f3172bc2",
-      "zh": "dd12103e381499aaa2b1eafb75a07c2d66661140ee185936e8468ed6cb46fe9d"
+      "en": "065ad0997822e1ad6fea46ac9bd3f25c5005870cbd93e4979dfe847726655556",
+      "zh": "33d799a0ce37285f5c4a5c66db0e31980352031b0d3f17ee058b80c4d1d70866"
     },
     {
       "heading": "@sortedyuan/tui/keybindings",

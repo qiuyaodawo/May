@@ -123,6 +123,7 @@ export type RecordablePermissionEvent = (
       type: "approval.resolved";
       requestId: string;
       decision: SessionApprovalDecision;
+      feedback?: string;
     }
   | { type: "approval.cancelled"; requestId: string; reason?: string }
   | SessionPermissionRuleEvent
@@ -205,6 +206,7 @@ export type SessionEventPayload =
       type: "approval.resolved";
       requestId: string;
       decision: SessionApprovalDecision;
+      feedback?: string;
     }
   | { type: "approval.cancelled"; requestId: string; reason?: string }
   | SessionPermissionRuleEvent

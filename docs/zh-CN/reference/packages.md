@@ -63,7 +63,10 @@ Providers、Gateway、外部集成与 UI 使用各自的包。发布清单包含
 
 `May` 在构造时保存 iterable 成员快照。每次 Run 使用 `ToolRegistry.snapshot()`
 冻结复制后的 descriptor 和 schema，并捕获回调。可选的追加式 `toolSource`
-在每次 Run/continue 时解析一次；授权绑定工具定义和宿主版本。参阅
+在每次 Run/continue 时解析一次；授权绑定工具定义和宿主版本。
+`@sortedyuan/may/core/plugins` 导出 `createToolLoopGuardPlugin`、
+`createToolInputRepairPlugin` 和 `createSecretObfuscatorPlugin`，分别提供重复调用拦截、
+Schema 驱动入参自修复和出站密钥脱敏。参阅
 [自定义工具](../guides/custom-tool.md)和 [Core README](../../../packages/may/docs/core/README.md)。
 
 ### `@sortedyuan/may` 和 `@sortedyuan/may/application`
@@ -84,8 +87,9 @@ Definition 创建时保存工具 iterable 成员快照。每次 `open({ store, .
 `AgentWorkspace` 与 `AgentWorkspace.open` 使用泛型参数顺序
 `<Event, Extension, Compaction, Run, Application>`。
 `@sortedyuan/may/application/git-workspace` 导出 `ProjectGitWorkspace` 及 checkpoint、diff、
-restore 和 worktree 类型，用于宿主控制的 Git 操作。参阅
-[Agent 与 Application](../concepts/agent-application.md)和
+restore 和 worktree 类型，用于宿主控制的 Git 操作，同时导出 `openShadowGitSnapshotStore`，
+提供仓库外无锁影子 Git 快照与两阶段可撤销恢复（`stageRevert`、`clearRevert`、`commitRevert`）。
+参阅[Agent 与 Application](../concepts/agent-application.md)和
 [Application README](../../../packages/may/docs/application/README.md)。
 
 ### `@sortedyuan/coordination`
@@ -130,9 +134,11 @@ Runtime 尚未启动且没有活动执行时，`resolveRecovery()` 也接受 que
 参阅[可复用插件 package](../guides/plugins.md#可复用插件-package)。
 
 主入口 `@sortedyuan/coordination` 导出的 `FileSharedBudget` 管理共享用量预留，
-`FileArtifactStore` 保存不可变且限定作用域的文本产物。
-`TaskWorkspaceManager` 管理隔离文件副本；应用副本修改需要宿主操作。这些资源
-使用本地所有权和日志。远程 Worker 保存各自的回执，单个 coordinator 管理调度；
+`FileArtifactStore` 保存不可变且限定作用域的文本产物。`TaskWorkspaceManager` 管理隔离
+文件副本，`WorktreeTaskWorkspaceManager` 管理带冲突分支保留的隔离 Git worktree；应用
+修改需要宿主操作。主入口还导出防死锁按流限流的 `createStreamConcurrencyLimiter` /
+`createStreamConcurrencyModel`，以及支持可选后台委派查询与中途引导的 `createDelegatedTaskTools`。
+这些资源使用本地所有权和日志。远程 Worker 保存各自的回执，单个 coordinator 管理调度；
 当前传输没有高可用或多写入者故障切换。
 
 参阅[任务图](../guides/coordination.md)、[共享资源](../guides/coordination-resources.md)、
@@ -249,8 +255,12 @@ resource/template、prompt、completion 和 watch 使用有界内容及显式附
 ### `@sortedyuan/may/context`
 
 可替换的 Context factory 和压缩策略包含内存托管 Context、检查、自动压缩、
-summary-tail、history-reference 和裁剪。`@sortedyuan/may/context/model-summarizer` 提供
-模型摘要能力。Context 保存当前模型可见内容，Session 保留持久化历史。参阅
+summary-tail、history-reference、裁剪、`createIncrementalInstructionTracker`（基于 epoch
+的稳定前缀增量指令）、`EmergencyOverflowShrinkStrategy`（多级溢出兜底缩容）和
+`ShakeCompactionStrategy`（零 LLM 机械卸载）。`@sortedyuan/may/context/model-summarizer`
+提供模型摘要能力，`@sortedyuan/may/context/checkpoint` 导出 `createContextCheckpointTools` /
+`createContextCheckpointPlugin`，支持模型自控探索性 checkpoint 与回退。
+Context 保存当前模型可见内容，Session 保留持久化历史。参阅
 [Context 与持久化历史](../concepts/context-and-history.md)。
 
 ### `@sortedyuan/may/session`
@@ -264,8 +274,10 @@ Session Store 读取并追加单个 Session 的记录。参阅
 
 ### `@sortedyuan/may/permissions`
 
-Headless `ToolExecutor` 评估 `PermissionPolicy`、发布审批请求并接受允许或拒绝
-决定。Session grant 在配置的 executor 生命周期内有效。`PermissionRuleStore`、
+Headless `ToolExecutor` 评估 `PermissionPolicy`、发布审批请求并接受允许或拒绝决定，
+其中拒绝决定支持附带可选 `feedback` 反馈给模型并记录在 Session 历史中。Session grant 在
+配置的 executor 生命周期内有效。`createDeclarativePermissionPolicy` 评估有序 glob/前缀规则，
+`createPlanModePermissionPolicy` 强制只读并仅允许修改配置的计划文件。`PermissionRuleStore`、
 `PersistentPermissionRule` 和 `InMemoryPermissionRuleStore` 支持持久化审批规则；
 `@sortedyuan/may/permissions/file-store` 导出 `FilePermissionRuleStore`。宿主提供审批 UI 和
 需要的执行隔离。作用域、过期和撤销见[权限策略](../guides/permission-policy.md)。
@@ -309,17 +321,26 @@ SSE 解码使用 `eventsource-parser`，支持 LF、CRLF 和 CR，并接受 EOF 
 Chat Completions chunk 中的顶层 `error` 会立即使流失败。可读的 server
 `message`、`type` 和 `code` 保留在错误消息中；无法读取的 error 结构产生明确
 诊断。失败流不发送 `response.completed`，后续 `[DONE]` 或 `finish_reason`
-保持失败状态。参阅[自定义 Model](../guides/custom-model.md)和
+保持失败状态。根入口还导出 `BUILTIN_MODEL_CATALOG` / `lookupModelCatalogEntry` /
+`resolveModelPricing`（离线上下文窗口与 USD 定价目录）、`compileCachePolicy`（多断点
+缓存策略编译）和 `FallbackModel` / `withModelFallback`（带主模型冷却期的有序降级）。
+`RetryingModel` 新增独立断网重试预算并包裹原生上下文压缩，OpenAI 兼容适配器支持本机回环
+端点省略 `Authorization`。参阅[自定义 Model](../guides/custom-model.md)和
 [Provider 兼容性](compatibility.md)。
 
 ## 工具与媒体
 
 ### `@sortedyuan/coding-tools`
 
-限定 workspace 的 read、edit、write 和 shell 工具支持编码应用。Read、edit 和
+限定 workspace 的 read、edit、write 和 shell 工具支持编码应用。`read` 支持大文件流式
+分段读取、可选行号与内容短哈希锚点、目录列表、图片元数据和模糊路径建议；`edit` 支持
+三级渐进容错匹配、LCS 混合换行保留、单次多处替换和行投票 `missHint` 提示。包还导出
+`createDeleteTool`、`createMoveTool`、`createApplyPatchTool`、`createQuestionTool`、
+`createTodoTool`、`scanShellCommand`（零依赖 Bash/PowerShell 静态命令与破坏性 Git 扫描）
+及 `minimizeShellOutput`（配合字素安全头尾截断与落盘的命令噪声压缩）。Read、edit 和
 write 接受宿主提供的路径锁 `guard`，用于并发 executor。
-`@sortedyuan/coding-tools/instructions` 导出指令加载，
-`@sortedyuan/coding-tools/change-preview` 导出编码变更预览。
+`@sortedyuan/coding-tools/instructions` 导出指令加载（含按需子目录祖先加载
+`loadSubdirectoryInstructions`），`@sortedyuan/coding-tools/change-preview` 导出编码变更预览。
 
 `codingRuntimeInstructions()` 生成 workspace、操作系统、shell、Agent 角色、
 Session 来源和权限字段。`shellRuntimeInstructions()` 提供 shell 语法指导。
@@ -334,9 +355,11 @@ Shell 命令以宿主进程权限执行。PowerShell 最后一条命令成功时
 ### `@sortedyuan/lsp-tools`
 
 `openLanguageServerManager` 管理显式启用的 TypeScript/JavaScript、Python、Rust、Go
-及自定义语言 stdio 服务器。`createLspTools` 提供六个只读查询和 `lsp_rename`。
-`createRenamePreview` 准备审批数据。管理器负责进程关闭、文档同步、诊断和
-持久化重命名恢复；关闭执行环境前需要关闭管理器。
+及自定义语言 stdio 服务器。`createLspTools` 提供十个只读查询（诊断、定义、引用、hover、
+文档符号、工作区符号、实现跳转、代码操作、调用层级和格式化预览）和 `lsp_rename`。
+`createRenamePreview` 准备审批数据。引用和重命名附带文本完备性交叉校验告警，管理器支持
+带防过期与语义去重的可选延迟诊断（`takeDeferredDiagnostics`）。管理器负责进程关闭、
+文档同步、诊断和持久化重命名恢复；关闭执行环境前需要关闭管理器。
 参阅 [package README](../../../packages/tools/lsp/README.zh-CN.md)。
 
 编码宿主可以将 `manager.fileFeedback` 传入 coding-tools 的 edit/write 选项，
@@ -393,15 +416,21 @@ Node adapter 等待活动的建议提供函数，并通过 `close()` 传递其�
 调用 `onEscape`。回调可以取消对应 controller，使问题以 `AbortError` 结束。
 普通输入和密码输入都支持该回调；省略时保持 readline 的默认行为。
 
-宿主应用定义产品命令、标签、布局和 controller 调用。参阅
+宿主应用定义产品命令、标签、布局和 controller 调用。`@sortedyuan/tui` 还导出
+`InlineRenderer` / `createTuiRenderer`（保留原生滚动缓冲的主屏 DEC 2026 同步输出模式）、
+`StreamingMarkdown`（流式尾部修复增量 Markdown）、零依赖语法与行内词级差异高亮、
+`PasteFoldManager`、`FileMentionIndex`、`ComposerAttachmentManager`、探索工具分组
+（`groupTranscriptItems`）、`Spinner`、`StatusBar` 和 `DEFAULT_LIGHT_THEME`。参阅
 [自定义 UI](../guides/custom-ui.md)。
 
 ### `@sortedyuan/ui-client` / `@sortedyuan/web-ui`
 
-`@sortedyuan/ui-client` 导出与 UI 无关的 client 协议。`/application`、`/reading`、
-`/projection` 和 `/server` 子路径提供 application adapter、阅读状态、投影和
-server 支持。`@sortedyuan/web-ui` 提供浏览器 workbench 组件，`/styles.css` 和 `/assets`
-导出样式与资源支持。
+`@sortedyuan/ui-client` 导出与 UI 无关的 client 协议（含可选 `UiContextUsage.estimatedCostUsd`、
+`UiImageAttachmentInput` 和审批拒绝 `feedback`）。`/application`、`/reading`、`/projection`
+和 `/server`（含 `SseEventFeed`）子路径提供 application adapter、阅读状态、投影和 server 支持。
+`@sortedyuan/web-ui` 提供完整 GFM 与语法高亮、并排差异与行内评论、探索工具分组、图片附件、
+`@` 文件补全、客户端会话导出和 Web Locks 通知去重的浏览器 workbench 组件，`/styles.css` 和
+`/assets` 导出样式与资源支持。
 `UiClient.disconnect()` 和 `mountWebUI()` 返回的清理函数返回 `Promise<void>`。
 释放客户端或视图之前，需要等待这些方法。独立的 transcript reader、inspector、
 workspace UI 和 navigation 的 `dispose()` 方法也返回 Promise。界面清理等待

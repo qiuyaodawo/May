@@ -72,11 +72,17 @@ export function requireRecord(value: unknown, field: string): Readonly<Record<st
   return value as Readonly<Record<string, unknown>>;
 }
 
-export function attachModelLimits(model: Model, limits: ModelLimits | undefined, maxOutputTokens?: number): Model {
+export function attachModelLimits(
+  model: Model,
+  limits: ModelLimits | undefined,
+  maxOutputTokens?: number,
+  tokenPrices?: Model["tokenPrices"],
+): Model {
   const effectiveLimits = mergeLimits(limits, maxOutputTokens);
-  if (effectiveLimits === undefined) return model;
+  if (effectiveLimits === undefined && tokenPrices === undefined) return model;
   return {
     limits: effectiveLimits,
+    tokenPrices: tokenPrices ?? model.tokenPrices,
     supportsRequestRecording: model.supportsRequestRecording === true,
     reportsAttempts: model.reportsAttempts,
     capabilityVersion: model.capabilityVersion,

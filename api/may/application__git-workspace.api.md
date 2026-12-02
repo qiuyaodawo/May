@@ -236,6 +236,9 @@ export interface ManagedGitWorktree {
     readonly workspace: string;
 }
 
+// @public (undocumented)
+export function openShadowGitSnapshotStore(options: ShadowGitSnapshotOptions): Promise<ShadowGitSnapshotStore>;
+
 // @public
 export class ProjectGitWorkspace {
     // (undocumented)
@@ -315,6 +318,40 @@ export interface ProjectGitWorkspaceOptions {
     readonly workspace: string;
     // (undocumented)
     readonly worktreesRoot?: string;
+}
+
+// @public (undocumented)
+export interface ShadowGitSnapshotOptions {
+    // (undocumented)
+    readonly maxUntrackedFileBytes?: number;
+    // (undocumented)
+    readonly storageDirectory: string;
+    // (undocumented)
+    readonly workspace: string;
+}
+
+// @public (undocumented)
+export interface ShadowGitSnapshotStore {
+    // (undocumented)
+    capture(): Promise<string>;
+    // (undocumented)
+    clearRevert(staged: StagedShadowGitRevert): Promise<void>;
+    // (undocumented)
+    commitRevert(staged: StagedShadowGitRevert): Promise<void>;
+    // (undocumented)
+    diff(fromTree: string, toTree?: string): Promise<string>;
+    // (undocumented)
+    stageRevert(targetTree: string, paths?: readonly string[]): Promise<StagedShadowGitRevert>;
+}
+
+// @public (undocumented)
+export interface StagedShadowGitRevert {
+    // (undocumented)
+    readonly originalTree: string;
+    // (undocumented)
+    readonly paths: readonly string[];
+    // (undocumented)
+    readonly targetTree: string;
 }
 
 // (No @packageDocumentation comment for this package)

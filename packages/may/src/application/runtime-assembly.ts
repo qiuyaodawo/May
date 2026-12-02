@@ -61,6 +61,8 @@ export function assembleRuntime(
     contextOptions = typeof configuredContext === "function" ? configuredContext(model) : configuredContext;
     if (typeof contextOptions !== "object" || contextOptions === null)
       throw new TypeError("Context options source must return an object");
+    const incrementalInstructions = contextOptions.incrementalInstructions ?? options.incrementalInstructions;
+    const emergencyOverflowRecovery = contextOptions.emergencyOverflowRecovery ?? options.emergencyOverflowRecovery;
     const nativeCompactionStrategy =
       contextOptions.providerNativeAutoCompaction === true && model.contextCompactor !== undefined
         ? new ModelContextCompactionStrategy(model.contextCompactor)
@@ -106,8 +108,9 @@ export function assembleRuntime(
     if (skills !== undefined && skills.listActive().length === 0) skills.restore(runtimeInfo.state?.[SKILL_STATE_KEY]);
     let measuredInstructions: string | undefined;
     let instructionController: ContextController | undefined;
+    const instructionSources = sessionScope.get(applicationServices.instructionSources);
     const instructionsSource = () => {
-      const current = sessionScope.get(applicationServices.instructionSources).snapshot();
+      const current = instructionSources.snapshot();
       if (measuredInstructions !== undefined && current !== measuredInstructions) {
         instructionController?.invalidateMeasurement?.();
       }
@@ -115,21 +118,32 @@ export function assembleRuntime(
       return current;
     };
     const contextMetadata = options.contextMetadata ?? options.metadata;
+    const instructionEntriesSource =
+      incrementalInstructions === true
+        ? () => instructionSources.snapshotEntries?.() ?? [{ id: "host", text: instructionSources.snapshot() }]
+        : undefined;
     const skillsInUse = skills !== undefined && (skills.registry.list().length > 0 || skills.listActive().length > 0);
     const managedContext = await contextFactory.create(
       omitUndefined({
-        instructions: instructionsSource(),
-        instructionsSource,
+        instructions: instructionEntriesSource === undefined ? instructionsSource() : undefined,
+        instructionsSource: instructionEntriesSource === undefined ? instructionsSource : undefined,
+        instructionEntriesSource,
         messages,
         metadata: contextMetadata,
         budget: contextOptions.budget,
-        measurement: skillsInUse ? undefined : runtimeInfo.latestModelMeasurement,
+        measurement:
+          skillsInUse || instructionEntriesSource !== undefined ? undefined : runtimeInfo.latestModelMeasurement,
         compactionStrategy: contextOptions.compactionStrategy,
         autoCompactionStrategies: autoCompactionStrategies.map(hookStrategy),
+        emergencyOverflowRecovery,
       }),
     );
     setContextController(managedContext.controller);
     instructionController = managedContext.controller;
+    const recoverContextOverflow =
+      emergencyOverflowRecovery === true
+        ? managedContext.controller?.recoverOverflow?.bind(managedContext.controller)
+        : undefined;
     const modelInfo = sessionScope.provides(applicationServices.modelInfo)
       ? sessionScope.get(applicationServices.modelInfo)
       : undefined;
@@ -170,6 +184,7 @@ export function assembleRuntime(
           : undefined,
         maxSteps: options.maxSteps,
         runBudget: options.runBudget,
+        recoverContextOverflow,
       }),
     };
     validateToolCatalog();

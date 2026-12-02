@@ -24,6 +24,11 @@ import type { UiForkPoint, UiWorkspaceDiff, UiWorktree } from "@sortedyuan/ui-cl
 
 export type MaybeCodeSlashCommandName =
   | "/steer"
+  | "/mode"
+  | "/plan"
+  | "/btw"
+  | "/queue"
+  | "/export"
   | "/stop"
   | "/yolo"
   | "/permissions"
@@ -57,6 +62,23 @@ export const MAYBECODE_COMPACTION_STRATEGIES = [
 ] as const satisfies readonly MaybeCodeCompactionStrategyName[];
 
 export const MAYBECODE_SLASH_COMMANDS: readonly MaybeCodeSlashCommand[] = [
+  { name: "/mode", usage: "/mode [build|plan]", description: "Show or change the agent mode" },
+  {
+    name: "/plan",
+    usage: "/plan [on|off|show|exit]",
+    description: "Enter planning, show the plan, or return to build mode",
+  },
+  { name: "/btw", usage: "/btw <question>", description: "Ask a question outside the current conversation" },
+  {
+    name: "/queue",
+    usage: "/queue <message> | /queue [list|clear|cancel [id]]",
+    description: "Queue a follow-up for after the current run",
+  },
+  {
+    name: "/export",
+    usage: "/export [markdown|json] [--sanitize] [output-path]",
+    description: "Write a session transcript to the workspace",
+  },
   { name: "/lsp", usage: "/lsp [restart <id>]", description: "Inspect or restart configured language servers" },
   {
     name: "/permissions",
@@ -181,7 +203,7 @@ export type MaybeCodeSlashCommandResult =
   | { readonly type: "exit" }
   | {
       readonly type: "help";
-      readonly commands: readonly MaybeCodeSlashCommand[];
+      readonly commands: readonly SlashCommandDefinition[];
     }
   | {
       readonly type: "instructions";

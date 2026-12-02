@@ -19,7 +19,9 @@ export class OpenAIChatCompletionsModel extends OpenAICompatibleChatModel {
 // @public (undocumented)
 export interface OpenAIChatCompletionsModelOptions {
     // (undocumented)
-    apiKey: string;
+    allowEmptyApiKey?: boolean;
+    // (undocumented)
+    apiKey?: string;
     // (undocumented)
     baseURL?: string;
     // (undocumented)
@@ -70,7 +72,9 @@ export class OpenAICompatibleChatModel implements Model {
 // @public (undocumented)
 export interface OpenAICompatibleChatModelOptions {
     // (undocumented)
-    apiKey: string;
+    allowEmptyApiKey?: boolean;
+    // (undocumented)
+    apiKey?: string;
     // (undocumented)
     baseURL?: string;
     // (undocumented)

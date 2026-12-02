@@ -103,6 +103,10 @@ export interface ContextController {
     prepareForModel?(options?: ContextCompactionOptions): Promise<readonly ContextCompactionResult[]>;
     // (undocumented)
     recordModelUsage?(usage: Usage, contextMessageCount: number): void;
+    // (undocumented)
+    recoverOverflow?(targetRatio: number, options: ContextCompactionOptions & {
+        readonly originalMessageBytes?: number;
+    }): Promise<boolean>;
     requestCompaction?(strategy: ContextCompactionStrategy | undefined): void;
     rollbackCompaction?(result: ContextCompactionResult): Promise<void>;
     // (undocumented)
@@ -125,6 +129,10 @@ export interface ContextFactoryOptions {
     readonly budget?: ContextBudget;
     // (undocumented)
     readonly compactionStrategy?: ContextCompactionStrategy;
+    // (undocumented)
+    readonly emergencyOverflowRecovery?: boolean;
+    // (undocumented)
+    readonly instructionEntriesSource?: () => readonly InstructionSourceEntry[];
     // (undocumented)
     readonly instructions?: string;
     readonly instructionsSource?: () => string;
@@ -205,8 +213,28 @@ export interface ContextSummaryRequest {
     readonly step?: number;
 }
 
+// @public (undocumented)
+export function createIncrementalInstructionTracker(entries?: readonly InstructionSourceEntry[]): IncrementalInstructionTracker;
+
 // @public
 export function createModelContextSummarizer(model: Model, options: Readonly<ModelContextSummarizerOptions>): ContextSummarizer;
+
+// @public (undocumented)
+export interface EmergencyOverflowShrinkOptions {
+    // (undocumented)
+    readonly originalMessageBytes?: number;
+    // (undocumented)
+    readonly targetRatio?: number;
+}
+
+// @public (undocumented)
+export class EmergencyOverflowShrinkStrategy {
+    constructor(options?: EmergencyOverflowShrinkOptions);
+    // (undocumented)
+    compact(snapshot: Readonly<ContextSnapshot>): readonly Message[];
+    // (undocumented)
+    readonly name = "emergency-overflow-shrink";
+}
 
 // @public (undocumented)
 export interface HistoryReferenceOptions {
@@ -237,6 +265,22 @@ export class HistoryReferenceStrategy implements ContextCompactionStrategy {
 }
 
 // @public (undocumented)
+export class IncrementalInstructionTracker {
+    constructor(entries?: readonly InstructionSourceEntry[]);
+    // (undocumented)
+    advanceEpoch(): void;
+    // (undocumented)
+    get instructions(): string;
+    // (undocumented)
+    prepareEpoch(): {
+        readonly instructions: string;
+        readonly commit: () => void;
+    };
+    // (undocumented)
+    update(entries: readonly InstructionSourceEntry[]): UserMessage | undefined;
+}
+
+// @public (undocumented)
 export class InMemoryContextFactory implements ContextFactory {
     // (undocumented)
     create(options: ContextFactoryOptions): ManagedContext;
@@ -247,6 +291,14 @@ export function inspectContextSnapshot(snapshot: ContextSnapshot, options?: {
     readonly budget?: ContextBudget;
     readonly measurement?: ContextMeasurement;
 }): ContextInspection;
+
+// @public (undocumented)
+export interface InstructionSourceEntry {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly text: string;
+}
 
 // @public (undocumented)
 export interface ManagedContext {
@@ -289,6 +341,39 @@ export class PruneOldToolResultsStrategy implements ContextCompactionStrategy {
 }
 
 // @public (undocumented)
+export interface ShakeArtifact {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly kind: "tool-output" | "code-block";
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export interface ShakeCompactionOptions {
+    // (undocumented)
+    readonly cacheProtectedPrefixCount?: number;
+    // (undocumented)
+    readonly minimumTokens?: number;
+    // (undocumented)
+    readonly protectRecentTurns?: number;
+    readonly storeArtifact?: (artifact: ShakeArtifact, signal?: AbortSignal) => string | Promise<string>;
+}
+
+// @public (undocumented)
+export class ShakeCompactionStrategy implements ContextCompactionStrategy {
+    constructor(options?: ShakeCompactionOptions);
+    // (undocumented)
+    compact(snapshot: Readonly<ContextSnapshot>, input?: ContextCompactionOptions): Promise<Message[]>;
+    // (undocumented)
+    readonly name = "shake";
+}
+
+// @public (undocumented)
+export function shrinkMessagesForOverflow(messages: readonly Message[], input?: EmergencyOverflowShrinkOptions): readonly Message[];
+
+// @public (undocumented)
 export class SnapshotContextController implements ContextController {
     constructor(context: Context, options?: SnapshotContextControllerOptions);
     // (undocumented)
@@ -303,6 +388,10 @@ export class SnapshotContextController implements ContextController {
     prepareForModel(options?: ContextCompactionOptions): Promise<readonly ContextCompactionResult[]>;
     // (undocumented)
     recordModelUsage(usage: Usage, contextMessageCount: number): void;
+    // (undocumented)
+    recoverOverflow(targetRatio: number, options: ContextCompactionOptions & {
+        readonly originalMessageBytes?: number;
+    }): Promise<boolean>;
     // (undocumented)
     requestCompaction(strategy: ContextCompactionStrategy | undefined): void;
     // (undocumented)
@@ -322,7 +411,15 @@ export interface SnapshotContextControllerOptions {
     // (undocumented)
     readonly compactionStrategy?: ContextCompactionStrategy;
     // (undocumented)
+    readonly emergencyOverflowRecovery?: boolean;
+    // (undocumented)
     readonly measurement?: ContextMeasurement;
+    // (undocumented)
+    readonly prepareReplacement?: (messages: readonly Message[]) => {
+        readonly messages: readonly Message[];
+        readonly instructions: string;
+        commit(): void;
+    };
     readonly replaceMessages?: (messages: readonly Message[], expectedMessages: readonly Message[]) => boolean | void | Promise<boolean | void>;
 }
 

@@ -1,13 +1,20 @@
 import type { UiClient, UiClientState, UiForkPoint, UiWorkspaceDiff } from "@sortedyuan/ui-client";
 import { button, element, icon } from "./components.js";
+import { formatDiffCommentsForPrompt, type DiffLineComment } from "./diff-comments.js";
 import { renderDiffView, type DiffViewState } from "./diff-view.js";
 import { createUiTasks } from "./tasks.js";
+
+/** @experimental */
+export interface WorkspaceUiOptions {
+  readonly onAddReviewComment?: (comment: Omit<DiffLineComment, "id">) => void;
+  readonly onSendReviewComment?: (text: string) => Promise<void>;
+}
 
 /**
  * 工作区版本信息和分支入口使用宿主提供的结构化状态。
  * @experimental
  */
-export function createWorkspaceUI(client: UiClient) {
+export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions = {}) {
   const status = element("span", "workspace-git-status");
   status.setAttribute("role", "status");
   status.setAttribute("aria-label", "当前 Git branch");
@@ -29,7 +36,7 @@ export function createWorkspaceUI(client: UiClient) {
 
   let state = client.state;
   let diff: UiWorkspaceDiff | null | undefined;
-  const diffState: DiffViewState = { selectedFile: 0, searchText: "", patchScroll: undefined };
+  const diffState: DiffViewState = { selectedFile: 0, searchText: "", layoutMode: "unified", patchScroll: undefined };
   let forkPointId: string | undefined;
   let mode: "fork" | "diff" | "worktrees" | undefined;
   let signature = "";
@@ -115,6 +122,14 @@ export function createWorkspaceUI(client: UiClient) {
         onApplyRestore: (previewId) => {
           tasks.run(client.command("changes.restore.apply", { previewId }).then(() => dialog.close()));
         },
+        ...(options.onAddReviewComment ? { onAddReviewComment: options.onAddReviewComment } : {}),
+        onSendReviewComment: (comment) => {
+          const text = formatDiffCommentsForPrompt([{ ...comment, id: "send-now" }]);
+          const work = options.onSendReviewComment
+            ? options.onSendReviewComment(text)
+            : client.command("message.submit", { text });
+          tasks.run(work.then(() => dialog.close()));
+        },
       },
       renderCurrentDiff,
     );
@@ -169,6 +184,17 @@ export function createWorkspaceUI(client: UiClient) {
     changes(runId: string) {
       viewChanges("run", runId);
     },
+    jumpToReviewComment(comment: DiffLineComment) {
+      diffState.highlightedLine = { filePath: comment.filePath, line: comment.startLine, side: comment.side };
+      if (diff) {
+        const idx = diff.files.findIndex((file) => file.path === comment.filePath);
+        if (idx >= 0) diffState.selectedFile = idx;
+        show("diff");
+        renderCurrentDiff();
+        return;
+      }
+      viewChanges("session");
+    },
     update(next: UiClientState) {
       const previous = state.snapshot;
       state = next;
@@ -178,8 +204,11 @@ export function createWorkspaceUI(client: UiClient) {
       ) {
         if (dialog.open) dialog.close();
         mode = undefined;
+        diff = undefined;
         forkPointId = undefined;
         diffState.patchScroll = undefined;
+        diffState.activeCommentTarget = undefined;
+        diffState.highlightedLine = undefined;
         error.textContent = "";
         content.replaceChildren();
       }
@@ -202,8 +231,12 @@ export function createWorkspaceUI(client: UiClient) {
       worktrees.disabled = state.connection !== "connected" || state.busy || state.selecting;
       if (state.diff !== diff) {
         diff = state.diff;
-        diffState.selectedFile = 0;
+        const targetIndex = diffState.highlightedLine
+          ? (diff?.files.findIndex((file) => file.path === diffState.highlightedLine?.filePath) ?? -1)
+          : -1;
+        diffState.selectedFile = targetIndex >= 0 ? targetIndex : 0;
         diffState.searchText = "";
+        diffState.activeCommentTarget = undefined;
         if (diff) {
           show("diff");
           renderCurrentDiff();

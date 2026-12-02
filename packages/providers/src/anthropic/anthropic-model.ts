@@ -1,6 +1,7 @@
 import { executeRecordedRequest, requestEndpoint } from "@sortedyuan/may/core";
 import type { Message, Model, ModelEvent, ModelRequest, ModelStreamOptions } from "@sortedyuan/may/core";
 import { normalizeBaseURL, parseRetryAfterMs } from "../http.js";
+import { compileCachePolicy, type CachePolicy } from "../cache-policy.js";
 import { toAnthropicRequestParts, toAnthropicThinking, toAnthropicTools } from "./convert.js";
 import { AnthropicApiError } from "./errors.js";
 import type { AnthropicMessagesRequest, AnthropicReasoningEffort, AnthropicThinkingConfig } from "./protocol.js";
@@ -19,6 +20,7 @@ import {
 export interface AnthropicModelOptions {
   webSearch?: false | WebSearchOptions;
   promptCaching?: false | AnthropicPromptCachingOptions;
+  cachePolicy?: CachePolicy;
   apiKey: string;
   model: string;
   baseURL?: string;
@@ -42,6 +44,7 @@ export class AnthropicModel implements Model {
   readonly supportsRequestRecording = true;
   private readonly apiKey: string;
   private readonly promptCaching: false | AnthropicPromptCachingOptions | undefined;
+  private readonly cachePolicy: CachePolicy | undefined;
   private readonly model: string;
   private readonly baseURL: string;
   private readonly apiVersion: string;
@@ -76,6 +79,10 @@ export class AnthropicModel implements Model {
     }
 
     this.apiKey = options.apiKey;
+    if (options.cachePolicy !== undefined && options.cachePolicy !== "auto" && options.cachePolicy !== "off") {
+      throw new TypeError("cachePolicy must be auto or off");
+    }
+    this.cachePolicy = options.cachePolicy;
     this.webSearch = validateWebSearch("anthropic-messages", options.webSearch);
     if (options.promptCaching !== undefined && options.promptCaching !== false) {
       if (
@@ -184,15 +191,29 @@ export class AnthropicModel implements Model {
       const id = typeof container === "string" ? container : container?.id;
       if (id !== undefined) body.container = id;
     }
-    if (this.promptCaching) {
-      const cacheControl = { type: "ephemeral" as const, ttl: this.promptCaching.ttl ?? "5m" };
-      body.cache_control = cacheControl;
-      if (this.promptCaching.cacheInstructions) {
-        if (parts.system !== undefined)
-          body.system = [{ type: "text", text: parts.system, cache_control: cacheControl }];
-        const lastTool = body.tools?.at(-1);
-        if (lastTool) lastTool.cache_control = cacheControl;
-      }
+    const legacy = this.promptCaching || undefined;
+    const lastTool = body.tools?.at(-1);
+    const breakpoints =
+      this.cachePolicy === undefined
+        ? legacy === undefined
+          ? []
+          : legacy.cacheInstructions
+            ? ["last-tool", "system", "conversation"]
+            : ["conversation"]
+        : compileCachePolicy({
+            adapter: "anthropic-messages",
+            policy: this.cachePolicy,
+            hasSystem: parts.system !== undefined,
+            hasTools: lastTool !== undefined,
+            hasConversation: parts.messages.length > 0,
+          });
+    const cacheControl = { type: "ephemeral" as const, ttl: legacy?.ttl ?? "5m" };
+    if (breakpoints.includes("conversation")) body.cache_control = cacheControl;
+    if (breakpoints.includes("system") && parts.system !== undefined) {
+      body.system = [{ type: "text", text: parts.system, cache_control: cacheControl }];
+    }
+    if (breakpoints.includes("last-tool") && lastTool !== undefined) {
+      lastTool.cache_control = cacheControl;
     }
     if (this.thinking !== undefined) {
       body.thinking = toAnthropicThinking(this.thinking);

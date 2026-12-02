@@ -20,6 +20,7 @@ import type {
   ContextCompactionStrategy,
 } from "./compaction.js";
 import { ContextCompactionExhaustedError } from "./compaction.js";
+import { EmergencyOverflowShrinkStrategy } from "./overflow-shrink.js";
 
 /** @experimental */
 export interface ContextBudget {
@@ -74,6 +75,10 @@ export interface ContextController {
   recordModelUsage?(usage: Usage, contextMessageCount: number): void;
   compact?(strategy?: ContextCompactionStrategy, options?: ContextCompactionOptions): Promise<ContextCompactionResult>;
   prepareForModel?(options?: ContextCompactionOptions): Promise<readonly ContextCompactionResult[]>;
+  recoverOverflow?(
+    targetRatio: number,
+    options: ContextCompactionOptions & { readonly originalMessageBytes?: number },
+  ): Promise<boolean>;
   setAutoCompactionSink?(sink: ContextCompactionSink | undefined): void;
   setAutoCompactionFailureSink?(sink: ContextCompactionFailureSink | undefined): void;
 }
@@ -89,6 +94,12 @@ export interface SnapshotContextControllerOptions {
     expectedMessages: readonly Message[],
   ) => boolean | void | Promise<boolean | void>;
   readonly autoCompactionStrategies?: readonly ContextCompactionStrategy[];
+  readonly prepareReplacement?: (messages: readonly Message[]) => {
+    readonly messages: readonly Message[];
+    readonly instructions: string;
+    commit(): void;
+  };
+  readonly emergencyOverflowRecovery?: boolean;
 }
 
 interface RequestedCompaction {
@@ -104,6 +115,8 @@ export class SnapshotContextController implements ContextController {
   private readonly compactionStrategy: ContextCompactionStrategy | undefined;
   private readonly replaceMessages: SnapshotContextControllerOptions["replaceMessages"];
   private readonly autoCompactionStrategies: readonly ContextCompactionStrategy[];
+  private readonly prepareReplacement: SnapshotContextControllerOptions["prepareReplacement"];
+  private readonly emergencyOverflowRecovery: boolean;
   private autoCompactionSink: ContextCompactionSink | undefined;
   private autoCompactionFailureSink: ContextCompactionFailureSink | undefined;
   private measurement: ContextMeasurement | undefined;
@@ -115,6 +128,7 @@ export class SnapshotContextController implements ContextController {
       messages: readonly Message[];
       measurement: ContextMeasurement | undefined;
       requestedCompaction: RequestedCompaction | undefined;
+      commit: (() => void) | undefined;
     }
   >();
 
@@ -124,10 +138,12 @@ export class SnapshotContextController implements ContextController {
 
   commitCompaction(result: ContextCompactionResult): void {
     const previous = this.replacements.get(result);
+    if (previous === undefined) return;
     if (previous?.requestedCompaction !== undefined && this.requestedCompaction === previous.requestedCompaction) {
       this.requestedCompaction = undefined;
     }
     this.replacements.delete(result);
+    previous.commit?.();
   }
 
   async rollbackCompaction(result: ContextCompactionResult): Promise<void> {
@@ -154,6 +170,28 @@ export class SnapshotContextController implements ContextController {
     this.compactionStrategy = options.compactionStrategy;
     this.replaceMessages = options.replaceMessages;
     this.autoCompactionStrategies = [...(options.autoCompactionStrategies ?? [])];
+    this.prepareReplacement = options.prepareReplacement;
+    this.emergencyOverflowRecovery = options.emergencyOverflowRecovery === true;
+  }
+
+  async recoverOverflow(
+    targetRatio: number,
+    options: ContextCompactionOptions & { readonly originalMessageBytes?: number },
+  ): Promise<boolean> {
+    if (!this.emergencyOverflowRecovery) return false;
+    const strategy = new EmergencyOverflowShrinkStrategy(
+      omitUndefined({ targetRatio, originalMessageBytes: options.originalMessageBytes }),
+    );
+    const result = await this.compact(strategy, options);
+    if (!result.changed) return false;
+    try {
+      await this.autoCompactionSink?.(result, options);
+      this.commitCompaction(result);
+      return true;
+    } catch (error) {
+      await this.rollbackCompaction(result);
+      throw error;
+    }
   }
 
   async inspect(): Promise<ContextInspection> {
@@ -323,8 +361,10 @@ export class SnapshotContextController implements ContextController {
         }
 
         const compactedMessages = [...output.messages, ...protectedTail];
-        const messages = [...compactedMessages, ...tail];
-        const changed = !messagesEqual(messages, latestSnapshot.messages);
+        const candidate = [...compactedMessages, ...tail];
+        const changed = !messagesEqual(candidate, latestSnapshot.messages);
+        const replacement = changed ? this.prepareReplacement?.(candidate) : undefined;
+        const messages = replacement?.messages ?? candidate;
         if (!changed) {
           if (output.effectiveTokens !== undefined) {
             this.applyCompactionMeasurement(output.effectiveTokens, output.messages.length);
@@ -344,9 +384,15 @@ export class SnapshotContextController implements ContextController {
         if (replaced === false) continue;
 
         const previousMeasurement = this.measurement;
-        this.applyCompactionMeasurement(output.effectiveTokens, output.messages.length);
+        this.applyCompactionMeasurement(
+          replacement === undefined ? output.effectiveTokens : undefined,
+          output.messages.length,
+        );
         const afterSnapshot = await this.context.snapshot();
-        const after = inspectContextSnapshot(afterSnapshot, this.inspectionOptions());
+        const after = inspectContextSnapshot(
+          replacement === undefined ? afterSnapshot : { ...afterSnapshot, instructions: replacement.instructions },
+          this.inspectionOptions(),
+        );
         const result: ContextCompactionResult = {
           strategy: strategy.name,
           changed,
@@ -359,6 +405,7 @@ export class SnapshotContextController implements ContextController {
           messages: latestSnapshot.messages,
           measurement: previousMeasurement,
           requestedCompaction,
+          commit: replacement?.commit,
         });
         return result;
       }

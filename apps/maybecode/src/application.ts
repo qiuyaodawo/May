@@ -2,6 +2,9 @@ import type { LanguageServerManager } from "@sortedyuan/lsp-tools";
 import type { GitCheckpoint } from "@sortedyuan/may/application/git-workspace";
 import { type GitRequestController, requestMainRunIds, startGitGoalRequest, startGitRequest } from "./git-request.js";
 import { mediaHistory } from "./media-history.js";
+import { AgentModeState, type MaybeCodeAgentMode } from "./agent-mode.js";
+import { askMaybeCodeAside } from "./btw.js";
+import { FollowUpQueue } from "./follow-up-queue.js";
 
 import { applicationServices } from "@sortedyuan/may";
 import type { AgentApplication, AgentApplicationEvent, AgentRun } from "@sortedyuan/may";
@@ -24,7 +27,8 @@ import {
 } from "@sortedyuan/may/core";
 import type {
   ApprovalDecision,
-  PersistentApprovalOptions,
+  ApprovalDenialOptions,
+  ApprovalResolveOptions,
   PermissionCheck,
   CreatePermissionRuleOptions,
 } from "@sortedyuan/may/permissions";
@@ -106,6 +110,9 @@ export class MaybeCodeApplication {
   private removeGoalListener: (() => void) | undefined;
   private readonly backgroundTasks = new Set<Promise<void>>();
   private readonly backgroundErrors: unknown[] = [];
+  private readonly modeState: AgentModeState;
+  private readonly followUps = new FollowUpQueue();
+  private readonly asideCancellation = new AbortController();
 
   private constructor(
     workspace: string,
@@ -117,9 +124,11 @@ export class MaybeCodeApplication {
     private readonly permissionScopeId: string | undefined,
     readonly lsp?: LanguageServerManager,
     private readonly contextSource?: () => Context | undefined,
+    private readonly createAsideModel?: MaybeCodeApplicationOptions["createAsideModel"],
   ) {
     this.workspace = workspace;
     this.agent = application;
+    this.modeState = new AgentModeState(application, workspace);
     this.sessionId = application.sessionId;
     this.instructionState = instructions;
     this.serviceReferences = this.readServices();
@@ -259,6 +268,94 @@ export class MaybeCodeApplication {
     };
   }
 
+  get agentMode(): MaybeCodeAgentMode {
+    return this.modeState.current;
+  }
+
+  get planPath(): string {
+    return this.modeState.planPath;
+  }
+
+  get agentModeInstructions(): string {
+    return this.modeState.instructions;
+  }
+
+  restoreAgentMode(): Promise<void> {
+    return this.modeState.restore();
+  }
+
+  async setAgentMode(mode: MaybeCodeAgentMode): Promise<void> {
+    await this.serializeInput(async () => {
+      if (this.currentRun || this.agent.isRunning || this.goals?.isRunning || this.subagents?.isRunning) {
+        throw new Error("Finish the current operation before changing agent mode");
+      }
+      await this.modeState.set(mode);
+    });
+  }
+
+  readPlan(): Promise<string | undefined> {
+    return this.modeState.readPlan();
+  }
+
+  async askAside(question: string, signal?: AbortSignal): Promise<string> {
+    const hostSignal = this.asideCancellation.signal;
+    const active = this.agent.getOptionalService(applicationServices.model);
+    const model =
+      active === undefined ? undefined : (this.createAsideModel?.(this.modelInfo?.profile, active) ?? active);
+    const answer = askMaybeCodeAside(
+      this.contextSource?.(),
+      model,
+      question,
+      signal === undefined ? hostSignal : AbortSignal.any([signal, hostSignal]),
+    );
+    this.trackBackground(answer.catch(() => undefined));
+    return await answer;
+  }
+
+  enqueueFollowUp(message: string) {
+    if (this.closed) throw new Error("MaybeCode is closed");
+    const item = this.followUps.enqueue(message);
+    if (!this.isRunning) this.trackBackground(this.drainFollowUps());
+    return item;
+  }
+
+  listFollowUps() {
+    return this.followUps.list();
+  }
+
+  cancelFollowUp(id?: string): boolean {
+    return this.followUps.cancel(id);
+  }
+
+  clearFollowUps(): void {
+    this.followUps.clear();
+  }
+
+  private drainFollowUps(): Promise<void> {
+    const epoch = this.inputEpoch;
+    if (this.closed || !this.followUps.first()) return Promise.resolve();
+    return this.serializeInput(async () => {
+      if (
+        this.closed ||
+        this.currentRun ||
+        this.agent.isRunning ||
+        this.goals?.isRunning ||
+        this.subagents?.isRunning ||
+        this.compaction ||
+        epoch !== this.inputEpoch
+      )
+        return;
+      const item = this.followUps.first();
+      if (!item) return;
+      this.followUps.cancel(item.id);
+      const options = { input: item.message };
+      const run = this.track(
+        await this.startRequest({ mode: "submit", input: item.message, record: item.message }, options),
+      );
+      if (epoch !== this.inputEpoch) run.cancel("Follow-up cancelled during startup");
+    }, true);
+  }
+
   submit(options: SessionSubmitOptions): Promise<MaybeCodeRun> {
     const epoch = this.inputEpoch;
     return this.serializeInput(async () => {
@@ -352,11 +449,18 @@ export class MaybeCodeApplication {
 
   private track(run: MaybeCodeRun): MaybeCodeRun {
     this.currentRun = run;
-    const settled = () => {
-      if (this.currentRun === run) this.currentRun = undefined;
-      return this.resumeSteering();
+    const settled = async (completed: boolean) => {
+      if (this.currentRun !== run) return;
+      this.currentRun = undefined;
+      await this.resumeSteering();
+      if (completed) await this.drainFollowUps();
     };
-    this.trackBackground(run.result.then(settled, settled));
+    this.trackBackground(
+      run.result.then(
+        () => settled(true),
+        () => settled(false),
+      ),
+    );
     return run;
   }
 
@@ -402,9 +506,11 @@ export class MaybeCodeApplication {
     return this.goals?.getGoal();
   }
   startGoal(objective: string, budget?: GoalBudget) {
+    if (this.agentMode === "plan") throw new Error("Switch to /mode build to start a goal");
     return this.requireGoals().start(objective, budget);
   }
   resumeGoal() {
+    if (this.agentMode === "plan") throw new Error("Switch to /mode build to resume a goal");
     return this.requireGoals().resume();
   }
   pauseGoal() {
@@ -590,6 +696,7 @@ export class MaybeCodeApplication {
 
   cancel(reason?: string): boolean {
     this.inputEpoch++;
+    this.followUps.clear();
     const request = this.subagents?.isRunning === true;
     if (request) this.trackBackground(this.subagents!.cancel(reason ?? "Cancelled by user"));
     const pending =
@@ -605,7 +712,7 @@ export class MaybeCodeApplication {
   resolveApproval(
     requestId: string,
     decision: ApprovalDecision,
-    options?: PersistentApprovalOptions,
+    options?: ApprovalResolveOptions | ApprovalDenialOptions,
   ): Promise<boolean> {
     const subagent = this.subagents?.resolveApproval(requestId, decision);
     return subagent === undefined
@@ -695,6 +802,8 @@ export class MaybeCodeApplication {
 
   private async closeOnce(): Promise<void> {
     this.closed = true;
+    this.asideCancellation.abort(new RunCancelledError("MaybeCode is closing"));
+    this.followUps.clear();
     this.removeGoalListener?.();
     try {
       if (this.modelUpdate) await Promise.allSettled([this.modelUpdate]);

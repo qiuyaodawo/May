@@ -17,6 +17,8 @@ export interface ContextOptions {
   readonly compactionStrategy?: ContextCompactionStrategy;
   readonly autoCompactionStrategies?: readonly ContextCompactionStrategy[];
   readonly providerNativeAutoCompaction?: boolean;
+  readonly incrementalInstructions?: boolean;
+  readonly emergencyOverflowRecovery?: boolean;
 }
 /** @experimental */
 export type ContextOptionsSource = ContextOptions | ((model: Model) => ContextOptions);

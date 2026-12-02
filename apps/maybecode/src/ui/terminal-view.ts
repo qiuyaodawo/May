@@ -3,6 +3,9 @@ import { omitUndefined } from "@sortedyuan/may/core";
 import type { ApprovalDecision, ApprovalRequest } from "@sortedyuan/may/permissions";
 import {
   Column,
+  ComposerAttachmentBar,
+  ComposerAttachmentManager,
+  detectComposerShellMode,
   Dialog,
   Editor,
   EditorHistory,
@@ -10,11 +13,14 @@ import {
   Panel,
   ScrollView,
   SelectList,
+  Spinner,
   sanitizeTerminalText,
+  type ComposerAttachment,
   type Component,
   type InteractiveComponent,
   type RenderResult,
   type RenderSize,
+  type StatusBarContextUsage,
   type TuiTheme,
   type TerminalImages,
   type PointerEvent,
@@ -32,8 +38,9 @@ import type { MaybeCodeSlashCommandSuggestion } from "../slash-commands.js";
 import type { SessionSummary } from "@sortedyuan/may/session/catalog";
 import type { MaybeCodeModelProfile, MaybeCodeReasoningEffortState } from "../controller.js";
 import { createMaybeCodeKeymap, MAYBECODE_EDITOR_KEYBINDINGS, type MaybeCodeKeymapOptions } from "../keymap.js";
-import { MAYBECODE_DARK_THEME } from "./theme.js";
+import { MAYBECODE_DARK_THEME, MAYBECODE_LIGHT_THEME } from "./theme.js";
 import { MaybeCodeUiActionRegistry } from "./actions.js";
+import { FileMentionController } from "./file-mention-controller.js";
 import { SessionPrompt } from "./session-prompt.js";
 import { ApprovalPrompt, EffortPrompt, McpInputPrompt, ModelPrompt, type PendingApproval } from "./terminal-prompts.js";
 import { FooterView, HeaderView } from "./terminal-chrome.js";
@@ -46,6 +53,7 @@ export interface MaybeCodeTerminalViewOptions {
   readonly images?: TerminalImages;
   readonly store: TranscriptStore;
   readonly workspace: string;
+  readonly mentionFiles?: readonly string[];
   readonly model?: string;
   readonly theme?: TuiTheme;
   readonly toolRenderers?: ToolRendererRegistry;
@@ -53,7 +61,12 @@ export interface MaybeCodeTerminalViewOptions {
   readonly inputHistory?: EditorHistory;
   readonly recordInput?: (value: string) => boolean;
   readonly suggestions?: (input: string) => Promise<readonly MaybeCodeSlashCommandSuggestion[]>;
-  readonly onSubmit: (value: string, accepted?: () => void) => void | Promise<void>;
+  readonly onSubmit: (
+    value: string,
+    accepted?: () => void,
+    attachments?: readonly ComposerAttachment[],
+  ) => void | Promise<void>;
+  readonly onAttachmentsChange?: (attachments: readonly ComposerAttachment[]) => void;
   readonly onCancel?: () => void;
   readonly onInvalidate?: () => void;
 }
@@ -70,14 +83,20 @@ export type ModelDialogAction =
 export class MaybeCodeTerminalView implements InteractiveComponent {
   private readonly focus = new FocusManager();
   private readonly keymap: Keymap;
-  private readonly theme: TuiTheme;
+  private readonly darkTheme: TuiTheme;
+  private readonly lightTheme: TuiTheme = MAYBECODE_LIGHT_THEME;
+  private theme: TuiTheme;
   private readonly transcriptView: TranscriptView;
   private readonly transcript: ScrollView;
   private readonly uiActions: MaybeCodeUiActionRegistry;
   private readonly inputHistory: EditorHistory;
   private readonly editor: Editor;
-  private readonly suggestionList: SelectList<MaybeCodeSlashCommandSuggestion>;
+  private readonly fileMentions: FileMentionController;
+  private readonly attachmentsManager = new ComposerAttachmentManager();
+  private readonly spinner: Spinner;
+  private suggestionList: SelectList<MaybeCodeSlashCommandSuggestion>;
   private suggestions: readonly MaybeCodeSlashCommandSuggestion[] = [];
+  private suggestionMode: "slash" | "mention" | undefined;
   private suggestionsVisible = false;
   private suggestionVersion = 0;
   private submissionTail: Promise<void> | undefined;
@@ -87,6 +106,8 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
   private model: string;
   private workspace: string;
   private gitLabel = "";
+  private contextUsage: StatusBarContextUsage | undefined;
+  private estimatedCostUsd: number | undefined;
   private readonly unsubscribe: () => void;
   private readonly approvalQueue: PendingApproval[] = [];
   private dialog: Dialog | undefined;
@@ -98,8 +119,17 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
   private readonly editorRegion: Component = {
     render: (size) => {
       this.editorSize = size;
+      const shellMode = detectComposerShellMode(this.editor.value);
+      const shellTitle =
+        shellMode === "shell" ? "! Shell" : shellMode === "shell-no-context" ? "!! Shell (no context)" : undefined;
       return new Panel(this.editor, {
-        borderStyle: this.focus.focusedId === "editor" ? this.theme.borderAccent : this.theme.border,
+        ...(shellTitle === undefined ? {} : { title: shellTitle, titleStyle: this.theme.warning }),
+        borderStyle:
+          shellMode !== "none"
+            ? this.theme.warning
+            : this.focus.focusedId === "editor"
+              ? this.theme.borderAccent
+              : this.theme.border,
       }).render(size);
     },
     handlePointer: (event) => {
@@ -139,12 +169,19 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
 
   constructor(private readonly options: MaybeCodeTerminalViewOptions) {
     this.keymap = createMaybeCodeKeymap(options.keymap);
-    this.theme = options.theme ?? MAYBECODE_DARK_THEME;
+    this.darkTheme = options.theme ?? MAYBECODE_DARK_THEME;
+    this.theme = this.darkTheme;
     this.model = options.model ?? "model: unknown";
     this.workspace = options.workspace;
+    this.fileMentions = new FileMentionController(options.workspace, options.mentionFiles);
+    this.spinner = new Spinner({
+      style: this.theme.warning,
+      onTick: () => this.options.onInvalidate?.(),
+    });
     this.transcriptView = new TranscriptView(options.store, {
       ...(options.images ? { images: options.images } : {}),
       theme: this.theme,
+      streamingMarkdown: true,
       assistantLabel: "MaybeCode",
       selectedToolDetailsHint: "Enter details",
       toolDetailsHint: `${this.shortcutHint("app.tools.toggle")} all`,
@@ -177,6 +214,13 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
             const visible = this.transcriptView.toggleReasoning();
             return `Thinking ${visible ? "shown" : "hidden"}`;
           },
+        })
+        .register({
+          id: "theme.toggle",
+          command: "/theme",
+          description: "Switch display theme (/theme [dark|light])",
+          acceptsArguments: true,
+          run: (args) => this.applyThemeCommand(args),
         });
     this.editor = new Editor({
       ...this.editorOptions(),
@@ -184,20 +228,60 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
       placeholder: "Ask MaybeCode…",
       promptStyle: this.theme.accent,
       placeholderStyle: this.theme.dim,
+      onPaste: (text) => this.handleEditorPaste(text),
       onSubmit: (value) => this.submit(value),
       onChange: (value) => this.refreshSuggestions(value),
     });
-    this.suggestionList = new SelectList<MaybeCodeSlashCommandSuggestion>([], {
-      selectedStyle: this.theme.selected,
-      descriptionStyle: this.theme.muted,
-      markerStyle: this.theme.accent,
-      emptyLabel: "No matching commands",
-    });
-    this.suggestionList.setFocused(true);
+    this.suggestionList = this.createSuggestionList();
     this.focus.register("transcript", this.transcript);
     this.focus.register("editor", this.editor);
     this.focus.focus("editor");
     this.unsubscribe = options.store.subscribe(() => options.onInvalidate?.());
+  }
+
+  get currentTheme(): TuiTheme {
+    return this.theme;
+  }
+
+  get attachments(): readonly ComposerAttachment[] {
+    return this.attachmentsManager.list;
+  }
+
+  addImageAttachment(filePath: string): ComposerAttachment {
+    const attachment = this.attachmentsManager.addImagePath(filePath);
+    this.options.onAttachmentsChange?.(this.attachmentsManager.list);
+    this.options.onInvalidate?.();
+    return attachment;
+  }
+
+  removeAttachment(id: string): boolean {
+    const removed = this.attachmentsManager.remove(id);
+    if (removed) {
+      this.options.onAttachmentsChange?.(this.attachmentsManager.list);
+      this.options.onInvalidate?.();
+    }
+    return removed;
+  }
+
+  clearAttachments(): readonly ComposerAttachment[] {
+    const removed = this.attachmentsManager.clear();
+    if (removed.length > 0) {
+      this.options.onAttachmentsChange?.(this.attachmentsManager.list);
+      this.options.onInvalidate?.();
+    }
+    return removed;
+  }
+
+  setContextUsage(usage: StatusBarContextUsage | undefined): void {
+    if (this.disposed) return;
+    this.contextUsage = usage;
+    this.options.onInvalidate?.();
+  }
+
+  setEstimatedCostUsd(costUsd: number | undefined): void {
+    if (this.disposed) return;
+    this.estimatedCostUsd = costUsd;
+    this.options.onInvalidate?.();
   }
 
   render(size: RenderSize): RenderResult {
@@ -446,6 +530,14 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
   setStatus(status: string): void {
     if (this.disposed) return;
     this.status = sanitizeTerminalText(status);
+    if (
+      (!/^error\b/iu.test(this.status) && /running|cancell|delegat/iu.test(this.status)) ||
+      this.options.isRunning?.() === true
+    ) {
+      this.spinner.start();
+    } else {
+      this.spinner.stop();
+    }
     this.options.onInvalidate?.();
   }
 
@@ -539,6 +631,7 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.spinner.dispose();
     this.unsubscribe();
     this.transcript.dispose();
     this.editor.dispose?.();
@@ -564,6 +657,10 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
 
   private renderBase(size: RenderSize): RenderResult {
     const suggestionHeight = this.suggestionsVisible ? Math.min(7, this.suggestions.length + 2) : 0;
+    const attachments = this.attachmentsManager.list;
+    const isActiveRun =
+      (!/^error\b/iu.test(this.status) && /running|cancell|delegat/iu.test(this.status)) ||
+      this.options.isRunning?.() === true;
     this.layout.setItems([
       {
         height: 3,
@@ -576,10 +673,18 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
             {
               height: suggestionHeight,
               component: new Panel(this.suggestionList, {
-                title: " Commands ",
+                title: this.suggestionMode === "mention" ? " Files " : " Commands ",
                 borderStyle: this.theme.border,
                 titleStyle: this.theme.accent,
               }),
+            },
+          ]),
+      ...(attachments.length === 0
+        ? []
+        : [
+            {
+              height: 1,
+              component: new ComposerAttachmentBar(attachments, { theme: this.theme }),
             },
           ]),
       {
@@ -588,18 +693,22 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
       },
       {
         height: 1,
-        component: new FooterView(
-          this.options.permissionMode?.() === "yolo",
-          this.status,
-          this.focus.focusedId,
-          this.transcriptView.toolDetailsMode,
-          this.transcriptView.showReasoning,
-          this.theme,
-          this.shortcutHint("app.reply.start"),
-          this.shortcutHint("app.tools.toggle"),
-          this.shortcutHint("app.thinking.toggle"),
-          this.gitLabel,
-        ),
+        component: new FooterView({
+          yolo: this.options.permissionMode?.() === "yolo",
+          status: this.status,
+          focus: this.focus.focusedId,
+          details: this.transcriptView.toolDetailsMode,
+          reasoning: this.transcriptView.showReasoning,
+          theme: this.theme,
+          replyHint: this.shortcutHint("app.reply.start"),
+          detailsHint: this.shortcutHint("app.tools.toggle"),
+          thinkingHint: this.shortcutHint("app.thinking.toggle"),
+          gitLabel: this.gitLabel,
+          spinner: this.spinner,
+          running: isActiveRun,
+          ...(this.contextUsage === undefined ? {} : { contextUsage: this.contextUsage }),
+          ...(this.estimatedCostUsd === undefined ? {} : { estimatedCostUsd: this.estimatedCostUsd }),
+        }),
       },
     ]);
     return this.layout.render(size);
@@ -680,7 +789,21 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
         return true;
       }
     }
-    if (this.focus.focusedId === "editor" && this.editor.value.startsWith("/")) {
+    if (
+      this.focus.focusedId === "editor" &&
+      stroke.key === "backspace" &&
+      !stroke.ctrl &&
+      !stroke.alt &&
+      !stroke.meta &&
+      this.editor.value === "" &&
+      this.attachmentsManager.count > 0
+    ) {
+      this.attachmentsManager.removeLast();
+      this.options.onAttachmentsChange?.(this.attachmentsManager.list);
+      this.options.onInvalidate?.();
+      return true;
+    }
+    if (this.focus.focusedId === "editor" && (this.editor.value.startsWith("/") || this.suggestionMode === "mention")) {
       if (stroke.key === "escape" && this.suggestionsVisible) {
         this.hideSuggestions();
         return true;
@@ -708,7 +831,7 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
         !stroke.alt &&
         !stroke.meta
       ) {
-        this.completeSuggestion(true);
+        this.completeSuggestion(this.suggestionMode !== "mention");
         return true;
       }
     }
@@ -734,8 +857,12 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
   }
 
   private submit(value: string, completeCommand = true): void {
-    if (this.disposed || value.trim() === "") return;
-    this.inputHistory.record(value);
+    const pendingAttachments = [...this.attachmentsManager.list];
+    if (this.disposed || (value.trim() === "" && pendingAttachments.length === 0)) return;
+    if (value.trim() !== "") {
+      this.fileMentions.recordTextSelections(value);
+      this.inputHistory.record(value);
+    }
     this.editor.setValue("");
     this.hideSuggestions();
     this.setStatus("Running");
@@ -743,7 +870,7 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
     const submit = () =>
       this.disposed || epoch !== this.submissionEpoch
         ? undefined
-        : this.resolveSubmission(value, completeCommand, epoch);
+        : this.resolveSubmission(value, completeCommand, epoch, pendingAttachments);
     const previous = this.submissionTail;
     const pending = (previous ? previous.then(submit) : Promise.resolve(submit()))
       .then(
@@ -763,7 +890,12 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
     this.submissionTail = pending;
   }
 
-  private async resolveSubmission(value: string, completeCommand: boolean, epoch: number): Promise<string | undefined> {
+  private async resolveSubmission(
+    value: string,
+    completeCommand: boolean,
+    epoch: number,
+    attachments: readonly ComposerAttachment[],
+  ): Promise<string | undefined> {
     let submission = value;
     if (completeCommand && value.startsWith("/")) {
       const suggestions = await this.suggestionsFor(value);
@@ -774,37 +906,48 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
     if (uiResult.matched) return uiResult.status;
     this.transcript.scrollToEnd();
     let recorded = false;
+    const displayText =
+      submission.trim() !== "" ? submission : attachments.map((item) => `[image: ${item.label}]`).join(" ");
     const recordAcceptedInput = (): void => {
       if (recorded) return;
       recorded = true;
-      if (this.options.recordInput?.(submission) ?? true) {
-        this.options.store.appendUser(submission);
+      if (this.options.recordInput?.(displayText) ?? true) {
+        this.options.store.appendUser(displayText);
       }
     };
-    await this.options.onSubmit(submission, recordAcceptedInput);
+    await this.options.onSubmit(submission, recordAcceptedInput, attachments.length > 0 ? attachments : undefined);
     recordAcceptedInput();
+    if (this.attachmentsManager.count > 0) this.clearAttachments();
     return undefined;
   }
 
   private refreshSuggestions(value: string): void {
     const version = ++this.suggestionVersion;
-    if (!value.startsWith("/")) {
+    if (value.startsWith("/")) {
+      this.fileMentions.clear();
+      this.suggestionMode = "slash";
+      this.suggestionsFor(value).then(
+        (suggestions) => {
+          if (version !== this.suggestionVersion || value !== this.editor.value) return;
+          this.applySuggestions(suggestions, "slash");
+        },
+        () => {
+          if (version === this.suggestionVersion) this.hideSuggestions();
+        },
+      );
+      return;
+    }
+    const cursorOffset = this.editor.valueCursorOffset;
+    const mention = this.fileMentions.detect(value, cursorOffset);
+    if (mention === undefined) {
       this.hideSuggestions();
       return;
     }
-    void this.suggestionsFor(value).then(
+    this.suggestionMode = "mention";
+    this.fileMentions.suggestions(value, cursorOffset).then(
       (suggestions) => {
         if (version !== this.suggestionVersion || value !== this.editor.value) return;
-        this.suggestions = suggestions;
-        this.suggestionList.setItems(
-          suggestions.map((suggestion) => ({
-            value: suggestion,
-            label: suggestion.label,
-            ...(suggestion.description === undefined ? {} : { description: suggestion.description }),
-          })),
-        );
-        this.suggestionsVisible = suggestions.length > 0;
-        this.options.onInvalidate?.();
+        this.applySuggestions(suggestions, "mention");
       },
       () => {
         if (version === this.suggestionVersion) this.hideSuggestions();
@@ -812,9 +955,33 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
     );
   }
 
+  private applySuggestions(suggestions: readonly MaybeCodeSlashCommandSuggestion[], mode: "slash" | "mention"): void {
+    this.suggestions = suggestions;
+    this.suggestionMode = suggestions.length > 0 ? mode : undefined;
+    this.suggestionList.setItems(
+      suggestions.map((suggestion) => ({
+        value: suggestion,
+        label: suggestion.label,
+        ...(suggestion.description === undefined ? {} : { description: suggestion.description }),
+      })),
+    );
+    this.suggestionsVisible = suggestions.length > 0;
+    this.options.onInvalidate?.();
+  }
+
   private completeSuggestion(execute: boolean): void {
     const selected = this.suggestionList.selectedItem?.value ?? this.suggestions[0];
     if (selected === undefined) return;
+    if (this.suggestionMode === "mention") {
+      const applied = this.fileMentions.applyCompletion(this.editor.value, selected.value);
+      this.hideSuggestions();
+      if (applied !== undefined) {
+        const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+        const cursorGraphemes = [...segmenter.segment(applied.value.slice(0, applied.cursorOffset))].length;
+        this.editor.setValue(applied.value, cursorGraphemes);
+      }
+      return;
+    }
     if (execute) {
       this.hideSuggestions();
       this.editor.setValue("");
@@ -830,9 +997,51 @@ export class MaybeCodeTerminalView implements InteractiveComponent {
 
   private hideSuggestions(): void {
     this.suggestions = [];
+    this.suggestionMode = undefined;
     this.suggestionsVisible = false;
+    this.fileMentions.clear();
     this.suggestionList.setItems([]);
     this.options.onInvalidate?.();
+  }
+
+  private handleEditorPaste(text: string): boolean {
+    const added = this.attachmentsManager.addFromPaste(text);
+    if (added.length === 0) return false;
+    this.options.onAttachmentsChange?.(this.attachmentsManager.list);
+    this.options.onInvalidate?.();
+    return true;
+  }
+
+  private createSuggestionList(): SelectList<MaybeCodeSlashCommandSuggestion> {
+    const list = new SelectList<MaybeCodeSlashCommandSuggestion>(
+      this.suggestions.map((suggestion) => ({
+        value: suggestion,
+        label: suggestion.label,
+        ...(suggestion.description === undefined ? {} : { description: suggestion.description }),
+      })),
+      {
+        selectedStyle: this.theme.selected,
+        descriptionStyle: this.theme.muted,
+        markerStyle: this.theme.accent,
+        emptyLabel: "No matching items",
+      },
+    );
+    list.setFocused(true);
+    return list;
+  }
+
+  private applyThemeCommand(args: readonly string[] = []): string {
+    const target = (args[0] ?? "").trim().toLowerCase();
+    if (args.length > 1 || (target !== "" && target !== "dark" && target !== "light")) {
+      return "Usage: /theme [dark|light]";
+    }
+    const nextMode = target === "" ? (this.theme === this.lightTheme ? "dark" : "light") : target;
+    this.theme = nextMode === "light" ? this.lightTheme : this.darkTheme;
+    this.transcriptView.setTheme(this.theme);
+    this.editor.setStyles({ promptStyle: this.theme.accent, placeholderStyle: this.theme.dim });
+    this.suggestionList = this.createSuggestionList();
+    this.options.onInvalidate?.();
+    return `Theme: ${nextMode}`;
   }
 
   private openCurrentApproval(): void {

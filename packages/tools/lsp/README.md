@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Stdio language server management and seven workspace tools for May. Requires Node >= 22.16.0. Servers run only when explicitly listed in `servers`, and start when first used.
+Stdio language server management and eleven workspace tools for May. Requires Node >= 22.16.0. Servers run only when explicitly listed in `servers`, and start when first used.
 
 ```ts
 import { openCodingExecutionEnvironment } from "@sortedyuan/coding-tools";
@@ -37,9 +37,13 @@ requirements; typescript-language-server 6.0.3 requires Node >= 22.22.2.
 
 Each definition accepts `command`, `args`, `languages` (languageId to extension array), `settings`, `initializationOptions`, and `env`. Built-in definitions can be overridden field by field. New ids require `command` and `languages`. Duplicate extensions are rejected. Host npm servers are resolved from the workspace first, then PATH; Windows global npm `.cmd` launchers are resolved to their package's JavaScript entry point without invoking a shell. Container servers must be installed in the image. Container npm entry points inside the workspace use mapped paths and the image's `node`.
 
-Tools: `lsp_diagnostics`, `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_document_symbols`, `lsp_workspace_symbols`, and `lsp_rename`. Positions accept `path`, a one-based `line`, and exactly one of `symbol` (optional one-based `occurrence`) or a one-based UTF-16 `column`. Workspace symbols require `language` (configured server id) and `query`. References accept `includeDeclaration`, default false. Rename requires `newName`.
+The tools are `lsp_diagnostics`, `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_document_symbols`, `lsp_workspace_symbols`, `lsp_rename`, `lsp_implementation`, `lsp_code_actions`, `lsp_call_hierarchy`, and `lsp_formatting`. Positions accept `path`, a one-based `line`, and exactly one of `symbol` (optional one-based `occurrence`) or a one-based UTF-16 `column`. Workspace symbols require `language` (configured server id) and `query`. References accept `includeDeclaration`, default false. Rename requires `newName`.
+
+Call hierarchy accepts `direction: "incoming"` or `"outgoing"`. Code actions accept `preview: true` for text-change previews. Formatting previews accept `tabSize` and `insertSpaces`, defaulting to 2 and `true`. The preview tools leave the workspace untouched. References and rename can return `completenessWarning` when a bounded same-language text search finds additional occurrences.
 
 Diagnostics carry `complete`, `pending`, `unknown`, or `unavailable` status. Only a report associated with the requested document version receives `complete`. Servers publishing unversioned diagnostics receive `unknown`, with a timestamp. In particular, typescript-language-server 6.0.3 publishes unversioned diagnostics. Feedback errors are returned as `unavailable` after the edit succeeds. Caller cancellation remains an error. Feedback includes error and warning diagnostics by default.
+
+Edit feedback waits up to `inlineDiagnosticsMs` (default 250) before returning `pending`. Retrieve completed feedback with `lsp_diagnostics` and `deferred: true`, or call `takeDeferredDiagnostics(path, signal)`. Feedback drops superseded edits and reports newly introduced diagnostics. A regular `lsp_diagnostics` call returns the current full report within its result limit.
 
 For rename approvals call `createRenamePreview(manager, input, toolCallId, signal)`, then execute the tool with the same input and `toolCallId`. The preview uses presentation kind `maybecode.lsp-rename-preview`; its per-file changes come from coding-tools. Hosts can provide a `WorkspaceFileGuard` through manager options or `createLspTools(manager, { guard })`. The tool uses `runMany` to protect every changed file together. A file change after planning raises `LspRenameConflictError` before any file is written. Plans accept text edits only, at most 100 files and 5000 edits. Rename transactions are durably recorded under `dataDirectory/lsp-rename/<workspace SHA-256>.json`. Opening a manager recovers an interrupted transaction before returning. `status()` reports recovery, progress, errors, bounded protocol logs, stderr and resolved commands.
 

@@ -4,7 +4,8 @@ export interface MaybeCodeUiAction {
   readonly id: string;
   readonly command: `/${string}`;
   readonly description: string;
-  readonly run: () => string;
+  readonly acceptsArguments?: boolean;
+  readonly run: (args?: readonly string[]) => string;
 }
 
 export type MaybeCodeUiCommandResult =
@@ -47,9 +48,10 @@ export class MaybeCodeUiActionRegistry {
     const [command = "", ...arguments_] = input.trim().split(/\s+/u);
     const action = this.commands.get(command.toLowerCase());
     if (action === undefined) return { matched: false };
-    return arguments_.length === 0
-      ? { matched: true, status: action.run() }
-      : { matched: true, status: `Usage: ${action.command}` };
+    if (arguments_.length === 0 || action.acceptsArguments === true) {
+      return { matched: true, status: action.run(arguments_) };
+    }
+    return { matched: true, status: `Usage: ${action.command}` };
   }
 
   suggestions(input: string): readonly MaybeCodeSlashCommandSuggestion[] {

@@ -1,5 +1,9 @@
 import { createParser } from "eventsource-parser";
 
+export function isLoopbackURL(url: string): boolean {
+  return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+}
+
 /** @experimental */
 export async function* readSseData(
   response: Response,

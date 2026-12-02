@@ -54,16 +54,20 @@ dependencies in the image or workspace. See [LSP tools](../../../packages/tools/
 request starts it again.
 Omitting `lsp` or setting it to `false` disables its tools. Configured servers
 provide diagnostics, definition, references, hover, document symbols, workspace
-symbols, and rename. Positions use one-based lines and UTF-16 columns, or an
-exact symbol with an optional occurrence. Rename approval displays all changed
-files; changes after approval planning cause a conflict before writing.
+symbols, implementation, code actions, call hierarchy, formatting preview, and rename.
+Positions use one-based lines and UTF-16 columns, or an exact symbol with an optional
+occurrence. References and rename include textual completeness warnings when cold server
+indexing misses workspace matches. Rename approval displays all changed files; changes
+after approval planning cause a conflict before writing.
 
 Edit and write return diagnostics by default; `lsp.editDiagnostics: false`
-disables that feedback. Only `complete` with no items confirms no reported
-problems for the current version. `pending` awaits diagnostics, `unknown` has
-unversioned diagnostics, and `unavailable` reports a feedback error after the
-file write succeeded. `lsp_diagnostics` requests updated results. Sub-Agent roles
-can select registered `lsp_*` and host `web_search` factories; team worktrees
+disables that feedback. When a shorter `inlineDiagnosticsMs` window is configured,
+edit feedback can return `pending` immediately while diagnostics finish in the background
+with staleness and deduplication tracking (`takeDeferredDiagnostics`). Only `complete`
+with no items confirms no reported problems for the current version. `pending` awaits
+diagnostics, `unknown` has unversioned diagnostics, and `unavailable` reports a feedback
+error after the file write succeeded. `lsp_diagnostics` requests updated results. Sub-Agent
+roles can select registered `lsp_*` and host `web_search` factories; team worktrees
 have independent execution environments and language-server managers.
 
 ## Start the application
@@ -82,10 +86,21 @@ From the May repository root, run:
 pnpm maybecode
 ```
 
-This package script builds before starting. For a browser interface, follow the
+This package script builds before starting. Use `--ui inline` to keep settled
+conversation blocks in the terminal's native scrollback buffer instead of the
+alternate screen. For a browser interface, follow the
 [Web UI procedure](web-ui.md#start-a-standalone-maybecode-web-host) to generate
 `MAYBECODE_CONTROL_TOKEN` and start `pnpm maybecode --ui web`.
 Check the displayed workspace and model before submitting a task.
+
+For noninteractive scripts and CI workflows, use `maybecode run [options] [prompt]`
+or `-p` / `--print <prompt>`. Both accept piped stdin (or `-p -`), `--format text|json`
+(JSONL event stream), `--worktree [name]` (detached Git worktree), `--max-steps`,
+`--continue` / `--resume`, and `--yolo`. Without `--yolo`, an unapproved tool request
+fails with exit code `1` instead of waiting for interactive input. For IDE and editor
+integration over stdio JSON-RPC, run `maybecode acp`; protocol output stays strictly
+on `stdout` while console logs are redirected to `stderr`, supporting session lifecycle,
+`build`/`plan` modes, and `_session/steering`.
 
 ## First-run setup
 
@@ -230,14 +245,28 @@ approval category.
 
 Ordinary input cancels the current operation, waits for cancellation, and starts
 the new request in the same Session. `/steer <message>` waits for the current Step,
-including tools and approvals, before delivering additional input. Messages are
-saved and delivered in received order. Idle steering starts a Run; input remaining
-after completion or a host yield starts after the active operation finishes.
+including tools and approvals, before delivering additional input. `/queue <message>`
+adds a non-destructive follow-up message that starts automatically in FIFO order after
+the active Run settles cleanly (`/queue list` and `/queue clear` inspect or clear
+pending follow-ups). Messages are saved and delivered in received order. Idle steering
+starts a Run; input remaining after completion or a host yield starts after the active
+operation finishes.
 
-`/stop` and the Web cancel control cancel active work and queued input. `Ctrl+C`
-without a text selection does the same in a terminal. Cancelled steering remains
-in history and requires a new submission to execute. The retained TUI and Web UI
-provide these controls.
+`/mode [build|plan]` and `/plan [on|off|show|exit]` switch the Session between
+implementation and planning modes. In `plan` mode, workspace writes are restricted to
+the Session's plan file (`.may/plans/<sessionId>.md`) while read-only tools remain
+available. `/btw <question>` answers a side question against the current Session context
+without mutating conversation history. Project and user Markdown templates under
+`<workspace>/.may/commands/**/*.md` and `~/.may/commands/**/*.md` register custom slash
+commands (subdirectories map to `dir:name`, supporting `$ARGUMENTS`, `$1`–`$9`, and
+workspace-confined `@path` file inlining). `/export [markdown|json] [--sanitize] [path]`
+exports the Session transcript atomically; `--sanitize` replaces message text and tool
+payloads with hashed redaction markers while preserving structure.
+
+`/stop` and the Web cancel control cancel active work, pending steering, and queued
+follow-up input. `Ctrl+C` without a text selection does the same in a terminal.
+Cancelled steering remains in history and requires a new submission to execute. The
+retained TUI and Web UI provide these controls.
 
 ## Browse MaybeCode conversations
 
@@ -265,10 +294,22 @@ work or exits an idle interface. The input editor supports `Ctrl+A`, `Ctrl+X`, a
 line boundaries. Typing or pasting replaces selected text. Dragging at a viewport
 edge scrolls while selecting. Copies preserve indentation and line breaks.
 
-`Ctrl+G D` toggles tool details; `Ctrl+G T` toggles reasoning. The leader sequence
-waits without a deadline and preserves reading position. Escape, focus changes,
-mouse navigation, or a dialog ends the sequence. `MAY_TUI_LEADER` sets one modified
-leader key; avoid conflicts with editor and terminal shortcuts.
+`Ctrl+G D` toggles tool details; `Ctrl+G T` toggles reasoning. Consecutive read-only
+exploration tool calls (`read`, `glob`, `grep`, `fetch`, `web_search`) collapse into an
+expandable summary group while pending approvals, failed tools, and interactive questions
+stay visible outside collapsed groups. Code blocks, file previews, and diffs render with
+syntax highlighting and intra-line diff emphasis; streaming Markdown holds back partial
+trailing markers to reduce flicker. `/theme [dark|light]` switches between dark and light
+terminal themes, and the status bar displays workspace/branch state, context token usage,
+and an activity spinner.
+
+The retained input editor folds large pastes (`>= 3` lines or `> 150` characters) into
+atomic `[Pasted ~N lines]` chips (pasting the identical text again expands it inline),
+provides fuzzy `@path#start-end` file mention completion, turns pasted local image paths
+into removable multimodal attachment chips, and highlights `!` / `!!` shell prefixes.
+The leader sequence waits without a deadline and preserves reading position. Escape,
+focus changes, mouse navigation, or a dialog ends the sequence. `MAY_TUI_LEADER` sets
+one modified leader key; avoid conflicts with editor and terminal shortcuts.
 
 `MAY_CLIPBOARD` accepts `auto` (local system clipboard), `system`, `osc52`, or
 `disabled`. Over SSH, select `osc52`, allow terminal clipboard writes, and use

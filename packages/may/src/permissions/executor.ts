@@ -17,11 +17,13 @@ import {
 import { PermissionDeniedError, PermissionExecutorClosedError } from "./errors.js";
 import type {
   ApprovalDecision,
+  ApprovalDenialOptions,
   ApprovalRequest,
   ApprovalResolveOptions,
   CreatePermissionRuleOptions,
   PermissionCheck,
   PermissionDecision,
+  PermissionDenial,
   PermissionEvent,
   PermissionEventPayload,
   PermissionEventSink,
@@ -89,7 +91,8 @@ export class PermissionToolExecutor implements ToolExecutor {
       this.throwIfClosed();
       throwIfAborted(execution.context.signal);
 
-      if (outcome.decision === "deny") throw new PermissionDeniedError(check.tool.name);
+      if (outcome.decision === "deny")
+        throw new PermissionDeniedError(check.tool.name, omitUndefined({ reason: outcome.reason }));
       const rules = await this.matchingRules(check, outcome, definitionKey);
       this.checkExecution(check);
       await this.rejectDenied(check, outcome, rules);
@@ -106,7 +109,7 @@ export class PermissionToolExecutor implements ToolExecutor {
         } else if (!granted) {
           const approval = await this.waitForApproval(check, outcome, definitionKey);
           if (approval.decision === "deny") {
-            throw new PermissionDeniedError(execution.tool.name);
+            throw new PermissionDeniedError(execution.tool.name, omitUndefined({ feedback: approval.feedback }));
           }
           await this.recheckApproval(check, outcome, definitionKey, approval);
           if (approval.decision === "allow-session" && outcome.grantKey !== undefined) {
@@ -194,7 +197,11 @@ export class PermissionToolExecutor implements ToolExecutor {
     this.eventSink = sink;
   }
 
-  async resolve(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean> {
+  async resolve(
+    requestId: string,
+    decision: ApprovalDecision,
+    options?: ApprovalResolveOptions | ApprovalDenialOptions,
+  ): Promise<boolean> {
     if (
       decision !== "allow" &&
       decision !== "allow-session" &&
@@ -222,8 +229,14 @@ export class PermissionToolExecutor implements ToolExecutor {
       );
     }
 
+    let feedback: string | undefined;
+    if (decision === "deny" && options !== undefined && "feedback" in options && options.feedback !== undefined) {
+      if (typeof options.feedback !== "string") throw new TypeError("Approval feedback must be a string");
+      feedback = options.feedback.trim() === "" ? undefined : options.feedback;
+    }
     pending.resolving = true;
-    return this.resolvePending(requestId, decision, pending, options);
+    const persistent = options !== undefined && "createdBy" in options ? options : undefined;
+    return this.resolvePending(requestId, decision, pending, persistent, feedback);
   }
 
   async createRule(check: PermissionCheck, options: CreatePermissionRuleOptions): Promise<PersistentPermissionRule> {
@@ -390,6 +403,7 @@ export class PermissionToolExecutor implements ToolExecutor {
     decision: ApprovalDecision,
     pending: PendingApproval,
     options: ApprovalResolveOptions | undefined,
+    feedback: string | undefined,
   ): Promise<boolean> {
     try {
       this.checkExecution(pending.request);
@@ -415,12 +429,12 @@ export class PermissionToolExecutor implements ToolExecutor {
           ruleId = rule.id;
         }
       }
-      await this.emit({ type: "approval.resolved", requestId, decision });
+      await this.emit({ type: "approval.resolved", requestId, decision, ...omitUndefined({ feedback }) });
       this.checkExecution(pending.request);
       if (this.pending.get(requestId) !== pending) return false;
       this.pending.delete(requestId);
       pending.removeAbortListener();
-      pending.resolve(omitUndefined({ decision, ruleId }));
+      pending.resolve(omitUndefined({ decision, ruleId, feedback }));
       return true;
     } catch (error) {
       if (this.pending.get(requestId) === pending) {
@@ -583,14 +597,17 @@ interface NormalizedDecision {
   grantKey?: string;
   persistent?: { readonly scopeId: string; readonly description: string };
   requireApproval: boolean;
+  reason?: string;
 }
 
-interface ApprovalResolution {
+/** @experimental */
+export interface ApprovalResolution {
   readonly decision: ApprovalDecision;
   readonly ruleId?: string;
+  readonly feedback?: string;
 }
 
-function normalizeDecision(value: PermissionDecision): NormalizedDecision {
+function normalizeDecision(value: PermissionDecision | PermissionDenial): NormalizedDecision {
   if (value === "allow" || value === "deny" || value === "ask") {
     return { decision: value, requireApproval: false };
   }
@@ -599,6 +616,11 @@ function normalizeDecision(value: PermissionDecision): NormalizedDecision {
     value !== null &&
     (value.decision === "ask" || value.decision === "allow" || value.decision === "deny")
   ) {
+    if ("reason" in value && value.decision === "deny") {
+      if (typeof value.reason !== "string" || value.reason.trim() === "") throw new TypeError("Invalid denial reason");
+      return { decision: "deny", reason: value.reason, requireApproval: false };
+    }
+    if (!("grantKey" in value)) throw new TypeError("Invalid permission decision");
     if (typeof value.grantKey !== "string" || value.grantKey.trim() === "") {
       throw new TypeError("Invalid session grant key");
     }
@@ -696,6 +718,7 @@ function immutableCheck(check: PermissionCheck): PermissionCheck {
         description: check.tool.description,
         inputSchema: structuredClone(check.tool.inputSchema),
         permissionVersion: check.tool.permissionVersion,
+        workspaceEffect: check.tool.workspaceEffect,
       }),
     ),
     input: freezeToolInput(structuredClone(check.input)),
@@ -703,8 +726,15 @@ function immutableCheck(check: PermissionCheck): PermissionCheck {
   });
 }
 
-function validateRuleOptions(options: ApprovalResolveOptions | undefined): asserts options is ApprovalResolveOptions {
-  if (options === undefined || options.createdBy.trim() === "") {
+function validateRuleOptions(
+  options: ApprovalResolveOptions | ApprovalDenialOptions | undefined,
+): asserts options is ApprovalResolveOptions {
+  if (
+    options === undefined ||
+    !("createdBy" in options) ||
+    typeof options.createdBy !== "string" ||
+    options.createdBy.trim() === ""
+  ) {
     throw new TypeError("Persistent permission rules require a trusted createdBy identity");
   }
   if (

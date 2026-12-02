@@ -1,9 +1,10 @@
 import type { Component, RenderResult, RenderSize } from "../component.js";
 import { Markdown } from "../markdown.js";
+import { StreamingMarkdown } from "../streaming-markdown.js";
 import type { TerminalImages } from "../images.js";
 import { Stack } from "../stack.js";
 import { sanitizeTerminalText, Text } from "../text.js";
-import { DEFAULT_DARK_THEME, styleText, type TuiTheme } from "../theme.js";
+import { DEFAULT_DARK_THEME, resolveSyntaxTheme, styleText, type TuiTheme } from "../theme.js";
 import { renderTextDocument } from "../text-selection.js";
 import type {
   ApprovalTranscriptItem,
@@ -19,6 +20,7 @@ interface TranscriptItemViewOptions {
   readonly images?: TerminalImages;
   readonly showReasoning: boolean;
   readonly showToolDetails: boolean;
+  readonly streamingMarkdown: boolean;
   readonly selected: boolean;
   readonly maximumToolOutputCharacters: number;
   readonly theme: TuiTheme;
@@ -93,6 +95,7 @@ function normalizeOptions(options: TranscriptViewOptions): TranscriptItemViewOpt
     ...(options.images ? { images: options.images } : {}),
     showReasoning: options.showReasoning ?? true,
     showToolDetails: options.showToolDetails ?? false,
+    streamingMarkdown: options.streamingMarkdown ?? false,
     selected: options.selected ?? false,
     maximumToolOutputCharacters: options.maximumToolOutputCharacters ?? 8_000,
     theme: options.theme ?? DEFAULT_DARK_THEME,
@@ -130,19 +133,26 @@ function renderAssistantView(
           styleText(sanitizeTerminalText(options.assistantLabel), options.theme.assistantLabel),
       ),
     );
+    const syntaxTheme = resolveSyntaxTheme(options.theme);
+    const createMarkdown = (text: string, sourceId: string): Component =>
+      options.streamingMarkdown && item.status === "streaming"
+        ? new StreamingMarkdown(text, {
+            theme: options.theme.markdown,
+            syntaxTheme,
+            sourceId,
+            streaming: true,
+          })
+        : new Markdown(text, { theme: options.theme.markdown, syntaxTheme, sourceId });
     if (item.content?.some((part) => part.type === "image")) {
       for (const [index, part] of item.content.entries()) {
-        if (part.type === "text")
-          children.push(
-            new Markdown(part.text, { theme: options.theme.markdown, sourceId: `${item.id}:text:${index}` }),
-          );
+        if (part.type === "text") children.push(createMarkdown(part.text, `${item.id}:text:${index}`));
         else if (part.type === "image")
           children.push(
             options.images?.component(part.source, `${item.id}:image:${index}`) ??
               new Text("图片附件：宿主未配置 TerminalImages。"),
           );
       }
-    } else children.push(new Markdown(value, { theme: options.theme.markdown, sourceId: `${item.id}:text:0` }));
+    } else children.push(createMarkdown(value, `${item.id}:text:0`));
   }
   if (item.status === "interrupted") children.push(new Text("Reply interrupted", { style: options.theme.warning }));
   return new Stack(children).render(size);

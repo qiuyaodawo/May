@@ -384,7 +384,9 @@ function validPayload(event: Record<string, unknown>): boolean {
     case "approval.resolved":
       return (
         typeof event.requestId === "string" &&
-        ["allow", "allow-session", "allow-persistent", "deny"].includes(String(event.decision))
+        ["allow", "allow-session", "allow-persistent", "deny"].includes(String(event.decision)) &&
+        (event.feedback === undefined ||
+          (event.decision === "deny" && typeof event.feedback === "string" && event.feedback.trim() !== ""))
       );
     case "approval.cancelled":
       return typeof event.requestId === "string";

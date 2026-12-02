@@ -176,6 +176,8 @@ export class MaybeCodeWebCommands {
             (parsed.definition.name === "/help" ||
               parsed.definition.name === "/status" ||
               parsed.definition.name === "/steer" ||
+              parsed.definition.name === "/queue" ||
+              parsed.definition.name === "/btw" ||
               parsed.definition.name === "/stop" ||
               (parsed.definition.name === "/delegations" &&
                 (arguments_.length === 0 || ["show", "tools", "notifications"].includes(arguments_[0]!))) ||

@@ -21,7 +21,8 @@ test("parses MaybeCode startup options", () => {
     ui: "retained",
   });
   assert.equal(parseMaybeCodeArgs(["--ui", "retained"]).ui, "retained");
-  assert.throws(() => parseMaybeCodeArgs(["--ui", "classic"]), /--ui must be "retained" or "web"/);
+  assert.equal(parseMaybeCodeArgs(["--ui", "inline"]).ui, "inline");
+  assert.throws(() => parseMaybeCodeArgs(["--ui", "classic"]), /--ui must be "retained", "inline", or "web"/);
   assert.equal(parseMaybeCodeArgs([]).autoResume, false);
   assert.equal(parseMaybeCodeArgs(["--continue"]).autoResume, true);
   assert.throws(() => parseMaybeCodeArgs(["--continue", "--resume", "abc"]), /cannot be used together/);

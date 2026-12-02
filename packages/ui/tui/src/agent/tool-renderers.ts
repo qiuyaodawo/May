@@ -2,6 +2,8 @@ import { sanitizeTerminalText } from "../text.js";
 import { stripVTControlCharacters } from "node:util";
 import type { TextDocumentLine } from "../text-selection.js";
 import { styleText, type TuiTheme } from "../theme.js";
+import { highlightSyntax, inferSyntaxLanguageFromPath } from "../syntax-highlight.js";
+import { renderHighlightedDiff, type RenderDiffOptions } from "../diff-highlight.js";
 import { decodeToolChangePreviewPresentation, type ToolChangePreview } from "@sortedyuan/coding-tools/change-preview";
 import type { ToolPresentationProjection, ToolPresentationProjector, ToolTranscriptItem } from "./transcript-store.js";
 
@@ -177,7 +179,7 @@ const readRenderer = documentRenderer((item, options) => {
   if (options.expanded) {
     const content = stringField(output, "content");
     if (content !== undefined && content !== "") {
-      appendOutput(lines, content, options, options.theme.toolOutput, true, start ?? 1);
+      appendOutput(lines, content, options, options.theme.toolOutput, true, start ?? 1, path);
     }
   } else if (total !== undefined) {
     const count = start === undefined || end === undefined ? 0 : Math.max(0, end - start + 1);
@@ -208,7 +210,7 @@ const fileChangeRenderer = documentRenderer((item, options) => {
 
   if (preview?.status === "ready") {
     if (options.expanded && preview.diff !== "") {
-      lines.push(...renderDiff(preview.diff, options.theme));
+      lines.push(...renderDiff(preview.diff, options.theme, { path: preview.path, intraLine: true }));
     } else {
       const hint = options.detailsHint === undefined ? "" : ` · ${options.detailsHint}`;
       lines.push(copyLine(styleText(`  └─ ${preview.kind}${hint}`, options.theme.muted), 5, 5 + preview.kind.length));
@@ -242,7 +244,8 @@ const renameRenderer = documentRenderer((item, options) => {
   for (const preview of presentation?.type === "rename" ? presentation.previews : []) {
     lines.push(copyLine(styleText(`  ${sanitizeTerminalText(preview.path)}`, options.theme.toolTitle), 2));
     if (preview.status === "ready") {
-      if (options.expanded) lines.push(...renderDiff(preview.diff, options.theme));
+      if (options.expanded)
+        lines.push(...renderDiff(preview.diff, options.theme, { path: preview.path, intraLine: true }));
       else lines.push(copyLine(styleText(`  +${preview.additions} -${preview.deletions}`, options.theme.muted), 2));
     } else lines.push(copyLine(styleText(`  ${sanitizeTerminalText(preview.reason)}`, options.theme.warning), 2));
   }
@@ -309,6 +312,7 @@ function appendOutput(
   outputStyle = options.theme.toolOutput,
   forceExpanded = false,
   numberFrom?: number,
+  filePath?: string,
 ): void {
   const safe = sanitizeTerminalText(value).replace(/\s+$/gu, "");
   if (safe === "") return;
@@ -316,12 +320,23 @@ function appendOutput(
   const limitedCharacters = truncateCharacters(safe, options.maximumOutputCharacters);
   const allLines = limitedCharacters.split("\n");
   const displayed = allLines.slice(0, maximumLines);
+  const language = inferSyntaxLanguageFromPath(filePath);
+  const highlighted =
+    language === undefined
+      ? undefined
+      : highlightSyntax(displayed.join("\n"), {
+          language,
+          theme: options.theme,
+          baseStyle: outputStyle,
+        });
   const numberWidth = String((numberFrom ?? 1) + allLines.length - 1).length;
   for (const [index, line] of displayed.entries()) {
     const label = numberFrom === undefined ? "" : `${String(numberFrom + index).padStart(numberWidth)} │ `;
-    lines.push(
-      copyLine(`${styleText("  │", options.theme.border)} ${styleText(label + line, outputStyle)}`, 4 + label.length),
-    );
+    const styledBody =
+      highlighted === undefined
+        ? styleText(label + line, outputStyle)
+        : `${styleText(label, options.theme.muted)}${highlighted[index] ?? styleText(line, outputStyle)}`;
+    lines.push(copyLine(`${styleText("  │", options.theme.border)} ${styledBody}`, 4 + label.length));
   }
   const omittedLines = allLines.length - displayed.length;
   if (omittedLines > 0) {
@@ -360,20 +375,8 @@ function appendFailure(
 }
 
 /** @experimental */
-export function renderDiff(diff: string, theme: TuiTheme): TextDocumentLine[] {
-  return sanitizeTerminalText(diff)
-    .split("\n")
-    .map((line) => {
-      const style =
-        line.startsWith("+++") || line.startsWith("---") || line.startsWith("@@")
-          ? theme.muted
-          : line.startsWith("+")
-            ? theme.diffAdded
-            : line.startsWith("-")
-              ? theme.diffRemoved
-              : theme.diffContext;
-      return copyLine(`${styleText("  │", theme.border)} ${styleText(line, style)}`, 4);
-    });
+export function renderDiff(diff: string, theme: TuiTheme, options: RenderDiffOptions = {}): TextDocumentLine[] {
+  return renderHighlightedDiff(diff, theme, options);
 }
 
 function copyLine(value: string, start = 0, end = stripVTControlCharacters(value).length): TextDocumentLine {

@@ -28,6 +28,11 @@ export interface ApprovalResolveOptions {
   readonly expiresAt?: number;
 }
 
+/** @experimental */
+export interface ApprovalDenialOptions {
+  readonly feedback?: string;
+}
+
 /** @public */
 export type PersistentApprovalOptions = ApprovalResolveOptions;
 
@@ -38,13 +43,24 @@ export interface CreatePermissionRuleOptions extends ApprovalResolveOptions {
 
 /** @public */
 export interface PermissionCheck {
-  readonly tool: ToolDefinition & { readonly permissionVersion?: string };
+  readonly tool: ToolDefinition & {
+    readonly permissionVersion?: string;
+    readonly workspaceEffect?: "read" | "write";
+  };
   readonly input: unknown;
   readonly context: ToolExecutionContext;
 }
 
 /** @public */
-export type PermissionPolicy = (check: PermissionCheck) => PermissionDecision | Promise<PermissionDecision>;
+export type PermissionPolicy = (
+  check: PermissionCheck,
+) => PermissionDecision | PermissionDenial | Promise<PermissionDecision | PermissionDenial>;
+
+/** @experimental */
+export interface PermissionDenial {
+  readonly decision: "deny";
+  readonly reason: string;
+}
 
 /** @public */
 export interface ApprovalRequest extends PermissionCheck {
@@ -65,6 +81,7 @@ export type PermissionEventPayload =
       type: "approval.resolved";
       requestId: string;
       decision: ApprovalDecision;
+      feedback?: string;
     }
   | { type: "approval.cancelled"; requestId: string; reason?: string }
   | { type: "rule.created"; rule: PersistentPermissionRule }

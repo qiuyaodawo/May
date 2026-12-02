@@ -56,6 +56,28 @@ export interface DesktopSessionBootstrap {
   readonly uiState: Readonly<Record<string, string>>;
 }
 
+export interface DesktopConfigStatus {
+  readonly exists: boolean;
+  readonly configPath: string;
+}
+
+export interface DesktopOnboardingConfigInput {
+  readonly adapter:
+    | "openai-responses"
+    | "openai-chat-completions"
+    | "anthropic-messages"
+    | "google-gemini"
+    | "deepseek-chat"
+    | "kimi-chat"
+    | "zhipu-chat";
+  readonly baseURL: string;
+  readonly model: string;
+  readonly credentialMode: "env" | "key";
+  readonly apiKeyEnv?: string;
+  readonly apiKey?: string;
+  readonly profileName?: string;
+}
+
 export interface DesktopBridgeApi {
   readonly platform: string;
   bootstrap(): Promise<DesktopSessionBootstrap>;
@@ -84,6 +106,8 @@ export interface DesktopBridgeApi {
   openInFolder(workspaceId: string): Promise<void>;
   resolveDroppedPaths(paths: readonly string[]): Promise<readonly DroppedFileEntry[]>;
   notify(payload: DesktopNotificationPayload): Promise<void>;
+  getConfigStatus?(): Promise<DesktopConfigStatus>;
+  saveInitialConfig?(input: DesktopOnboardingConfigInput): Promise<DesktopConfigStatus>;
   windowAction(action: "minimize" | "maximize" | "close"): Promise<void>;
   onRuntimeChange(listener: (states: readonly WorkspaceRuntimeSummary[]) => void): () => void;
   onFocusWorkspace(listener: (workspaceId: string) => void): () => void;

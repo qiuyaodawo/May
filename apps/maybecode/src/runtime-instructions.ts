@@ -7,6 +7,7 @@ export interface MaybeCodeRuntimeEnvironment {
   readonly options: MaybeCodeApplicationOptions;
   readonly historicalSource?: string;
   readonly historicalBranch: boolean;
+  readonly agentModeInstructions?: () => string;
 }
 
 export function maybeCodeRuntimeInstructions(environment: MaybeCodeRuntimeEnvironment, tools: Iterable<Tool>): string {

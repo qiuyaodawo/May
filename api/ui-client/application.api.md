@@ -79,6 +79,8 @@ export interface ApplicationUiOptions {
     // (undocumented)
     readonly interactionCommands?: readonly string[];
     // (undocumented)
+    readonly onApprovalFeedback?: (requestId: string, decision: "allow" | "allow-session" | "allow-persistent" | "deny", feedback: string) => void | Promise<void>;
+    // (undocumented)
     readonly panels?: () => Promise<readonly UiPanel[]>;
     // (undocumented)
     readonly permissionActor?: () => string;
@@ -93,7 +95,7 @@ export interface ApplicationUiOptions {
     // (undocumented)
     readonly readMedia?: MediaReader;
     // (undocumented)
-    readonly submit?: (text: string) => Promise<UiReceipt | undefined>;
+    readonly submit?: (text: string, attachments?: readonly UiImageAttachmentInput[]) => Promise<UiReceipt | undefined>;
     // (undocumented)
     readonly workspace?: () => Promise<UiWorkspaceGit | undefined>;
     // (undocumented)

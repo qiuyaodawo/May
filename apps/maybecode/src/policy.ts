@@ -1,11 +1,66 @@
 import type { PermissionCheck, PermissionDecision, PermissionPolicy } from "@sortedyuan/may/permissions";
 import { resolveWritableWorkspacePath } from "@sortedyuan/coding-tools";
 import { realpath } from "node:fs/promises";
-import { dirname, relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 
 const CASE_INSENSITIVE_PLATFORM = process.platform === "win32" || process.platform === "darwin";
 
 export type MaybeCodePermissionMode = "default" | "yolo";
+
+const PLAN_READ_TOOLS = new Set([
+  "read",
+  "glob",
+  "grep",
+  "fetch",
+  "web_search",
+  "skill_read",
+  "session_history",
+  "session_history_search",
+  "session_history_read",
+  "get_context_remaining",
+  "get_goal",
+  "lsp_diagnostics",
+  "lsp_definition",
+  "lsp_references",
+  "lsp_hover",
+  "lsp_document_symbols",
+  "lsp_workspace_symbols",
+  "lsp_implementation",
+  "lsp_code_actions",
+  "lsp_call_hierarchy",
+  "lsp_formatting",
+]);
+
+async function checkPlanToolAllowed(
+  workspace: string,
+  planPath: string,
+  name: string,
+  input: unknown,
+): Promise<string | undefined> {
+  if (PLAN_READ_TOOLS.has(name)) return undefined;
+  const path = stringField(input, "path");
+  const normalizedPlan = planPath.replace(/\\/gu, "/");
+  if ((name === "write" || name === "edit") && path !== undefined) {
+    const target = await resolveWritableWorkspacePath(workspace, path);
+    const root = await realpath(workspace);
+    if (
+      target.relative === normalizedPlan &&
+      relative(root, target.absolute) === relative(root, resolve(root, planPath))
+    )
+      return undefined;
+  }
+  return `Plan mode permits workspace changes only to ${planPath}. Switch with /mode build or /plan exit.`;
+}
+
+export async function enforcePlanTool(
+  workspace: string,
+  planPath: string,
+  name: string,
+  input: unknown,
+): Promise<void> {
+  const reason = await checkPlanToolAllowed(workspace, planPath, name, input);
+  if (reason !== undefined) throw new Error(reason);
+}
 
 export function parsePermissionMode(value: unknown): MaybeCodePermissionMode {
   if (value === "default" || value === "yolo") return value;
@@ -17,11 +72,18 @@ export function createCodingPermissionPolicy(
     readonly mode?: () => MaybeCodePermissionMode;
     readonly readOnly?: boolean;
     readonly policy?: PermissionPolicy;
+    readonly planPath?: () => string | undefined;
+    readonly workspace?: string;
     readonly persistent?: { readonly workspace: string; readonly scopeId: string };
   } = {},
 ): PermissionPolicy {
   const policy = options.policy ?? defaultCodingPermission;
   return async (check) => {
+    const planPath = options.planPath?.();
+    if (planPath !== undefined && options.workspace !== undefined) {
+      const planDenial = await checkPlanToolAllowed(options.workspace, planPath, check.tool.name, check.input);
+      if (planDenial !== undefined) return { decision: "deny", reason: planDenial };
+    }
     if (
       options.readOnly &&
       ![
@@ -32,6 +94,10 @@ export function createCodingPermissionPolicy(
         "lsp_hover",
         "lsp_document_symbols",
         "lsp_workspace_symbols",
+        "lsp_implementation",
+        "lsp_code_actions",
+        "lsp_call_hierarchy",
+        "lsp_formatting",
         "glob",
         "grep",
         "skill_read",
@@ -67,6 +133,17 @@ export function createCodingPermissionPolicy(
           grantKey: `network:${origin}`,
           persistent: { scopeId: options.persistent.scopeId, description: `network · ${origin}` },
         };
+      }
+    }
+    if (options.persistent && ["delete", "move", "apply_patch"].includes(check.tool.name)) {
+      const root = await realpath(options.persistent.workspace);
+      const rules = await resolveWritableWorkspacePath(options.persistent.workspace, ".may/permission-rules.json");
+      const rulesLower = relative(root, rules.absolute).replace(/\\/gu, "/").toLowerCase();
+      const candidatePaths = extractMutationToolPaths(check.tool.name, check.input);
+      for (const candidate of candidatePaths) {
+        const target = await resolveWritableWorkspacePath(options.persistent.workspace, candidate);
+        const targetLower = relative(root, target.absolute).replace(/\\/gu, "/").toLowerCase();
+        if (isProtectedRulesPath(targetLower, rulesLower)) return "deny";
       }
     }
     if (options.persistent && ["read", "edit", "write", "grep", "glob"].includes(check.tool.name)) {
@@ -105,15 +182,18 @@ export function createCodingPermissionPolicy(
         }
       }
     }
-    const asks =
-      decision === "ask" ||
-      (typeof decision === "object" &&
+    if (options.mode?.() === "yolo") {
+      if (decision === "ask") return "allow";
+      if (
+        typeof decision === "object" &&
         decision !== null &&
         decision.decision === "ask" &&
         typeof decision.grantKey === "string" &&
-        decision.grantKey.trim() !== "");
-    if (options.mode?.() === "yolo" && asks && !(typeof decision === "object" && decision.requireApproval)) {
-      return typeof decision === "object" ? { ...decision, decision: "allow" } : "allow";
+        decision.grantKey.trim() !== "" &&
+        !decision.requireApproval
+      ) {
+        return { ...decision, decision: "allow" };
+      }
     }
     return decision;
   };
@@ -129,6 +209,10 @@ function defaultCodingPermission(check: PermissionCheck): PermissionDecision {
       "lsp_hover",
       "lsp_document_symbols",
       "lsp_workspace_symbols",
+      "lsp_implementation",
+      "lsp_code_actions",
+      "lsp_call_hierarchy",
+      "lsp_formatting",
       "glob",
       "grep",
       "skill_read",
@@ -183,6 +267,33 @@ function defaultCodingPermission(check: PermissionCheck): PermissionDecision {
 
 function isProtectedRulesPath(targetLower: string, rulesLower: string): boolean {
   return targetLower === rulesLower || targetLower.startsWith(`${rulesLower}.`);
+}
+
+function extractMutationToolPaths(toolName: string, input: unknown): readonly string[] {
+  if (toolName === "delete") {
+    const path = stringField(input, "path");
+    return path === undefined ? [] : [path];
+  }
+  if (toolName === "move") {
+    const from = stringField(input, "from");
+    const to = stringField(input, "to");
+    return [from, to].filter((value): value is string => value !== undefined);
+  }
+  if (toolName === "apply_patch") {
+    const patch = stringField(input, "patch");
+    if (patch === undefined) return [];
+    const paths = new Set<string>();
+    for (const match of patch.matchAll(/^(?:---|\+\+\+)\s+(?:[ab]\/)?([^\t\r\n]+)/gmu)) {
+      const candidate = match[1]?.trim();
+      if (candidate !== undefined && candidate !== "" && candidate !== "/dev/null") paths.add(candidate);
+    }
+    for (const match of patch.matchAll(/^diff --git a\/([^\r\n]+?) b\/([^\r\n]+)/gmu)) {
+      if (match[1]) paths.add(match[1].trim());
+      if (match[2]) paths.add(match[2].trim());
+    }
+    return [...paths];
+  }
+  return [];
 }
 
 function searchTargetsProtectedRules(

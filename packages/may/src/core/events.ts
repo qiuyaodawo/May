@@ -6,6 +6,7 @@ export interface SerializedError {
   name: string;
   message: string;
   code?: string;
+  feedback?: string;
 }
 
 /** @experimental */
@@ -102,6 +103,9 @@ export function serializeError(error: unknown): SerializedError {
 
     if ("code" in error && typeof error.code === "string") {
       result.code = error.code;
+    }
+    if (result.code === "PERMISSION_DENIED" && "feedback" in error && typeof error.feedback === "string") {
+      result.feedback = error.feedback;
     }
 
     return result;

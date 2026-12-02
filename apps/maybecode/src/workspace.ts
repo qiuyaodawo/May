@@ -38,7 +38,8 @@ import type {
 import { GOAL_STATE_KEY } from "@sortedyuan/may/goals";
 import type {
   ApprovalDecision,
-  PersistentApprovalOptions,
+  ApprovalDenialOptions,
+  ApprovalResolveOptions,
   PermissionCheck,
   CreatePermissionRuleOptions,
 } from "@sortedyuan/may/permissions";
@@ -68,6 +69,7 @@ import { unknownReasoningEffort, withModelConfiguration } from "./model-transiti
 import { workspaceForkPoints } from "./session-navigation.js";
 import { readWorkspaceChanges } from "./workspace-changes.js";
 import { MaybeCodeWorkspaceMcp } from "./workspace-mcp.js";
+import type { MaybeCodeAgentMode } from "./agent-mode.js";
 
 export interface MaybeCodeModelConfiguration {
   readonly model: Model;
@@ -650,6 +652,37 @@ export class MaybeCodeWorkspace implements MaybeCodeController {
     return this.mcp.unwatchMcpResource(serverId, uri);
   }
 
+  get agentMode(): MaybeCodeAgentMode {
+    return this.application.agentMode;
+  }
+
+  setAgentMode(mode: MaybeCodeAgentMode): Promise<void> {
+    this.assertNoWorkspaceOperation();
+    return this.transition((app) => app.setAgentMode(mode));
+  }
+
+  askAside(question: string, signal?: AbortSignal): Promise<string> {
+    this.assertNoWorkspaceOperation();
+    return this.application.askAside(question, signal);
+  }
+
+  enqueueFollowUp(message: string) {
+    this.assertNoWorkspaceOperation();
+    return this.application.enqueueFollowUp(message);
+  }
+
+  listFollowUps() {
+    return this.application.listFollowUps();
+  }
+
+  cancelFollowUp(id?: string): boolean {
+    return this.application.cancelFollowUp(id);
+  }
+
+  clearFollowUps(): void {
+    this.application.clearFollowUps();
+  }
+
   async submit(options: SessionSubmitOptions): Promise<MaybeCodeRun> {
     this.assertNoWorkspaceOperation();
     const controller = new AbortController();
@@ -713,7 +746,7 @@ export class MaybeCodeWorkspace implements MaybeCodeController {
   resolveApproval(
     requestId: string,
     decision: ApprovalDecision,
-    options?: PersistentApprovalOptions,
+    options?: ApprovalResolveOptions | ApprovalDenialOptions,
   ): Promise<boolean> {
     return this.manager.resolveApproval(requestId, decision, options);
   }

@@ -127,7 +127,7 @@ export interface UiChoice {
 export class UiClient {
     constructor(baseUrl?: string, request?: typeof fetch);
     // (undocumented)
-    command(name: string, args?: Record<string, string>, targetId?: string | null): Promise<void>;
+    command(name: string, args?: Record<string, string>, targetId?: string | null, options?: UiCommandOptions): Promise<void>;
     // (undocumented)
     complete(text: string): Promise<{
         hostId: string;
@@ -179,7 +179,9 @@ export interface UiClientState {
 export interface UiCommand {
     // (undocumented)
     readonly args: Readonly<Record<string, string>>;
+    readonly attachments?: readonly UiImageAttachmentInput[];
     readonly expectedActiveId?: string;
+    readonly feedback?: string;
     // (undocumented)
     readonly hostId: string;
     // (undocumented)
@@ -190,6 +192,14 @@ export interface UiCommand {
     readonly targetId: string | null;
     // (undocumented)
     readonly version: 1;
+}
+
+// @public (undocumented)
+export interface UiCommandOptions {
+    // (undocumented)
+    readonly attachments?: readonly UiImageAttachmentInput[];
+    // (undocumented)
+    readonly feedback?: string;
 }
 
 // @public (undocumented)
@@ -216,6 +226,8 @@ export interface UiCompletion {
 export interface UiContextUsage {
     // (undocumented)
     readonly compacting?: boolean;
+    // (undocumented)
+    readonly estimatedCostUsd?: number;
     // (undocumented)
     readonly maxTokens?: number;
     // (undocumented)
@@ -373,6 +385,16 @@ export interface UiHost {
     snapshot(selectedId?: string): Promise<UiSnapshot>;
     // (undocumented)
     subscribe(listener: () => void): () => void;
+}
+
+// @public (undocumented)
+export interface UiImageAttachmentInput {
+    // (undocumented)
+    readonly data: string;
+    // (undocumented)
+    readonly filename?: string;
+    // (undocumented)
+    readonly mimeType: string;
 }
 
 // @public (undocumented)

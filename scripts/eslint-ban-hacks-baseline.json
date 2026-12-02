@@ -72,7 +72,6 @@
     "apps/maybecode/src/onboarding.ts": 10,
     "apps/maybecode/src/plugins/application.ts": 3,
     "apps/maybecode/src/plugins/instructions.ts": 1,
-    "apps/maybecode/src/run.ts": 2,
     "apps/maybecode/src/search.ts": 1,
     "apps/maybecode/src/slash-command-execution.ts": 10,
     "apps/maybecode/src/slash-command-suggestions.ts": 3,
@@ -191,7 +190,7 @@
     "packages/tools/lsp/src/manager.ts": 16,
     "packages/tools/lsp/src/presets.ts": 1,
     "packages/tools/lsp/src/rename-transaction.ts": 4,
-    "packages/ui/client/src/application.ts": 17,
+    "packages/ui/client/src/application.ts": 12,
     "packages/ui/client/src/client.ts": 2,
     "packages/ui/client/src/projection.ts": 1,
     "packages/ui/client/src/reading.ts": 3,
@@ -216,9 +215,7 @@
     "packages/ui/web/src/components.ts": 1,
     "packages/ui/web/src/index.ts": 3,
     "packages/ui/web/src/inspector.ts": 1,
-    "packages/ui/web/src/markdown.ts": 13,
-    "packages/ui/web/src/navigation.ts": 1,
-    "packages/ui/web/src/reading.ts": 4
+    "packages/ui/web/src/navigation.ts": 1
   },
   "testPromiseSetTimeout": {
     "apps/maybeclaw/test/gateway-management.test.mjs": [

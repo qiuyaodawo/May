@@ -84,6 +84,7 @@ export async function consumeEvents(
           event.event.type === "run.cancelled"
         ) {
           view.setStatus(app.isRunning ? "Delegating" : "Ready");
+          await refreshContextUsage(app, view, isClosing);
         }
         if (event.event.type === "run.failed") view.setStatus(`Error: ${event.event.error.message}`);
       }
@@ -145,8 +146,12 @@ export async function consumeEvents(
           },
         );
       } else if (event.type === "mcp.interaction.settled") interactions.get(event.requestId)?.abort();
+      if (event.type === "context.compacted") {
+        await refreshContextUsage(app, view, isClosing);
+      }
       if (event.type === "model.changed") {
         await refreshModelLabel(view, app);
+        await refreshContextUsage(app, view, isClosing);
       }
       if (event.type === "session.changed" && event.resumed) {
         const history = await app.history();
@@ -189,6 +194,30 @@ export async function consumeEvents(
     for (const controller of interactions.values()) controller.abort();
     await Promise.all(approvals);
     if (approvalErrors.length) throw new AggregateError(approvalErrors, "MaybeCode approval operations failed");
+  }
+}
+
+async function refreshContextUsage(
+  app: MaybeCodeController,
+  view: MaybeCodeTerminalView,
+  isClosing: () => boolean,
+): Promise<void> {
+  if (isClosing()) return;
+  try {
+    const inspection = await app.inspectContext();
+    if (
+      !isClosing() &&
+      inspection !== undefined &&
+      inspection.contextWindowTokens !== undefined &&
+      inspection.contextWindowTokens > 0
+    ) {
+      view.setContextUsage({
+        usedTokens: inspection.effectiveTokens,
+        maxTokens: inspection.contextWindowTokens,
+      });
+    }
+  } catch {
+    // Context inspection is best-effort for status bar updates.
   }
 }
 

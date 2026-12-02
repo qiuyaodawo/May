@@ -141,6 +141,22 @@ declared support or store request content or credentials.
 Provider IDs come from configuration and do not participate in adapter lookup.
 A model profile may override the provider's default adapter.
 
+## Offline model catalog and request recovery
+
+`lookupModelCatalogEntry(providerId, modelId)` and
+`resolveModelPricing(providerId, modelId)` read a snapshot of six provider
+families. The built-in model registry fills missing limits from this catalog.
+May uses the snapshot's token prices as an estimate when the host has supplied
+neither pricing nor an authoritative provider cost. Set `options.tokenPrices`
+on a model profile or provider connection to supply different rates.
+
+`withModelRetry()` retries ordinary API failures within `maxAttempts`.
+Network outage errors use `maxNetworkOutageMs` (default 30 seconds) and
+`networkRetryMaxDelayMs` (default 8 seconds). Provider-native context compaction
+uses the same retry configuration. `withModelFallback(primary, backups)` tries
+ordered backups on retryable failures before model content becomes visible.
+`cooldownMs` delays returning to the primary after it fails.
+
 ## Custom adapters
 
 Registries are ordinary instances; there is no process-global registry.

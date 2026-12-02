@@ -63,6 +63,8 @@ export interface SystemMessage {
 export interface UserMessage {
   role: "user";
   content: ContentPart[];
+  /** Marks a chronological host instruction update in the active context. */
+  readonly hostInstructionDelta?: true;
 }
 
 /** @public */

@@ -11,7 +11,8 @@ export type OpenAIChatCompletionsReasoningEffort = string;
 /** @experimental */
 export interface OpenAIChatCompletionsModelOptions {
   webSearch?: false | WebSearchOptions;
-  apiKey: string;
+  apiKey?: string;
+  allowEmptyApiKey?: boolean;
   model: string;
   baseURL?: string;
   maxOutputTokens?: number;

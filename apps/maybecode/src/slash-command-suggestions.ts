@@ -7,6 +7,7 @@ import {
   reasoningEffortDescription,
   type MaybeCodeSlashCommandSuggester,
 } from "./slash-commands.js";
+import { visibleCustomCommands } from "./workflow-commands.js";
 
 export function createMaybeCodeSlashCommandSuggester(
   controller: MaybeCodeController,
@@ -28,8 +29,23 @@ export function createMaybeCodeSlashCommandSuggester(
     return cachedSessions;
   };
 
-  return maybeCodeSlashCommands.createSuggester(async (argumentInput) => {
+  const suggestBuiltIns = maybeCodeSlashCommands.createSuggester(async (argumentInput) => {
     const { definition, invokedAs: command, argumentPrefix } = argumentInput;
+    const workflowChoices: Record<string, readonly string[]> = {
+      "/mode": ["build", "plan"],
+      "/plan": ["on", "off", "show", "exit"],
+      "/queue": ["list", "clear", "cancel"],
+      "/export": ["markdown", "json", "--sanitize"],
+    };
+    const choices = workflowChoices[definition.name];
+    if (choices) {
+      return choices
+        .filter((value) => value.startsWith(argumentPrefix))
+        .map((value) => ({
+          value: `${command} ${value}`,
+          label: value,
+        }));
+    }
     if (definition?.name === "/delegations") {
       const match = /^notifications\s+(\S*)$/u.exec(argumentPrefix);
       if (match)
@@ -142,4 +158,13 @@ export function createMaybeCodeSlashCommandSuggester(
 
     return [];
   });
+  return async (input) => {
+    const builtIns = await suggestBuiltIns(input);
+    if (!input.startsWith("/") || /\s/u.test(input)) return builtIns;
+    const commands = await visibleCustomCommands(controller.workspace);
+    const custom = commands
+      .filter((command) => command.name.startsWith(input.toLowerCase()))
+      .map(({ name, description }) => ({ value: name, label: name, description }));
+    return [...builtIns, ...custom];
+  };
 }

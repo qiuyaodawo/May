@@ -4,6 +4,8 @@
 
 ```ts
 
+import type { CallHierarchyIncomingCall } from 'vscode-languageserver-protocol';
+import type { CallHierarchyOutgoingCall } from 'vscode-languageserver-protocol';
 import type { CodingExecutionEnvironment } from '@sortedyuan/coding-tools';
 import type { TextEdit } from 'vscode-languageserver-protocol';
 import type { Tool } from '@sortedyuan/may/core';
@@ -101,7 +103,11 @@ export interface LanguageServerManager {
         readonly newName: string;
     }, plan: RenamePlan): void;
     // (undocumented)
+    callHierarchy(position: SymbolPosition, direction: LspCallDirection, signal: AbortSignal): Promise<LspCallHierarchy>;
+    // (undocumented)
     close(): Promise<void>;
+    // (undocumented)
+    codeActions(position: SymbolPosition, preview: boolean, signal: AbortSignal): Promise<LspCodeActionList>;
     // (undocumented)
     definition(position: SymbolPosition, signal: AbortSignal): Promise<readonly LspLocation[]>;
     // (undocumented)
@@ -113,7 +119,14 @@ export interface LanguageServerManager {
     // (undocumented)
     readonly fileFeedback: WorkspaceFileFeedback;
     // (undocumented)
+    formatting(path: string, options: {
+        readonly tabSize: number;
+        readonly insertSpaces: boolean;
+    }, signal: AbortSignal): Promise<LspFormattingPreview>;
+    // (undocumented)
     hover(position: SymbolPosition, signal: AbortSignal): Promise<HoverText>;
+    // (undocumented)
+    implementation(position: SymbolPosition, signal: AbortSignal): Promise<LocationList>;
     // (undocumented)
     planRename(position: SymbolPosition, newName: string, signal: AbortSignal): Promise<RenamePlan>;
     // (undocumented)
@@ -122,6 +135,8 @@ export interface LanguageServerManager {
     restart(serverId: string): Promise<void>;
     // (undocumented)
     status(): readonly LanguageServerStatus[];
+    // (undocumented)
+    takeDeferredDiagnostics(path: string, signal: AbortSignal): Promise<FileDiagnostics>;
     // (undocumented)
     takeRename(toolCallId: string, input: SymbolPosition & {
         readonly newName: string;
@@ -142,6 +157,8 @@ export interface LanguageServerManagerOptions {
     readonly execution: CodingExecutionEnvironment;
     // (undocumented)
     readonly guard?: WorkspaceFileGuard;
+    // (undocumented)
+    readonly inlineDiagnosticsMs?: number;
     // (undocumented)
     readonly maxDiagnostics?: number;
     // (undocumented)
@@ -193,11 +210,56 @@ export interface LanguageServerStatus {
 // @public (undocumented)
 export interface LocationList {
     // (undocumented)
+    readonly completenessWarning?: string;
+    // (undocumented)
     readonly locations: readonly LspLocation[];
     // (undocumented)
     readonly serverBusy?: ServerBusy;
     // (undocumented)
     readonly truncated: boolean;
+}
+
+// @public (undocumented)
+export type LspCallDirection = "incoming" | "outgoing";
+
+// @public (undocumented)
+export interface LspCallHierarchy {
+    // (undocumented)
+    readonly items: readonly {
+        readonly name: string;
+        readonly location: LspLocation;
+        readonly calls: readonly {
+            readonly name: string;
+            readonly location: LspLocation;
+            readonly fromRanges: (CallHierarchyIncomingCall | CallHierarchyOutgoingCall)["fromRanges"];
+        }[];
+    }[];
+    // (undocumented)
+    readonly truncated: boolean;
+}
+
+// @public (undocumented)
+export interface LspCodeActionList {
+    // (undocumented)
+    readonly actions: readonly {
+        readonly title: string;
+        readonly kind?: string;
+        readonly preferred?: boolean;
+        readonly disabled?: string;
+        readonly hasCommand: boolean;
+        readonly files?: readonly ToolChangePreview[];
+        readonly previewError?: string;
+    }[];
+    // (undocumented)
+    readonly truncated: boolean;
+}
+
+// @public (undocumented)
+export interface LspFormattingPreview {
+    // (undocumented)
+    readonly edits: readonly TextEdit[];
+    // (undocumented)
+    readonly preview?: ToolChangePreview;
 }
 
 // @public (undocumented)
@@ -289,6 +351,8 @@ export interface RenameFile {
 // @public (undocumented)
 export interface RenameOutput {
     // (undocumented)
+    readonly completenessWarning?: string;
+    // (undocumented)
     readonly diagnostics: Readonly<Record<string, FileDiagnostics>>;
     // (undocumented)
     readonly files: readonly {
@@ -300,6 +364,8 @@ export interface RenameOutput {
 // @public (undocumented)
 export interface RenamePlan {
     // (undocumented)
+    readonly completenessWarning?: string;
+    // (undocumented)
     readonly files: readonly RenameFile[];
     // (undocumented)
     readonly newName: string;
@@ -307,6 +373,8 @@ export interface RenamePlan {
 
 // @public (undocumented)
 export interface RenamePreview {
+    // (undocumented)
+    readonly completenessWarning?: string;
     // (undocumented)
     readonly files: readonly ToolChangePreview[];
     // (undocumented)

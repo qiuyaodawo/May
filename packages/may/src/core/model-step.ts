@@ -19,6 +19,11 @@ export interface ModelStepHost {
   requireReconciliation(): void;
 }
 
+export interface ModelAttemptProgress {
+  attempts: number;
+  retryWaitMs: number;
+}
+
 export function createModelRequest(
   snapshot: ContextSnapshot,
   tools: ToolRegistry,
@@ -47,6 +52,7 @@ export async function consumeModel(
   emit: (event: MayEventPayload) => void,
   modelSpan: TraceSpan | undefined,
   recordRequest: ModelRequestSink | undefined,
+  progress: ModelAttemptProgress,
 ): Promise<{ message: AssistantMessage; usage?: Usage; cost?: UsageCost }> {
   let completed: AssistantMessage | undefined;
   let usage: Usage | undefined;
@@ -55,8 +61,7 @@ export async function consumeModel(
   const started = performance.now();
   let content = false;
   let text = false;
-  let attempts = 0;
-  let retryWaitMs = 0;
+  const previousAttempts = progress.attempts;
   const observer = createModelAttemptObserver(
     omitUndefined({
       tracer: host.tracer,
@@ -64,8 +69,8 @@ export async function consumeModel(
       modelCallId,
       attributes: { ...modelConfigurationTraceAttributes(host.model), "may.run.id": runId, "may.step": step },
       onRetryWait(durationMs: number) {
-        retryWaitMs += durationMs;
-        setTraceAttributes(modelSpan, { "may.model.retry_wait_ms": retryWaitMs });
+        progress.retryWaitMs += durationMs;
+        setTraceAttributes(modelSpan, { "may.model.retry_wait_ms": progress.retryWaitMs });
       },
       onContent(kind: "text" | "reasoning" | "tool" | "other") {
         if (!content) {
@@ -84,8 +89,8 @@ export async function consumeModel(
       observer.retryWait?.(durationMs);
     },
     start(attempt: number) {
-      attempts += 1;
-      return observer.start(attempt);
+      progress.attempts += 1;
+      return observer.start(previousAttempts + attempt);
     },
   };
   let singleAttempt: ReturnType<typeof attemptObserver.start> | undefined;
@@ -148,8 +153,8 @@ export async function consumeModel(
           modelSpan,
           "may.model.retry",
           omitUndefined({
-            "may.model.retry.attempt": event.attempt,
-            "may.model.retry.max_attempts": event.maxAttempts,
+            "may.model.retry.attempt": previousAttempts + event.attempt,
+            "may.model.retry.max_attempts": previousAttempts + event.maxAttempts,
             "may.model.retry.delay_ms": event.delayMs,
             "error.type": event.error.name,
             "error.code": event.error.code,
@@ -158,8 +163,8 @@ export async function consumeModel(
         emit({
           type: "model.retrying",
           step,
-          attempt: event.attempt,
-          maxAttempts: event.maxAttempts,
+          attempt: previousAttempts + event.attempt,
+          maxAttempts: previousAttempts + event.maxAttempts,
           delayMs: event.delayMs,
           error: event.error,
         });
@@ -202,7 +207,7 @@ export async function consumeModel(
       ...modelConfigurationTraceAttributes(host.model),
       "may.model.has_content": content,
       "may.model.has_text": text,
-      "may.model.attempts": attempts,
+      "may.model.attempts": progress.attempts,
       "may.model.usage_available": usage !== undefined,
       ...usageTraceAttributes(usage, "may.model"),
       "may.model.completed": responseCompleted,

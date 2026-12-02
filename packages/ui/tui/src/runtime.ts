@@ -1,6 +1,7 @@
 import type { KeyStroke } from "./keybindings/index.js";
 import type { InteractiveComponent, PointerEvent, RenderResult, RenderSize } from "./component.js";
 import type { TerminalWriter } from "./renderer.js";
+import { createTuiRenderer, InlineRenderer, type TuiRenderMode } from "./inline-renderer.js";
 import type { TerminalImageSupport } from "./image-support.js";
 
 /** @experimental */
@@ -25,7 +26,8 @@ export interface RuntimeRenderer {
 /** @experimental */
 export interface TuiRuntimeOptions {
   readonly terminal: RuntimeTerminal;
-  readonly renderer: RuntimeRenderer;
+  readonly renderer?: RuntimeRenderer;
+  readonly renderMode?: TuiRenderMode;
   readonly root: InteractiveComponent;
   readonly alternateScreen?: boolean;
   readonly onError?: (error: unknown) => void;
@@ -38,6 +40,7 @@ export interface TuiRuntimeOptions {
 export class TuiRuntime {
   private readonly terminal: RuntimeTerminal;
   private readonly renderer: RuntimeRenderer;
+  readonly renderMode: TuiRenderMode;
   private root: InteractiveComponent;
   private readonly alternateScreen: boolean;
   private readonly onError: (error: unknown) => void;
@@ -50,9 +53,10 @@ export class TuiRuntime {
 
   constructor(options: TuiRuntimeOptions) {
     this.terminal = options.terminal;
-    this.renderer = options.renderer;
+    this.renderMode = options.renderMode ?? (options.renderer instanceof InlineRenderer ? "inline" : "fullscreen");
+    this.renderer = options.renderer ?? createTuiRenderer(options.terminal, { mode: this.renderMode });
     this.root = options.root;
-    this.alternateScreen = options.alternateScreen ?? true;
+    this.alternateScreen = options.alternateScreen ?? this.renderMode === "fullscreen";
     this.onError =
       options.onError ??
       ((error) => {

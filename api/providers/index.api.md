@@ -21,6 +21,7 @@ import { ModelRequest } from '@sortedyuan/may/core';
 import { ModelStreamOptions } from '@sortedyuan/may/core';
 import type { ProviderConfig } from '@sortedyuan/may/config';
 import { ResolveProviderOptions } from '@sortedyuan/may/config';
+import { TokenPrices } from '@sortedyuan/may/core';
 import { Tool } from '@sortedyuan/may/core';
 import type { ToolDefinition } from '@sortedyuan/may/core';
 import { ToolUsageError } from '@sortedyuan/may/core';
@@ -80,6 +81,8 @@ export interface AnthropicModelOptions {
     apiVersion?: string;
     // (undocumented)
     baseURL?: string;
+    // (undocumented)
+    cachePolicy?: CachePolicy;
     // (undocumented)
     fetch?: typeof globalThis.fetch;
     // (undocumented)
@@ -153,12 +156,35 @@ export type AnthropicThinkingConfig = {
 export function assertModelRequestValid(request: ModelRequest, capabilities: ModelCapabilities, options?: ModelRequestValidationOptions): ModelRequestValidationResult;
 
 // @public (undocumented)
+export const BUILTIN_MODEL_CATALOG: readonly ModelCatalogEntry[];
+
+// @public (undocumented)
 export function builtinAdapterCapabilities(adapter: string): ModelCapabilityFields;
 
 // @public (undocumented)
 export interface BuiltinProviderAdapterRegistryOptions extends CapabilityValidatedModelOptions {
     // (undocumented)
     readonly fetch?: typeof globalThis.fetch;
+}
+
+// @public (undocumented)
+export type CacheBreakpoint = "last-tool" | "system" | "conversation";
+
+// @public (undocumented)
+export type CachePolicy = "auto" | "off";
+
+// @public (undocumented)
+export interface CachePolicyInput {
+    // (undocumented)
+    readonly adapter: string;
+    // (undocumented)
+    readonly hasConversation: boolean;
+    // (undocumented)
+    readonly hasSystem: boolean;
+    // (undocumented)
+    readonly hasTools: boolean;
+    // (undocumented)
+    readonly policy: CachePolicy;
 }
 
 // @public (undocumented)
@@ -186,6 +212,8 @@ export class CapabilityValidatedModel implements Model {
     stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
     // (undocumented)
     get supportsRequestRecording(): boolean;
+    // (undocumented)
+    get tokenPrices(): Model["tokenPrices"];
 }
 
 // @public (undocumented)
@@ -206,6 +234,9 @@ export type CapabilityValue<T = ModelCapabilityDeclaration> = {
     readonly status: "unknown";
     readonly source: "unknown";
 };
+
+// @public (undocumented)
+export function compileCachePolicy(input: CachePolicyInput): readonly CacheBreakpoint[];
 
 // @public (undocumented)
 export function connectionIdentity(selection: ProviderModelSelection): string;
@@ -258,6 +289,27 @@ export type DeepSeekReasoningEffort = string;
 
 // @public (undocumented)
 export function defaultShouldRetryModelError(error: unknown): boolean;
+
+// @public (undocumented)
+export class FallbackModel implements Model {
+    constructor(primary: Model, backups: readonly Model[], options?: FallbackModelOptions);
+    // (undocumented)
+    readonly limits: Model["limits"];
+    // (undocumented)
+    readonly reportsAttempts = true;
+    // (undocumented)
+    stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
+    // (undocumented)
+    readonly supportsRequestRecording: boolean;
+}
+
+// @public (undocumented)
+export interface FallbackModelOptions {
+    // (undocumented)
+    readonly cooldownMs?: number;
+    // (undocumented)
+    readonly shouldFallback?: (error: unknown) => boolean;
+}
 
 // @public (undocumented)
 export const GEMINI_MODEL_STATE_TYPE = "google-gemini.content.v1";
@@ -506,6 +558,9 @@ export interface KimiThinkingConfig {
     type: "enabled" | "disabled";
 }
 
+// @public (undocumented)
+export function lookupModelCatalogEntry(providerId: string, modelId: string): ModelCatalogEntry | undefined;
+
 export { MODEL_CAPABILITY_KEYS }
 
 // @public (undocumented)
@@ -609,6 +664,28 @@ export interface ModelCapabilityVerificationRecord {
 }
 
 // @public (undocumented)
+export interface ModelCatalogEntry {
+    // (undocumented)
+    readonly contextWindowTokens: number;
+    // (undocumented)
+    readonly defaultOutputTokens?: number;
+    // (undocumented)
+    readonly maxOutputTokens: number;
+    // (undocumented)
+    readonly modelId: string;
+    // (undocumented)
+    readonly pricing: Readonly<TokenPrices>;
+    // (undocumented)
+    readonly providerId: string;
+    // (undocumented)
+    readonly reasoning: boolean;
+    // (undocumented)
+    readonly tools: boolean;
+    // (undocumented)
+    readonly vision: boolean;
+}
+
+// @public (undocumented)
 export interface ModelProfileSelector {
     // (undocumented)
     readonly model?: string;
@@ -680,7 +757,9 @@ export class OpenAIChatCompletionsModel extends OpenAICompatibleChatModel {
 // @public (undocumented)
 export interface OpenAIChatCompletionsModelOptions {
     // (undocumented)
-    apiKey: string;
+    allowEmptyApiKey?: boolean;
+    // (undocumented)
+    apiKey?: string;
     // (undocumented)
     baseURL?: string;
     // (undocumented)
@@ -731,7 +810,9 @@ export class OpenAICompatibleChatModel implements Model {
 // @public (undocumented)
 export interface OpenAICompatibleChatModelOptions {
     // (undocumented)
-    apiKey: string;
+    allowEmptyApiKey?: boolean;
+    // (undocumented)
+    apiKey?: string;
     // (undocumented)
     baseURL?: string;
     // (undocumented)
@@ -1142,6 +1223,9 @@ export interface ResolveModelCapabilitiesOptions {
     readonly refresh?: boolean;
 }
 
+// @public (undocumented)
+export function resolveModelPricing(providerId: string, modelId: string): Readonly<TokenPrices> | undefined;
+
 // @public
 export class RetryingModel implements Model {
     constructor(model: Model, options?: RetryingModelOptions);
@@ -1161,6 +1245,8 @@ export class RetryingModel implements Model {
     stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
     // (undocumented)
     get supportsRequestRecording(): boolean;
+    // (undocumented)
+    get tokenPrices(): Model["tokenPrices"];
 }
 
 // @public (undocumented)
@@ -1169,6 +1255,8 @@ export interface RetryingModelOptions {
     readonly jitterRatio?: number;
     readonly maxAttempts?: number;
     readonly maxDelayMs?: number;
+    readonly maxNetworkOutageMs?: number;
+    readonly networkRetryMaxDelayMs?: number;
     readonly random?: () => number;
     // (undocumented)
     readonly shouldRetry?: (error: unknown, context: ModelRetryContext) => boolean;
@@ -1250,6 +1338,9 @@ export interface WebSearchOptions {
     // (undocumented)
     readonly version?: "web_search_20250305" | "web_search_20260209" | "web_search_20260318";
 }
+
+// @public (undocumented)
+export function withModelFallback(primary: Model, backups: readonly Model[], options?: FallbackModelOptions): Model;
 
 // @public (undocumented)
 export function withModelRetry(model: Model, options?: RetryingModelOptions): Model;

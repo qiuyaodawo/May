@@ -41,6 +41,7 @@ export function createWriteTool(options: WriteToolOptions): Tool<WriteToolInput,
   return {
     name: "write",
     description: "Create or overwrite a UTF-8 text file inside the workspace.",
+    workspaceEffect: "write",
     inputSchema: {
       type: "object",
       properties: {

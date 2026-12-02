@@ -1,5 +1,6 @@
 import type { Context, ContextSnapshot } from "./context.js";
-import { createModelRequest, consumeModel } from "./model-step.js";
+import { createModelRequest, consumeModel, type ModelAttemptProgress } from "./model-step.js";
+import { recoverModelOverflow } from "./overflow-recovery.js";
 import { resolveRunBudget, RunBudgetMeter, RunBudgetExceededError, type RunBudget } from "./budget.js";
 import {
   ConcurrentRunError,
@@ -89,6 +90,15 @@ export interface MayOptions {
   /** Host-only routing labels, captured once before each Run/continue. */
   toolScope?: () => Readonly<Record<string, string>>;
   context: Context;
+  recoverContextOverflow?: (
+    targetRatio: number,
+    options: {
+      readonly runId: string;
+      readonly step: number;
+      readonly signal: AbortSignal;
+      readonly originalMessageBytes: number;
+    },
+  ) => Promise<boolean>;
   maxSteps?: number;
   runBudget?: RunBudget;
   toolExecutor?: ToolExecutor;
@@ -199,6 +209,7 @@ export class May implements AgentRuntime {
   private readonly model: Model;
   private readonly responseFormat: ModelResponseFormat | undefined;
   private readonly context: Context;
+  private readonly recoverContextOverflow: MayOptions["recoverContextOverflow"];
   private readonly tools: ToolRegistry;
   private readonly toolSource: MayOptions["toolSource"];
   private readonly toolScope: MayOptions["toolScope"];
@@ -234,6 +245,7 @@ export class May implements AgentRuntime {
     this.responseFormat = options.responseFormat === undefined ? undefined : structuredClone(options.responseFormat);
     this.hooks = options.hooks;
     this.context = options.context;
+    this.recoverContextOverflow = options.recoverContextOverflow;
     this.tools = tools;
     this.toolSource = options.toolSource;
     this.toolScope = options.toolScope;
@@ -523,15 +535,7 @@ export class May implements AgentRuntime {
           endOperationSpan(snapshotSpan, error, signal);
           throw error;
         }
-        const request = await this.transform(runtimeHooks.modelBefore, this.createModelRequest(snapshot, tools), {
-          runId,
-          step,
-          signal,
-        });
-        for (const definition of request.tools) {
-          if (!tools.get(definition.name))
-            throw new ModelProtocolError(`Hook requested an unavailable tool: ${definition.name}`);
-        }
+        let request = await this.prepareModelRequest(snapshot, tools, { runId, step, signal });
         throwIfAborted(signal);
 
         emit({ type: "model.started", step });
@@ -555,20 +559,44 @@ export class May implements AgentRuntime {
         let responseUsage: Usage | undefined;
         let accounted = false;
         try {
-          modelResponse = await this.consumeModel(
-            request,
-            signal,
-            runId,
-            step,
-            modelCallId,
+          const recovery = this.recoverContextOverflow;
+          let originalMessageBytes: number | undefined;
+          const progress = { attempts: 0, retryWaitMs: 0 };
+          modelResponse = await recoverModelOverflow(
+            (emitAttempt) =>
+              this.consumeModel(
+                request,
+                signal,
+                runId,
+                step,
+                modelCallId,
+                emitAttempt,
+                modelSpan,
+                recordRequest,
+                progress,
+              ),
+            recovery === undefined
+              ? undefined
+              : async (ratio) => {
+                  originalMessageBytes ??= snapshot.messages.reduce(
+                    (size, message) => size + Buffer.byteLength(JSON.stringify(message)),
+                    0,
+                  );
+                  if (!(await recovery(ratio, { runId, step, signal, originalMessageBytes }))) return false;
+                  await this.observe(runtimeHooks.contextBefore, { step }, { runId, step, signal });
+                  const current = await this.context.snapshot({ runId, step, signal, skipAutomaticCompaction: true });
+                  contextMessageCount = current.messages.length;
+                  const updated = await this.transform(runtimeHooks.contextAfter, current, { runId, step, signal });
+                  request = await this.prepareModelRequest(updated, tools, { runId, step, signal });
+                  return true;
+                },
             emit,
-            modelSpan,
-            recordRequest,
+            signal,
           );
           responseUsage = modelResponse.usage;
           aggregateUsage = mergeUsage(aggregateUsage, responseUsage);
           accounted = true;
-          budget.recordUsage(responseUsage, modelResponse.cost);
+          budget.recordUsage(responseUsage, modelResponse.cost, this.model.tokenPrices);
           if (!budget.snapshot().usageComplete && aggregateUsage !== undefined) {
             aggregateUsage = {
               ...aggregateUsage,
@@ -592,7 +620,7 @@ export class May implements AgentRuntime {
             aggregateUsage = mergeUsage(aggregateUsage, responseUsage);
             accounted = true;
             try {
-              budget.recordUsage(responseUsage, error.cost);
+              budget.recordUsage(responseUsage, error.cost, this.model.tokenPrices);
             } catch (accountingError) {
               const latestCost = budget.snapshot().latestCost;
               failure = new ModelResponseValidationError(
@@ -950,8 +978,22 @@ export class May implements AgentRuntime {
     return true;
   }
 
-  private createModelRequest(snapshot: ContextSnapshot, tools: ToolRegistry): ModelRequest {
-    return createModelRequest(snapshot, tools, this.responseFormat);
+  private async prepareModelRequest(
+    snapshot: ContextSnapshot,
+    tools: ToolRegistry,
+    hookContext: HookContext,
+  ): Promise<ModelRequest> {
+    const request = await this.transform(
+      runtimeHooks.modelBefore,
+      createModelRequest(snapshot, tools, this.responseFormat),
+      hookContext,
+    );
+    for (const definition of request.tools) {
+      if (!tools.get(definition.name)) {
+        throw new ModelProtocolError(`Hook requested an unavailable tool: ${definition.name}`);
+      }
+    }
+    return request;
   }
 
   private async consumeModel(
@@ -963,6 +1005,7 @@ export class May implements AgentRuntime {
     emit: (event: MayEventPayload) => void,
     modelSpan: TraceSpan | undefined,
     recordRequest: ModelRequestSink | undefined,
+    progress: ModelAttemptProgress,
   ): Promise<{ message: AssistantMessage; usage?: Usage; cost?: UsageCost }> {
     return consumeModel(
       {
@@ -981,6 +1024,7 @@ export class May implements AgentRuntime {
       emit,
       modelSpan,
       recordRequest,
+      progress,
     );
   }
 
@@ -1097,20 +1141,19 @@ export class May implements AgentRuntime {
     );
 
     try {
-      const tool = tools.get(call.name);
-      if (!tool) throw new ToolNotFoundError(call.name);
-
       const originalInput = structuredClone(call.input);
       const originalRawInput = call.rawInput;
       const prepared = await this.transform(
         runtimeHooks.toolBefore,
-        { call, input: call.input },
+        { call, input: call.input, tools: tools.definitions() },
         { runId, step, signal },
       );
       if (prepared.call.id !== call.id || prepared.call.name !== call.name)
         throw new FatalToolExecutionError("Tool Hook cannot change call identity");
       if (prepared.denyReason !== undefined) throw new ToolHookDeniedError(prepared.denyReason);
       throwIfAborted(signal);
+      const tool = tools.get(prepared.toolName ?? call.name);
+      if (!tool) throw new ToolNotFoundError(prepared.toolName ?? call.name);
       const parsedInput = tool.parse ? await tool.parse(prepared.input) : prepared.input;
       throwIfAborted(signal);
       const input = freezeToolInput(parsedInput);

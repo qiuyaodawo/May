@@ -56,7 +56,7 @@ export class AgentApplication implements SteerableAgentController {
     queryHistory(query?: SessionHistoryQuery): Promise<SessionHistoryPage>;
     recordState(key: string, value: unknown): Promise<void>;
     // (undocumented)
-    resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean>;
+    resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions | ApprovalDenialOptions): Promise<boolean>;
     // (undocumented)
     resolveRecovery(id: string, finding: string): Promise<void>;
     retry(): Promise<AgentRun>;
@@ -126,6 +126,8 @@ export interface AgentApplicationOptions {
     readonly contextMetadata?: Readonly<Record<string, unknown>>;
     readonly createToolPresentation?: (check: PermissionCheck) => AgentToolPresentation | undefined | Promise<AgentToolPresentation | undefined>;
     // (undocumented)
+    readonly emergencyOverflowRecovery?: boolean;
+    // (undocumented)
     readonly fork?: AgentApplicationFork;
     // (undocumented)
     readonly forkPluginIds?: readonly string[];
@@ -133,6 +135,8 @@ export interface AgentApplicationOptions {
     readonly forkStateKeys?: readonly string[];
     // (undocumented)
     readonly forkStateTransform?: (key: string, value: unknown) => unknown;
+    // (undocumented)
+    readonly incrementalInstructions?: boolean;
     // (undocumented)
     readonly instructions?: string;
     // (undocumented)
@@ -237,7 +241,7 @@ export interface AgentController<Event = AgentApplicationEvent, CompactionSelect
     // (undocumented)
     queryHistory(query?: SessionHistoryQuery): Promise<SessionHistoryPage>;
     // (undocumented)
-    resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean>;
+    resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions | ApprovalDenialOptions): Promise<boolean>;
     // (undocumented)
     resolveRecovery?(id: string, finding: string): Promise<void>;
     // (undocumented)
@@ -380,7 +384,7 @@ export class AgentWorkspace<ApplicationEvent = AgentApplicationEvent, ExtensionE
     // (undocumented)
     renameSession(sessionId: string, title: string): Promise<void>;
     // (undocumented)
-    resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean>;
+    resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions | ApprovalDenialOptions): Promise<boolean>;
     // (undocumented)
     resolveRecovery(id: string, finding: string): Promise<void>;
     // (undocumented)

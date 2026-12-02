@@ -18,6 +18,18 @@ import { ToolChangePreview } from '@sortedyuan/coding-tools/change-preview';
 import type { UserMessage } from '@sortedyuan/may/core';
 
 // @public (undocumented)
+export interface ActiveFileMention {
+    // (undocumented)
+    readonly end: number;
+    // (undocumented)
+    readonly query: string;
+    // (undocumented)
+    readonly rangeSuffix: string;
+    // (undocumented)
+    readonly start: number;
+}
+
+// @public (undocumented)
 export interface ApprovalTranscriptItem {
     // (undocumented)
     readonly decision?: ApprovalDecision;
@@ -44,6 +56,9 @@ export interface ApprovalTranscriptItem {
 }
 
 // @public (undocumented)
+export const ASCII_SPINNER_FRAMES: readonly string[];
+
+// @public (undocumented)
 export function assertRenderSize(size: RenderSize): void;
 
 // @public (undocumented)
@@ -67,6 +82,9 @@ export interface AssistantTranscriptItem {
     // (undocumented)
     readonly timestamp: number;
 }
+
+// @public (undocumented)
+export const BRAILLE_SPINNER_FRAMES: readonly string[];
 
 // @public (undocumented)
 export function clampListIndex(index: number, count: number): number;
@@ -139,6 +157,57 @@ export interface Component {
     render(size: RenderSize): RenderResult;
 }
 
+// @public (undocumented)
+export interface ComposerAttachment {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly kind: "image";
+    // (undocumented)
+    readonly label: string;
+    // (undocumented)
+    readonly path: string;
+}
+
+// @public
+export class ComposerAttachmentBar implements Component {
+    constructor(attachments: readonly ComposerAttachment[], options?: ComposerAttachmentBarOptions);
+    // (undocumented)
+    render(size: RenderSize): RenderResult;
+}
+
+// @public (undocumented)
+export interface ComposerAttachmentBarOptions {
+    // (undocumented)
+    readonly shellMode?: ComposerShellMode;
+    // (undocumented)
+    readonly theme?: TuiTheme;
+}
+
+// @public
+export class ComposerAttachmentManager {
+    // (undocumented)
+    addFromPaste(raw: string): readonly ComposerAttachment[];
+    // (undocumented)
+    addImagePath(filePath: string): ComposerAttachment;
+    // (undocumented)
+    clear(): readonly ComposerAttachment[];
+    // (undocumented)
+    get count(): number;
+    // (undocumented)
+    get list(): readonly ComposerAttachment[];
+    // (undocumented)
+    remove(id: string): boolean;
+    // (undocumented)
+    removeLast(): ComposerAttachment | undefined;
+}
+
+// @public (undocumented)
+export type ComposerShellMode = "none" | "shell" | "shell-no-context";
+
+// @public
+export function computeMarkdownTailHeal(input: string): MarkdownTailHeal;
+
 // @public
 export function createCodingToolPresentationProjector(): ToolPresentationProjector;
 
@@ -154,6 +223,15 @@ export function createNodeTerminal(options?: NodeTerminalOptions): TerminalIO;
 // @public (undocumented)
 export function createTerminalClipboard(options?: TerminalClipboardOptions): Clipboard_2;
 
+// @public
+export function createTuiRenderer(terminal: TerminalWriter, options?: CreateTuiRendererOptions): FullscreenRenderer | InlineRenderer;
+
+// @public (undocumented)
+export interface CreateTuiRendererOptions extends FullscreenRendererOptions, InlineRendererOptions {
+    // (undocumented)
+    readonly mode?: TuiRenderMode;
+}
+
 // @public (undocumented)
 export interface CursorPosition {
     // (undocumented)
@@ -163,13 +241,40 @@ export interface CursorPosition {
 }
 
 // @public (undocumented)
+export const DEC_SYNCHRONIZED_OUTPUT_END = "\u001B[?2026l";
+
+// @public (undocumented)
+export const DEC_SYNCHRONIZED_OUTPUT_START = "\u001B[?2026h";
+
+// @public (undocumented)
+export const DEFAULT_DARK_SYNTAX_THEME: SyntaxTheme;
+
+// @public (undocumented)
 export const DEFAULT_DARK_THEME: TuiTheme;
 
 // @public (undocumented)
 export const DEFAULT_EDITOR_KEYBINDINGS: readonly KeyBindingDefinition[];
 
 // @public (undocumented)
+export const DEFAULT_LIGHT_SYNTAX_THEME: SyntaxTheme;
+
+// @public
+export const DEFAULT_LIGHT_THEME: TuiTheme;
+
+// @public (undocumented)
+export const DEFAULT_PASTE_FOLD_CHARS = 150;
+
+// @public (undocumented)
+export const DEFAULT_PASTE_FOLD_LINES = 3;
+
+// @public (undocumented)
 export const DEFAULT_SCROLL_KEYBINDINGS: readonly KeyBindingDefinition[];
+
+// @public
+export function detectComposerShellMode(value: string): ComposerShellMode;
+
+// @public
+export function detectLocalImagePaths(raw: string): readonly string[];
 
 // @public
 export class Dialog implements InteractiveComponent {
@@ -210,6 +315,8 @@ export class Editor implements InteractiveComponent, FocusTarget {
     // (undocumented)
     dispose(): void;
     // (undocumented)
+    get foldedPastes(): readonly PasteFoldChip[];
+    // (undocumented)
     handleKey(stroke: KeyStroke): boolean;
     // (undocumented)
     handleKeyResult(stroke: KeyStroke): {
@@ -233,9 +340,15 @@ export class Editor implements InteractiveComponent, FocusTarget {
     // (undocumented)
     setFocused(focused: boolean): void;
     // (undocumented)
+    setStyles(styles: {
+        readonly promptStyle?: TextStyle;
+        readonly placeholderStyle?: TextStyle;
+    }): void;
+    // (undocumented)
     setValue(value: string, cursor?: number): void;
     // (undocumented)
     get value(): string;
+    get valueCursorOffset(): number;
     // (undocumented)
     waitForPendingClipboard(): Promise<void>;
 }
@@ -281,6 +394,12 @@ export type EditorAction = (typeof EDITOR_ACTIONS)[keyof typeof EDITOR_ACTIONS];
 export class EditorHistory {
     constructor(options?: EditorHistoryOptions);
     // (undocumented)
+    flush(): Promise<void>;
+    // (undocumented)
+    load(): Promise<void>;
+    // (undocumented)
+    loadSync(): void;
+    // (undocumented)
     next(): string | undefined;
     // (undocumented)
     previous(current: string): string | undefined;
@@ -289,6 +408,8 @@ export class EditorHistory {
     // (undocumented)
     reset(): void;
     // (undocumented)
+    save(): Promise<void>;
+    // (undocumented)
     get values(): readonly string[];
 }
 
@@ -296,8 +417,12 @@ export class EditorHistory {
 export interface EditorHistoryOptions {
     // (undocumented)
     readonly entries?: readonly string[];
+    readonly filePath?: string;
+    readonly isSensitive?: (value: string) => boolean;
     // (undocumented)
     readonly maximumEntries?: number;
+    readonly onError?: (error: unknown) => void;
+    readonly skipSensitive?: boolean;
 }
 
 // @public (undocumented)
@@ -306,6 +431,7 @@ export interface EditorOptions {
     readonly clipboard?: Clipboard_2;
     // (undocumented)
     readonly continuationPrompt?: string;
+    readonly foldPastes?: boolean | PasteFoldOptions;
     // (undocumented)
     readonly history?: EditorHistory;
     // (undocumented)
@@ -316,6 +442,7 @@ export interface EditorOptions {
     readonly onError?: (error: unknown) => void;
     // (undocumented)
     readonly onInvalidate?: () => void;
+    readonly onPaste?: (value: string) => boolean;
     readonly onSubmit?: (value: string) => void;
     // (undocumented)
     readonly placeholder?: string;
@@ -333,6 +460,84 @@ export interface EditorOptions {
 
 // @public (undocumented)
 export function encodeImage(image: ImagePlacement): string;
+
+// @public
+export function expandTranscriptDisplayEntries(entries: readonly TranscriptDisplayEntry[], isGroupExpanded: (groupId: string) => boolean): readonly TranscriptDisplayEntry[];
+
+// @public
+export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+
+// @public (undocumented)
+export interface ExplorationToolGroup {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly items: readonly ToolTranscriptItem[];
+    // (undocumented)
+    readonly kind: "exploration-group";
+}
+
+// @public
+export function extractActiveFileMention(input: string, cursor?: number): ActiveFileMention | undefined;
+
+// @public
+export function extractFileMentions(text: string): readonly ParsedFileMention[];
+
+// @public
+export class FileMentionIndex {
+    constructor(options: FileMentionIndexOptions);
+    // (undocumented)
+    ensureLoaded(): Promise<readonly string[]>;
+    // (undocumented)
+    frecencyBoost(filePath: string, now?: number): number;
+    // (undocumented)
+    get indexedFiles(): readonly string[];
+    // (undocumented)
+    get isLoaded(): boolean;
+    // (undocumented)
+    recordSelection(filePath: string, timestamp?: number): void;
+    // (undocumented)
+    recordSelectionsFromText(text: string, timestamp?: number): void;
+    // (undocumented)
+    refresh(): Promise<readonly string[]>;
+    // (undocumented)
+    search(query: string, limit?: number): readonly FileMentionMatch[];
+    // (undocumented)
+    searchWorkspace(query: string, limit?: number): Promise<readonly FileMentionMatch[]>;
+    setFiles(paths: readonly string[]): void;
+}
+
+// @public (undocumented)
+export interface FileMentionIndexOptions {
+    // (undocumented)
+    readonly ignoredDirectories?: readonly string[];
+    // (undocumented)
+    readonly maxDepth?: number;
+    // (undocumented)
+    readonly maxFiles?: number;
+    // (undocumented)
+    readonly now?: () => number;
+    // (undocumented)
+    readonly workspace: string;
+}
+
+// @public (undocumented)
+export interface FileMentionMatch {
+    // (undocumented)
+    readonly frecency: number;
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly score: number;
+}
+
+// @public (undocumented)
+export interface FileMentionRange {
+    // (undocumented)
+    readonly endLine: number;
+    // (undocumented)
+    readonly startLine: number;
+}
 
 // @public
 export class FocusManager {
@@ -361,6 +566,21 @@ export interface FocusTarget {
 }
 
 // @public
+export function formatContextMeter(usage: StatusBarContextUsage, width?: number): {
+    readonly text: string;
+    readonly percent: number;
+};
+
+// @public
+export function formatExplorationGroupSummary(group: ExplorationToolGroup): string;
+
+// @public
+export function formatPasteFoldLabel(value: string): string;
+
+// @public
+export function formatUsdCost(costUsd: number): string;
+
+// @public
 export class FullscreenRenderer {
     constructor(terminal: TerminalWriter, options?: FullscreenRendererOptions);
     // (undocumented)
@@ -377,6 +597,21 @@ export class FullscreenRenderer {
 export interface FullscreenRendererOptions {
     readonly hideCursorByDefault?: boolean;
 }
+
+// @public
+export function fuzzyScorePath(query: string, candidatePath: string): number | undefined;
+
+// @public
+export function groupTranscriptItems(items: readonly TranscriptItem[], options?: TranscriptGroupingOptions): readonly TranscriptDisplayEntry[];
+
+// @public
+export function healStreamingMarkdownInline(raw: string): string;
+
+// @public
+export function highlightSyntax(source: string, options?: SyntaxHighlightOptions): readonly string[];
+
+// @public
+export function highlightSyntaxLine(line: string, options?: SyntaxHighlightOptions): string;
 
 // @public (undocumented)
 export function highlightTextRow(line: string, row: TextRow, start: number, end: number): string;
@@ -399,12 +634,50 @@ export type ImagePlacement = {
 // @public (undocumented)
 export type ImageProtocol = "kitty" | "iterm2" | "sixel" | "none";
 
+// @public
+export function inferSyntaxLanguageFromPath(filePath: string | undefined): SyntaxLanguage | undefined;
+
+// @public
+export class InlineRenderer {
+    constructor(terminal: TerminalWriter, options?: InlineRendererOptions);
+    commitBlock(id: string, lines: readonly string[]): boolean;
+    commitLines(lines: readonly string[]): void;
+    // (undocumented)
+    get committedBlockCount(): number;
+    // (undocumented)
+    dispose(options?: {
+        readonly clear?: boolean;
+    }): void;
+    // (undocumented)
+    invalidate(): void;
+    // (undocumented)
+    get liveLineCount(): number;
+    // (undocumented)
+    render(result: RenderResult, size: RenderSize): void;
+    resetCommitted(): void;
+}
+
+// @public (undocumented)
+export interface InlineRendererOptions {
+    readonly hideCursorByDefault?: boolean;
+    readonly synchronizedOutput?: boolean;
+}
+
 // @public (undocumented)
 export interface InteractiveComponent extends Component {
     handleKey(stroke: KeyStroke): boolean;
     // (undocumented)
     handleKeyResult?(stroke: KeyStroke): KeyHandlingResult;
 }
+
+// @public
+export function isExplorationToolItem(item: TranscriptItem, options?: {
+    readonly explorationTools?: ReadonlySet<string>;
+    readonly pendingApprovalTools?: ReadonlySet<string>;
+}): item is ToolTranscriptItem;
+
+// @public
+export function isSensitiveHistoryEntry(value: string): boolean;
 
 // @public (undocumented)
 export interface KeyHandlingResult {
@@ -472,7 +745,17 @@ export interface MarkdownOptions {
     // (undocumented)
     readonly sourceId?: string;
     // (undocumented)
+    readonly syntaxTheme?: SyntaxTheme;
+    // (undocumented)
     readonly theme?: MarkdownTheme;
+}
+
+// @public (undocumented)
+export interface MarkdownTailHeal {
+    // (undocumented)
+    readonly append: string;
+    // (undocumented)
+    readonly strip: number;
 }
 
 // @public (undocumented)
@@ -550,6 +833,9 @@ export interface NodeTerminalOptions {
     };
 }
 
+// @public
+export function normalizeSyntaxLanguage(language: string | undefined): SyntaxLanguage | undefined;
+
 // @public (undocumented)
 export interface NoticeTranscriptItem {
     // (undocumented)
@@ -616,6 +902,79 @@ export interface PanelOptions {
 }
 
 // @public (undocumented)
+export interface ParsedFileMention {
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly range?: FileMentionRange;
+    // (undocumented)
+    readonly raw: string;
+}
+
+// @public
+export function parseFileMentionToken(token: string): ParsedFileMention | undefined;
+
+// @public (undocumented)
+export interface PasteFoldChip {
+    // (undocumented)
+    readonly content: string;
+    // (undocumented)
+    readonly label: string;
+    // (undocumented)
+    readonly lineCount: number;
+    // (undocumented)
+    readonly token: string;
+}
+
+// @public
+export class PasteFoldManager {
+    constructor(options?: boolean | PasteFoldOptions);
+    // (undocumented)
+    get activeChips(): readonly PasteFoldChip[];
+    // (undocumented)
+    clear(): void;
+    // (undocumented)
+    displayGrapheme(grapheme: string): string | undefined;
+    // (undocumented)
+    expandGraphemes(graphemes: readonly string[]): string;
+    // (undocumented)
+    getChip(grapheme: string): PasteFoldChip | undefined;
+    // (undocumented)
+    isChipToken(grapheme: string): boolean;
+    // (undocumented)
+    prune(graphemes: readonly string[]): void;
+    resolvePaste(graphemes: readonly string[], cursorIndex: number, hasSelection: boolean, rawText: string): {
+        readonly kind: "expanded";
+        readonly replaceIndex: number;
+        readonly text: string;
+    } | {
+        readonly kind: "folded";
+        readonly chip: PasteFoldChip;
+    } | {
+        readonly kind: "plain";
+        readonly text: string;
+    };
+}
+
+// @public (undocumented)
+export interface PasteFoldOptions {
+    // (undocumented)
+    readonly enabled?: boolean;
+    // (undocumented)
+    readonly minCharacters?: number;
+    // (undocumented)
+    readonly minLines?: number;
+}
+
+// @public (undocumented)
+export interface PendingMarkdownMarkerSplit {
+    // (undocumented)
+    readonly held: string;
+    // (undocumented)
+    readonly visible: string;
+}
+
+// @public (undocumented)
 export function placeImages(images: readonly ImagePlacement[] | undefined, y: number, height: number): ImagePlacement[];
 
 // @public (undocumented)
@@ -650,7 +1009,34 @@ export function removeLastCodePoint(value: string): string;
 export function renderComponent(component: Component, size: RenderSize): RenderResult;
 
 // @public (undocumented)
-export function renderDiff(diff: string, theme: TuiTheme): TextDocumentLine[];
+export function renderDiff(diff: string, theme: TuiTheme, options?: RenderDiffOptions): TextDocumentLine[];
+
+// @public (undocumented)
+export interface RenderDiffOptions {
+    // (undocumented)
+    readonly colors?: boolean;
+    // (undocumented)
+    readonly intraLine?: boolean;
+    // (undocumented)
+    readonly language?: string;
+    // (undocumented)
+    readonly path?: string;
+    // (undocumented)
+    readonly syntaxOnChanges?: boolean;
+}
+
+// @public
+export function renderExplorationGroupDocument(group: ExplorationToolGroup, options: {
+    readonly theme: TuiTheme;
+    readonly selected?: boolean;
+    readonly hint?: string;
+}): readonly TextDocumentLine[];
+
+// @public
+export function renderHighlightedDiff(diff: string, theme: TuiTheme, options?: RenderDiffOptions): TextDocumentLine[];
+
+// @public
+export function renderMarkdownDocument(source: string, options?: MarkdownOptions): TextDocumentLine[];
 
 // @public
 export function renderMarkdownExcerpt(source: string, options?: MarkdownExcerptOptions): string;
@@ -687,6 +1073,9 @@ export function renderTextDocument(document: readonly TextDocumentLine[], size: 
 
 // @public (undocumented)
 export function resolveListInput<Item>(items: readonly Item[], input: string, value: (item: Item) => string): Item | undefined;
+
+// @public (undocumented)
+export function resolveSyntaxTheme(theme: TuiTheme | undefined): SyntaxTheme;
 
 // @public (undocumented)
 export interface RuntimeRenderer {
@@ -925,6 +1314,9 @@ export class SessionForkTree {
     get selectedIndex(): number;
 }
 
+// @public
+export function shouldFoldPaste(value: string, options?: PasteFoldOptions): boolean;
+
 // @public (undocumented)
 export interface SlashCommandArgumentContext<Definition extends SlashCommandDefinition = SlashCommandDefinition> {
     // (undocumented)
@@ -999,6 +1391,50 @@ export interface SlashCommandSuggestion {
     readonly value: string;
 }
 
+// @public
+export class Spinner implements Component {
+    constructor(options?: SpinnerOptions);
+    // (undocumented)
+    dispose(): void;
+    // (undocumented)
+    get frame(): string;
+    // (undocumented)
+    get isRunning(): boolean;
+    // (undocumented)
+    render(size: RenderSize): RenderResult;
+    // (undocumented)
+    setLabel(label: string): void;
+    // (undocumented)
+    start(label?: string): void;
+    // (undocumented)
+    stop(): void;
+    // (undocumented)
+    tick(): void;
+}
+
+// @public (undocumented)
+export interface SpinnerOptions {
+    // (undocumented)
+    readonly frames?: readonly string[];
+    // (undocumented)
+    readonly intervalMs?: number;
+    // (undocumented)
+    readonly isTTY?: boolean;
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly labelStyle?: TextStyle;
+    // (undocumented)
+    readonly onTick?: () => void;
+    // (undocumented)
+    readonly reducedMotion?: boolean;
+    // (undocumented)
+    readonly style?: TextStyle;
+}
+
+// @public
+export function splitPendingMarkdownMarker(text: string): PendingMarkdownMarkerSplit;
+
 // @public (undocumented)
 export function splitSlashCommandArgumentInput(input: string): {
     readonly invokedAs: string;
@@ -1023,7 +1459,155 @@ export interface StackOptions {
 }
 
 // @public
+export class StatusBar implements Component {
+    constructor(options?: StatusBarOptions);
+    // (undocumented)
+    render(size: RenderSize): RenderResult;
+}
+
+// @public (undocumented)
+export interface StatusBarContextUsage {
+    // (undocumented)
+    readonly maxTokens: number;
+    // (undocumented)
+    readonly usedTokens: number;
+}
+
+// @public (undocumented)
+export interface StatusBarOptions {
+    // (undocumented)
+    readonly branch?: string;
+    // (undocumented)
+    readonly contextUsage?: StatusBarContextUsage;
+    // (undocumented)
+    readonly estimatedCostUsd?: number;
+    // (undocumented)
+    readonly hints?: string;
+    // (undocumented)
+    readonly meterWidth?: number;
+    // (undocumented)
+    readonly mode?: string;
+    // (undocumented)
+    readonly modeTone?: "accent" | "warning" | "muted";
+    // (undocumented)
+    readonly running?: boolean;
+    // (undocumented)
+    readonly spinner?: Spinner;
+    // (undocumented)
+    readonly status?: string;
+    // (undocumented)
+    readonly theme?: TuiTheme;
+    // (undocumented)
+    readonly workspace?: string;
+}
+
+// @public
+export class StreamingMarkdown implements Component {
+    constructor(value: string | (() => string), options?: StreamingMarkdownOptions);
+    // (undocumented)
+    render(size: RenderSize): RenderResult;
+}
+
+// @public (undocumented)
+export interface StreamingMarkdownBlock {
+    // (undocumented)
+    readonly lines: readonly TextDocumentLine[];
+    // (undocumented)
+    readonly raw: string;
+    // (undocumented)
+    readonly status: "settled" | "streaming";
+}
+
+// @public (undocumented)
+export interface StreamingMarkdownOptions extends MarkdownOptions {
+    // (undocumented)
+    readonly healInline?: boolean;
+    // (undocumented)
+    readonly holdPendingMarkers?: boolean;
+    // (undocumented)
+    readonly streaming?: boolean;
+}
+
+// @public
+export class StreamingMarkdownStream {
+    constructor(options?: StreamingMarkdownOptions);
+    // (undocumented)
+    append(delta: string): readonly TextDocumentLine[];
+    get blockRenderCount(): number;
+    // (undocumented)
+    get blocks(): readonly StreamingMarkdownBlock[];
+    // (undocumented)
+    documentLines(): readonly TextDocumentLine[];
+    // (undocumented)
+    finalize(): readonly TextDocumentLine[];
+    // (undocumented)
+    get heldMarker(): string;
+    // (undocumented)
+    reset(): void;
+    // (undocumented)
+    get settledCount(): number;
+    // (undocumented)
+    get text(): string;
+    // (undocumented)
+    update(nextSource: string, streaming?: boolean): readonly TextDocumentLine[];
+}
+
+// @public
 export function styleText(value: string, style: TextStyle | undefined): string;
+
+// @public (undocumented)
+export interface SyntaxHighlightOptions {
+    // (undocumented)
+    readonly baseStyle?: TextStyle;
+    // (undocumented)
+    readonly colors?: boolean;
+    // (undocumented)
+    readonly language?: string;
+    // (undocumented)
+    readonly path?: string;
+    // (undocumented)
+    readonly syntaxTheme?: SyntaxTheme;
+    // (undocumented)
+    readonly theme?: TuiTheme;
+}
+
+// @public (undocumented)
+export type SyntaxLanguage = "typescript" | "javascript" | "python" | "rust" | "go" | "json" | "bash" | "yaml" | "html" | "css" | "sql" | "diff";
+
+// @public
+export interface SyntaxTheme {
+    // (undocumented)
+    readonly comment: TextStyle;
+    // (undocumented)
+    readonly constant: TextStyle;
+    // (undocumented)
+    readonly function: TextStyle;
+    // (undocumented)
+    readonly keyword: TextStyle;
+    // (undocumented)
+    readonly number: TextStyle;
+    // (undocumented)
+    readonly operator: TextStyle;
+    // (undocumented)
+    readonly property: TextStyle;
+    // (undocumented)
+    readonly punctuation: TextStyle;
+    // (undocumented)
+    readonly string: TextStyle;
+    // (undocumented)
+    readonly type: TextStyle;
+}
+
+// @public (undocumented)
+export interface SyntaxToken {
+    // (undocumented)
+    readonly kind: SyntaxTokenKind;
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export type SyntaxTokenKind = "plain" | "keyword" | "string" | "comment" | "number" | "type" | "function" | "operator" | "punctuation" | "property" | "constant" | "diffAdded" | "diffRemoved" | "diffMeta";
 
 // @public (undocumented)
 export class SystemClipboard implements Clipboard_2 {
@@ -1265,6 +1849,12 @@ export interface TextStyle {
 }
 
 // @public
+export function tokenizeSyntax(source: string, language: SyntaxLanguage): readonly (readonly SyntaxToken[])[];
+
+// @public
+export function tokenizeSyntaxLine(line: string, language: SyntaxLanguage): readonly SyntaxToken[];
+
+// @public
 export interface ToolPresentationProjection {
     // (undocumented)
     readonly input: unknown;
@@ -1344,6 +1934,22 @@ export interface ToolTranscriptRenderOptions {
 export const TRANSCRIPT_KEYBINDINGS: readonly KeyBindingDefinition[];
 
 // @public (undocumented)
+export type TranscriptDisplayEntry = {
+    readonly kind: "item";
+    readonly item: TranscriptItem;
+} | ExplorationToolGroup;
+
+// @public (undocumented)
+export interface TranscriptGroupingOptions {
+    // (undocumented)
+    readonly enabled?: boolean;
+    // (undocumented)
+    readonly explorationTools?: ReadonlySet<string>;
+    // (undocumented)
+    readonly minGroupSize?: number;
+}
+
+// @public (undocumented)
 export type TranscriptItem = UserTranscriptItem | AssistantTranscriptItem | ToolTranscriptItem | ApprovalTranscriptItem | NoticeTranscriptItem;
 
 // @public (undocumented)
@@ -1415,6 +2021,8 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     // (undocumented)
     setFocused(focused: boolean): void;
     // (undocumented)
+    setTheme(theme: TuiTheme): void;
+    // (undocumented)
     get showReasoning(): boolean;
     // (undocumented)
     get showToolDetails(): boolean;
@@ -1434,6 +2042,10 @@ export interface TranscriptViewOptions {
     // (undocumented)
     readonly emptyMessage?: string;
     // (undocumented)
+    readonly explorationTools?: ReadonlySet<string>;
+    // (undocumented)
+    readonly groupExplorationTools?: boolean;
+    // (undocumented)
     readonly images?: TerminalImages;
     // (undocumented)
     readonly keybindings?: readonly KeyBindingDefinition[];
@@ -1448,6 +2060,8 @@ export interface TranscriptViewOptions {
     // (undocumented)
     readonly showToolDetails?: boolean;
     // (undocumented)
+    readonly streamingMarkdown?: boolean;
+    // (undocumented)
     readonly theme?: TuiTheme;
     // (undocumented)
     readonly toolDetailsHint?: string;
@@ -1456,11 +2070,16 @@ export interface TranscriptViewOptions {
     readonly userLabel?: string;
 }
 
+// @public (undocumented)
+export type TuiRenderMode = "fullscreen" | "inline";
+
 // @public
 export class TuiRuntime {
     constructor(options: TuiRuntimeOptions);
     // (undocumented)
     get isRunning(): boolean;
+    // (undocumented)
+    readonly renderMode: TuiRenderMode;
     // (undocumented)
     renderNow(): void;
     // (undocumented)
@@ -1480,7 +2099,9 @@ export interface TuiRuntimeOptions {
     // (undocumented)
     readonly onError?: (error: unknown) => void;
     // (undocumented)
-    readonly renderer: RuntimeRenderer;
+    readonly renderer?: RuntimeRenderer;
+    // (undocumented)
+    readonly renderMode?: TuiRenderMode;
     // (undocumented)
     readonly root: InteractiveComponent;
     // (undocumented)
@@ -1517,6 +2138,8 @@ export interface TuiTheme {
     readonly selected: TextStyle;
     // (undocumented)
     readonly success: TextStyle;
+    // (undocumented)
+    readonly syntax?: SyntaxTheme;
     // (undocumented)
     readonly text: TextStyle;
     // (undocumented)

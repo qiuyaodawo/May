@@ -2,6 +2,10 @@
 
 An OpenAI-compatible Chat Completions model adapter and shared protocol helpers.
 
+An absent or empty `apiKey` omits the `Authorization` header for
+`localhost`, `127.0.0.1`, or `[::1]`. Set `allowEmptyApiKey: true` for
+another endpoint that intentionally accepts unauthenticated requests.
+
 ## Web search
 
 `OpenAIChatCompletionsModel` accepts `webSearch` with `searchContextSize` and

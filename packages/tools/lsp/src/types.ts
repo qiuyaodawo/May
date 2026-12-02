@@ -7,7 +7,7 @@ import type {
   WorkspacePath,
   ToolChangePreview,
 } from "@sortedyuan/coding-tools";
-import type { TextEdit } from "vscode-languageserver-protocol";
+import type { CallHierarchyIncomingCall, CallHierarchyOutgoingCall, TextEdit } from "vscode-languageserver-protocol";
 
 /** @experimental */
 export interface LanguageServerDefinition {
@@ -28,6 +28,7 @@ export interface LanguageServerManagerOptions {
   readonly startTimeoutMs?: number;
   readonly requestTimeoutMs?: number;
   readonly diagnosticsTimeoutMs?: number;
+  readonly inlineDiagnosticsMs?: number;
   readonly shutdownTimeoutMs?: number;
   readonly maxFileBytes?: number;
   readonly maxResults?: number;
@@ -62,6 +63,40 @@ export interface LocationList {
   readonly locations: readonly LspLocation[];
   readonly truncated: boolean;
   readonly serverBusy?: ServerBusy;
+  readonly completenessWarning?: string;
+}
+/** @experimental */
+export type LspCallDirection = "incoming" | "outgoing";
+/** @experimental */
+export interface LspCallHierarchy {
+  readonly items: readonly {
+    readonly name: string;
+    readonly location: LspLocation;
+    readonly calls: readonly {
+      readonly name: string;
+      readonly location: LspLocation;
+      readonly fromRanges: (CallHierarchyIncomingCall | CallHierarchyOutgoingCall)["fromRanges"];
+    }[];
+  }[];
+  readonly truncated: boolean;
+}
+/** @experimental */
+export interface LspCodeActionList {
+  readonly actions: readonly {
+    readonly title: string;
+    readonly kind?: string;
+    readonly preferred?: boolean;
+    readonly disabled?: string;
+    readonly hasCommand: boolean;
+    readonly files?: readonly ToolChangePreview[];
+    readonly previewError?: string;
+  }[];
+  readonly truncated: boolean;
+}
+/** @experimental */
+export interface LspFormattingPreview {
+  readonly edits: readonly TextEdit[];
+  readonly preview?: ToolChangePreview;
 }
 /** @experimental */
 export interface HoverText {
@@ -111,22 +146,34 @@ export interface RenameFile {
 export interface RenamePlan {
   readonly files: readonly RenameFile[];
   readonly newName: string;
+  readonly completenessWarning?: string;
 }
 /** @experimental */
 export interface RenameOutput {
   readonly files: readonly { readonly path: string; readonly edits: number }[];
   readonly diagnostics: Readonly<Record<string, FileDiagnostics>>;
+  readonly completenessWarning?: string;
 }
 /** @experimental */
 export interface RenamePreview {
   readonly kind: "maybecode.lsp-rename-preview";
   readonly files: readonly ToolChangePreview[];
+  readonly completenessWarning?: string;
 }
 /** @experimental */
 export interface LanguageServerManager {
   status(): readonly LanguageServerStatus[];
   diagnostics(path: string, signal: AbortSignal): Promise<FileDiagnostics>;
+  takeDeferredDiagnostics(path: string, signal: AbortSignal): Promise<FileDiagnostics>;
   definition(position: SymbolPosition, signal: AbortSignal): Promise<readonly LspLocation[]>;
+  implementation(position: SymbolPosition, signal: AbortSignal): Promise<LocationList>;
+  codeActions(position: SymbolPosition, preview: boolean, signal: AbortSignal): Promise<LspCodeActionList>;
+  callHierarchy(position: SymbolPosition, direction: LspCallDirection, signal: AbortSignal): Promise<LspCallHierarchy>;
+  formatting(
+    path: string,
+    options: { readonly tabSize: number; readonly insertSpaces: boolean },
+    signal: AbortSignal,
+  ): Promise<LspFormattingPreview>;
   references(position: SymbolPosition, includeDeclaration: boolean, signal: AbortSignal): Promise<LocationList>;
   hover(position: SymbolPosition, signal: AbortSignal): Promise<HoverText>;
   documentSymbols(path: string, signal: AbortSignal): Promise<SymbolList>;

@@ -357,7 +357,11 @@ export class CoordinationRuntime {
         attemptStartTurn: turn,
         attempts: [...attempts, { commandId, finding, task: previous }],
         status: "queued",
-        ...omitUndefined({ parentTaskId: task.parentTaskId, createdByCommand: task.createdByCommand }),
+        ...omitUndefined({
+          parentTaskId: task.parentTaskId,
+          createdByCommand: task.createdByCommand,
+          backgroundFromTurn: task.backgroundFromTurn,
+        }),
       };
       await this.save({ ...this.replace(next), commands: { ...this.state.commands, [commandId]: payload } });
       await this.pump();
@@ -535,7 +539,10 @@ export class CoordinationRuntime {
       for (const task of this.state.tasks) {
         if (
           task.parentTaskId !== undefined &&
-          ["completed", "failed", "cancelled"].includes(this.task(task.parentTaskId).status) &&
+          (task.backgroundFromTurn === undefined
+            ? ["completed", "failed", "cancelled"]
+            : ["failed", "cancelled"]
+          ).includes(this.task(task.parentTaskId).status) &&
           !["completed", "failed", "cancelled"].includes(task.status) &&
           !task.cancelRequested
         ) {
@@ -584,7 +591,9 @@ export class CoordinationRuntime {
         (task) =>
           task.status === "queued" &&
           task.dependsOn.every((id) => this.task(id).status === "completed") &&
-          (task.parentTaskId === undefined || ["running", "waiting"].includes(this.task(task.parentTaskId).status)),
+          (task.parentTaskId === undefined ||
+            ["running", "waiting"].includes(this.task(task.parentTaskId).status) ||
+            (task.backgroundFromTurn !== undefined && this.task(task.parentTaskId).status === "completed")),
       );
       if (!task) break;
       let allowed = false;
@@ -659,7 +668,11 @@ export class CoordinationRuntime {
           controller.signal.throwIfAborted();
           const output = await agent.execute(execution, {
             signal: controller.signal,
-            delegate: (commandId, tasks) => this.delegate(task.id, task.turn ?? 0, commandId, tasks),
+            delegate: (commandId, tasks, options) =>
+              this.delegate(task.id, task.turn ?? 0, commandId, tasks, options?.background === true),
+            checkDelegatedTask: (childId) => this.checkDelegatedTask(task.id, task.turn ?? 0, childId),
+            steerDelegatedTask: (commandId, childId, input) =>
+              this.steerDelegatedTask(task.id, task.turn ?? 0, commandId, childId, input),
             sendMessage: (commandId, message) => this.sendMessage(task.id, task.turn ?? 0, commandId, message),
             waitForMessages: (commandId) => this.waitForMessages(task.id, task.turn ?? 0, commandId),
             handoff: (commandId, spec) => this.handoff(task.id, task.turn ?? 0, commandId, spec),
@@ -770,6 +783,10 @@ export class CoordinationRuntime {
         task.waitFor?.length ||
         task.waitForMessages ||
         task.pendingHandoff ||
+        task.steeringTurn === (task.turn ?? 0) ||
+        this.state.tasks.some(
+          (child) => child.parentTaskId === task.id && child.backgroundFromTurn === (task.turn ?? 0),
+        ) ||
         this.state.messages?.some((message) => message.fromTaskId === task.id && message.fromTurn === (task.turn ?? 0))
       ) {
         throw new Error("Durable task commands exist but their input history is missing; do not replay the task");
@@ -883,6 +900,7 @@ export class CoordinationRuntime {
     turn: number,
     commandId: string,
     specs: readonly TaskSpec[],
+    background: boolean,
   ): Promise<{ taskIds: readonly string[] }> {
     const children = copy(specs);
     return this.serial.run(async () => {
@@ -896,11 +914,12 @@ export class CoordinationRuntime {
         (parent.turn ?? 0) !== turn
       )
         throw new Error("Delegation capability is no longer active");
-      const payload = canonical({ type: "delegate", parentId, turn, children });
+      const payload = canonical({ type: "delegate", parentId, turn, children, ...(background ? { background } : {}) });
       if (this.duplicate(commandId, payload)) return { taskIds: children.map((task) => task.id) };
       if (parent.pendingHandoff) throw new Error("Task has a pending handoff");
-      if (parent.waitForMessages) throw new Error("Cannot combine a child wait with a message wait in one turn");
-      if ((parent.turn ?? 0) + 1 >= (this.state.limits.maxTaskTurns ?? 16))
+      if (parent.waitForMessages && !background)
+        throw new Error("Cannot combine a child wait with a message wait in one turn");
+      if (!background && (parent.turn ?? 0) + 1 >= (this.state.limits.maxTaskTurns ?? 16))
         throw new Error("No task turn remains to receive delegated results");
       let depth = 0;
       let ancestor: CoordinationTask | undefined = parent;
@@ -939,6 +958,7 @@ export class CoordinationRuntime {
           ...taskSpecOf(safeChild),
           parentTaskId: parentId,
           createdByCommand: commandId,
+          ...(background ? { backgroundFromTurn: turn } : {}),
           agentVersion: agent.version,
           dispatchId: randomUUID(),
           sessionId: randomUUID(),
@@ -953,15 +973,64 @@ export class CoordinationRuntime {
         Date.now() >= this.state.startedAt! + this.state.limits.maxDurationMs
       )
         throw new Error("Coordination deadline exceeded before delegation commit");
-      const updated = { ...parent, waitFor: [...(parent.waitFor ?? []), ...records.map((task) => task.id)] };
+      const updated = background
+        ? parent
+        : { ...parent, waitFor: [...(parent.waitFor ?? []), ...records.map((task) => task.id)] };
       await this.save({
         ...this.replace(updated),
         tasks: [...this.replace(updated).tasks, ...records],
         commands: { ...this.state.commands, [commandId]: payload },
       });
-      // The parent still owns its slot until Core has durably yielded a complete step.
+      if (background) void this.serial.run(() => this.pump()).catch((error: unknown) => this.fail(error));
+      // Barrier delegation waits until Core has durably yielded a complete step.
       return { taskIds: records.map((task) => task.id) };
     });
+  }
+
+  private checkDelegatedTask(parentId: string, turn: number, childId: string) {
+    return this.serial.run(() => {
+      this.activeSender(parentId, turn);
+      const { id, status, output, detail, turn: childTurn } = this.ownedChild(parentId, childId);
+      return freeze(copy({ id, status, ...omitUndefined({ output, detail, turn: childTurn }) }));
+    });
+  }
+
+  private async steerDelegatedTask(parentId: string, turn: number, commandId: string, childId: string, input: string) {
+    const delivery = await this.serial.run(async () => {
+      const parent = this.activeSender(parentId, turn);
+      name(commandId, "command id");
+      const child = this.ownedChild(parentId, childId);
+      if (
+        typeof input !== "string" ||
+        input.trim() === "" ||
+        Buffer.byteLength(input) > (this.state.limits.maxMessageBytes ?? 16_384)
+      ) {
+        throw new TypeError("Invalid steering input or byte limit exceeded");
+      }
+      const steer = this.agents.get(child.agent)?.steer;
+      if (steer === undefined || child.status !== "running" || child.cancelRequested || !this.active.has(child.id)) {
+        throw new Error("Child task is not accepting steering");
+      }
+      if ((await this.policy.authorizeSteering?.(parent, child, input, this.state.id)) !== true) {
+        throw new Error("Steering authorization denied");
+      }
+      this.activeSender(parentId, turn);
+      const payload = canonical({ type: "steer", parentId, turn, childId, dispatchId: child.dispatchId, input });
+      if (!this.duplicate(commandId, payload)) {
+        await this.save({
+          ...this.replace({ ...parent, steeringTurn: turn }),
+          commands: { ...this.state.commands, [commandId]: payload },
+        });
+      }
+      return { steer, execution: this.execution(child) };
+    });
+    return { accepted: await delivery.steer(delivery.execution, commandId, input) };
+  }
+
+  private ownedChild(parentId: string, childId: string): CoordinationTask {
+    const child = this.task(childId);
+    if (child.parentTaskId !== parentId) throw new Error("Task is not a direct delegated child");
+    return child;
   }
 
   private pendingMessages(taskId: string) {
@@ -1262,6 +1331,7 @@ function snapshotAgent(agent: CoordinationAgent): CoordinationAgent {
       recover: agent.recover.bind(agent),
       recoveryVersion: agent.recoveryVersion,
       cancel: agent.cancel?.bind(agent),
+      steer: agent.steer?.bind(agent),
       resolveApproval: agent.resolveApproval?.bind(agent),
     }),
   );
@@ -1274,6 +1344,7 @@ function snapshotPolicy(policy: CoordinationPolicy): CoordinationPolicy {
       authorize: policy.authorize.bind(policy),
       authorizeDelegation: policy.authorizeDelegation?.bind(policy),
       authorizeMessage: policy.authorizeMessage?.bind(policy),
+      authorizeSteering: policy.authorizeSteering?.bind(policy),
       authorizeHandoff: policy.authorizeHandoff?.bind(policy),
       authorizeRetry: policy.authorizeRetry?.bind(policy),
       authorizeGraphRewrite: policy.authorizeGraphRewrite?.bind(policy),

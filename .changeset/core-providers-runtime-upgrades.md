@@ -1,0 +1,6 @@
+---
+"@sortedyuan/may": minor
+"@sortedyuan/providers": minor
+---
+
+Add prompt-cache-friendly incremental instruction tracking (`createIncrementalInstructionTracker`), passive multi-stage context overflow shrink (`EmergencyOverflowShrinkStrategy`), zero-LLM mechanical compaction (`ShakeCompactionStrategy`), and exploratory `context_checkpoint` / `context_rewind` tools under `@sortedyuan/may/context` and `@sortedyuan/may/context/checkpoint`; add runtime safety plugins (`createToolLoopGuardPlugin`, `createToolInputRepairPlugin`, `createSecretObfuscatorPlugin`) under `@sortedyuan/may/core/plugins`; add approval denial `feedback`, declarative permission rules (`createDeclarativePermissionPolicy`), and read-only Plan Mode (`createPlanModePermissionPolicy`) under `@sortedyuan/may/permissions`; add lock-free out-of-repo shadow Git snapshots and two-stage reversible revert (`openShadowGitSnapshotStore`) under `@sortedyuan/may/application/git-workspace`; and add offline model catalog/pricing (`BUILTIN_MODEL_CATALOG`, `resolveModelPricing`), multi-breakpoint `compileCachePolicy`, network-outage retry budgets and compaction retry in `RetryingModel`, `FallbackModel` failover, and loopback empty-API-key support to `@sortedyuan/providers`.

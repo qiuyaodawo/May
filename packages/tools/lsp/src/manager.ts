@@ -1,6 +1,6 @@
 import { watch, type FSWatcher } from "node:fs";
 import { stat } from "node:fs/promises";
-import { extname, join } from "node:path";
+import { extname, join, relative } from "node:path";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import {
   createProtocolConnection,
@@ -14,6 +14,13 @@ import {
   type SymbolInformation,
   type WorkspaceSymbol,
   type Hover,
+  type CallHierarchyIncomingCall,
+  type CallHierarchyItem,
+  type CallHierarchyOutgoingCall,
+  type CodeAction,
+  Command,
+  type FormattingOptions,
+  type TextEdit,
 } from "vscode-languageserver-protocol/node";
 import {
   CancellationTokenSource,
@@ -25,6 +32,7 @@ import {
 import { URI } from "vscode-uri";
 import {
   createReadTool,
+  createTextChangePreview,
   resolveExistingWorkspacePath,
   type WorkspacePath,
   type WorkspaceFileFeedback,
@@ -42,6 +50,10 @@ import type {
   SymbolPosition,
   SymbolList,
   LspSymbol,
+  LspCallDirection,
+  LspCallHierarchy,
+  LspCodeActionList,
+  LspFormattingPreview,
 } from "./types.js";
 import { LspProtocolError, LspServerExitedError, LspTimeoutError } from "./errors.js";
 import { resolveServerCommand, serverDefinition } from "./presets.js";
@@ -54,6 +66,8 @@ import {
   type ServerState,
 } from "./server-session.js";
 import { hash, message, tail } from "./text.js";
+import { completenessWarning, identifierAt, type Occurrence } from "./completeness.js";
+import { DeferredDiagnostics } from "./deferred-diagnostics.js";
 
 const SECRET_ENV_KEY_PATTERN = /(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|APIKEY)/iu;
 
@@ -73,6 +87,7 @@ function sanitizeHostServerEnv(explicit?: Readonly<Record<string, string>>): Rec
 }
 
 class Manager implements LanguageServerManager {
+  private readonly deferred = new DeferredDiagnostics();
   readonly fileFeedback: WorkspaceFileFeedback;
   private readonly servers = new Map<string, ServerState>();
   private readonly extensions = new Map<string, { server: ServerState; language: string }>();
@@ -81,6 +96,7 @@ class Manager implements LanguageServerManager {
     | "startTimeoutMs"
     | "requestTimeoutMs"
     | "diagnosticsTimeoutMs"
+    | "inlineDiagnosticsMs"
     | "shutdownTimeoutMs"
     | "maxFileBytes"
     | "maxResults"
@@ -104,6 +120,7 @@ class Manager implements LanguageServerManager {
       startTimeoutMs: 60000,
       requestTimeoutMs: 15000,
       diagnosticsTimeoutMs: 3000,
+      inlineDiagnosticsMs: options.diagnosticsTimeoutMs ?? 3000,
       shutdownTimeoutMs: 5000,
       maxFileBytes: 1048576,
       maxResults: 200,
@@ -485,6 +502,7 @@ class Manager implements LanguageServerManager {
           await server.connection!.sendNotification("textDocument/didClose", { textDocument: { uri } });
         server.documents.delete(uri);
         server.diagnostics.delete(uri);
+        this.deferred.invalidate(uri, true);
         continue;
       }
       const content = await this.read(document.path, signal);
@@ -493,6 +511,7 @@ class Manager implements LanguageServerManager {
         document.content = content;
         document.version++;
         server.diagnostics.delete(uri);
+        this.deferred.invalidate(uri);
       }
       await this.sendDocument(server, document.path, document.content, document.version, changed, false);
     }
@@ -556,6 +575,7 @@ class Manager implements LanguageServerManager {
     return {
       server,
       path,
+      identifier: input.symbol ?? identifierAt(line, character),
       params: { textDocument: { uri: this.uri(path) }, position: { line: input.line - 1, character } },
     };
   }
@@ -597,7 +617,7 @@ class Manager implements LanguageServerManager {
     );
   }
   async references(input: SymbolPosition, includeDeclaration: boolean, signal: AbortSignal) {
-    const { server, params } = await this.position(input, signal);
+    const { server, path, params, identifier } = await this.position(input, signal);
     this.supports(server, "referencesProvider", "textDocument/references");
     const locations =
       (await this.request<Location[] | null>(
@@ -606,13 +626,208 @@ class Manager implements LanguageServerManager {
         { ...params, context: { includeDeclaration } },
         signal,
       )) ?? [];
+    const occurrences = locations.flatMap((entry) => this.occurrence(entry.uri, entry.range));
+    if (!includeDeclaration && server.capabilities.definitionProvider) {
+      const result = await this.request<Location | (Location | LocationLink)[] | null>(
+        server,
+        "textDocument/definition",
+        params,
+        signal,
+      ).catch((error: unknown) => {
+        signal.throwIfAborted();
+        server.lastError = message(error);
+        return null;
+      });
+      for (const entry of result === null ? [] : Array.isArray(result) ? result : [result]) {
+        occurrences.push(
+          ...("targetUri" in entry
+            ? this.occurrence(entry.targetUri, entry.targetSelectionRange)
+            : this.occurrence(entry.uri, entry.range)),
+        );
+      }
+    }
+    const warning = await completenessWarning(
+      this.options.execution,
+      server.definition.languages[this.select(path).language] ?? [],
+      identifier,
+      occurrences,
+      signal,
+    );
     return {
       locations: await Promise.all(
         locations.slice(0, this.limits.maxResults).map((entry) => this.location(entry.uri, entry.range, signal)),
       ),
       truncated: locations.length > this.limits.maxResults,
+      ...(warning === undefined ? {} : { completenessWarning: warning }),
       ...this.busy(server),
     };
+  }
+  private occurrence(uri: string, range: Range): Occurrence[] {
+    const { host } = this.hostUri(uri);
+    if (host === undefined) return [];
+    const workspace = this.options.execution.workspace;
+    return [
+      {
+        path: relative(workspace, host).replaceAll("\\", "/"),
+        line: range.start.line + 1,
+        column: range.start.character + 1,
+      },
+    ];
+  }
+  async implementation(input: SymbolPosition, signal: AbortSignal) {
+    const { server, params } = await this.position(input, signal);
+    const method = "textDocument/implementation";
+    this.supports(server, "implementationProvider", method);
+    const response = await this.request<Location | (Location | LocationLink)[] | null>(server, method, params, signal);
+    const entries = response === null ? [] : Array.isArray(response) ? response : [response];
+    return {
+      locations: await Promise.all(
+        entries
+          .slice(0, this.limits.maxResults)
+          .map((entry) =>
+            "targetUri" in entry
+              ? this.location(entry.targetUri, entry.targetSelectionRange, signal)
+              : this.location(entry.uri, entry.range, signal),
+          ),
+      ),
+      truncated: entries.length > this.limits.maxResults,
+      ...this.busy(server),
+    };
+  }
+  async codeActions(input: SymbolPosition, preview: boolean, signal: AbortSignal): Promise<LspCodeActionList> {
+    const { server, params } = await this.position(input, signal);
+    const method = "textDocument/codeAction";
+    this.supports(server, "codeActionProvider", method);
+    const { position, textDocument } = params;
+    const diagnostics = (server.diagnostics.get(textDocument.uri)?.items ?? []).filter(
+      ({ range }) => range.start.line <= position.line && position.line <= range.end.line,
+    );
+    const entries =
+      (await this.request<(CodeAction | Command)[] | null>(
+        server,
+        method,
+        {
+          textDocument,
+          range: { start: position, end: { ...position, character: position.character + (input.symbol?.length ?? 0) } },
+          context: { diagnostics: diagnostics.slice(0, this.limits.maxDiagnostics), triggerKind: 1 },
+        },
+        signal,
+      )) ?? [];
+    const actions: LspCodeActionList["actions"][number][] = [];
+    const maximum = preview ? Math.min(this.limits.maxResults, 20) : this.limits.maxResults;
+    for (const entry of entries.slice(0, maximum)) {
+      signal.throwIfAborted();
+      const base = { title: entry.title.slice(0, 500), hasCommand: entry.command !== undefined };
+      if (Command.is(entry)) {
+        actions.push(base);
+        continue;
+      }
+      const action: CodeAction = entry;
+      const summary = {
+        ...base,
+        ...(action.kind === undefined ? {} : { kind: action.kind }),
+        ...(action.isPreferred === undefined ? {} : { preferred: action.isPreferred }),
+        ...(action.disabled === undefined ? {} : { disabled: action.disabled.reason.slice(0, 500) }),
+      };
+      if (!preview || action.disabled !== undefined) {
+        actions.push(summary);
+        continue;
+      }
+      try {
+        const capability = server.capabilities.codeActionProvider;
+        const edit =
+          action.edit ??
+          (typeof capability === "object" && capability.resolveProvider
+            ? (await this.request<CodeAction>(server, "codeAction/resolve", action, signal)).edit
+            : undefined);
+        const plan = edit === undefined ? undefined : await this.planTextChanges(server, edit, "", signal);
+        actions.push(
+          plan === undefined
+            ? summary
+            : {
+                ...summary,
+                files: plan.files.map((file) =>
+                  createTextChangePreview("edit", file.path.relative, file.original, file.updated),
+                ),
+              },
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        actions.push({ ...summary, previewError: message(error).slice(0, 500) });
+      }
+    }
+    return { actions, truncated: entries.length > maximum };
+  }
+  async callHierarchy(
+    input: SymbolPosition,
+    direction: LspCallDirection,
+    signal: AbortSignal,
+  ): Promise<LspCallHierarchy> {
+    const { server, params } = await this.position(input, signal);
+    const method = "textDocument/prepareCallHierarchy";
+    this.supports(server, "callHierarchyProvider", method);
+    const roots = (await this.request<CallHierarchyItem[] | null>(server, method, params, signal)) ?? [];
+    const items: LspCallHierarchy["items"][number][] = [];
+    const maxRoots = Math.min(this.limits.maxResults, 10);
+    let remaining = this.limits.maxResults;
+    let truncated = roots.length > maxRoots;
+    for (const item of roots.slice(0, maxRoots)) {
+      const calls =
+        (await this.request<(CallHierarchyIncomingCall | CallHierarchyOutgoingCall)[] | null>(
+          server,
+          direction === "incoming" ? "callHierarchy/incomingCalls" : "callHierarchy/outgoingCalls",
+          { item },
+          signal,
+        )) ?? [];
+      truncated ||= calls.length > remaining;
+      items.push({
+        name: item.name,
+        location: await this.location(item.uri, item.selectionRange, signal),
+        calls: await Promise.all(
+          calls.slice(0, remaining).map(async (call) => {
+            const endpoint = "from" in call ? call.from : call.to;
+            truncated ||= call.fromRanges.length > this.limits.maxResults;
+            return {
+              name: endpoint.name,
+              location: await this.location(endpoint.uri, endpoint.selectionRange, signal),
+              fromRanges: call.fromRanges.slice(0, this.limits.maxResults),
+            };
+          }),
+        ),
+      });
+      remaining -= Math.min(calls.length, remaining);
+    }
+    return { items, truncated };
+  }
+  async formatting(input: string, options: FormattingOptions, signal: AbortSignal): Promise<LspFormattingPreview> {
+    if (!Number.isSafeInteger(options.tabSize) || options.tabSize < 1 || options.tabSize > 16) {
+      throw new RangeError("tabSize must be between 1 and 16");
+    }
+    const path = await this.path(input);
+    const server = await this.prepare(path, signal);
+    const uri = this.uri(path);
+    const version = server.documents.get(uri)?.sentVersion;
+    const method = "textDocument/formatting";
+    this.supports(server, "documentFormattingProvider", method);
+    const edits =
+      (await this.request<TextEdit[] | null>(server, method, { textDocument: { uri }, options }, signal)) ?? [];
+    if (edits.length === 0) return { edits };
+    if (!version) throw new LspProtocolError(`Formatting document was not synchronized: ${path.relative}`);
+    const plan = await this.planTextChanges(
+      server,
+      { documentChanges: [{ textDocument: { uri, version }, edits }] },
+      "",
+      signal,
+    );
+    const file = plan.files[0];
+    if (
+      file === undefined ||
+      hash(await this.read(path, signal)) !== file.originalHash ||
+      file.original !== server.documents.get(uri)?.content
+    ) {
+      throw new LspProtocolError(`Formatting document changed: ${path.relative}`);
+    }
+    return { edits, preview: createTextChangePreview("edit", path.relative, file.original, file.updated) };
   }
   async hover(input: SymbolPosition, signal: AbortSignal) {
     const { server, params } = await this.position(input, signal);
@@ -726,33 +941,31 @@ class Manager implements LanguageServerManager {
     });
     // Keep errors observable through the ticket while preventing abandoned tickets from rejecting globally.
     this.background(server, sent);
+    const wait = this.deferred.record(uri, async (signal) => {
+      await this.cancellable(sent, signal);
+      return this.collectDiagnostics(
+        server,
+        uri,
+        version,
+        signal,
+        this.limits.diagnosticsTimeoutMs,
+        this.limits.maxEditDiagnostics,
+      );
+    });
     return {
-      result: async (signal) => {
-        try {
-          signal.throwIfAborted();
-          await this.cancellable(sent, signal);
-          return {
-            diagnostics: await this.collectDiagnostics(
-              server,
-              uri,
-              version,
-              signal,
-              this.limits.diagnosticsTimeoutMs,
-              this.limits.maxEditDiagnostics,
-            ),
-          };
-        } catch (error) {
-          signal.throwIfAborted();
-          return { diagnostics: { status: "unavailable", reason: message(error), items: [], truncated: false } };
-        }
-      },
+      result: async (signal) => ({ diagnostics: await wait(this.limits.inlineDiagnosticsMs, signal) }),
     };
+  }
+  async takeDeferredDiagnostics(input: string, signal: AbortSignal): Promise<FileDiagnostics> {
+    const path = await this.path(input);
+    signal.throwIfAborted();
+    return this.deferred.take(this.uri(path));
   }
   async diagnostics(input: string, signal: AbortSignal): Promise<FileDiagnostics> {
     const path = await this.path(input);
     const server = await this.prepare(path, signal);
     const uri = this.uri(path);
-    return this.collectDiagnostics(
+    const result = await this.collectDiagnostics(
       server,
       uri,
       server.documents.get(uri)!.version,
@@ -760,6 +973,8 @@ class Manager implements LanguageServerManager {
       this.limits.requestTimeoutMs,
       this.limits.maxDiagnostics,
     );
+    this.deferred.baseline(uri, result);
+    return result;
   }
   private async collectDiagnostics(
     server: ServerState,
@@ -867,7 +1082,7 @@ class Manager implements LanguageServerManager {
 
   async planRename(input: SymbolPosition, newName: string, signal: AbortSignal): Promise<RenamePlan> {
     if (!newName) throw new TypeError("newName must not be empty");
-    const { server, params } = await this.position(input, signal);
+    const { server, path, params, identifier } = await this.position(input, signal);
     this.supports(server, "renameProvider", "textDocument/rename");
     if (typeof server.capabilities.renameProvider === "object" && server.capabilities.renameProvider.prepareProvider) {
       try {
@@ -897,6 +1112,29 @@ class Manager implements LanguageServerManager {
       false,
     );
     if (!edit) throw new Error("This position cannot be renamed");
+    const occurrences = Object.entries(edit.changes ?? {}).flatMap(([uri, entries]) =>
+      entries.flatMap((entry) => this.occurrence(uri, entry.range)),
+    );
+    for (const change of edit.documentChanges ?? []) {
+      if ("textDocument" in change)
+        occurrences.push(...change.edits.flatMap((entry) => this.occurrence(change.textDocument.uri, entry.range)));
+    }
+    const warning = await completenessWarning(
+      this.options.execution,
+      server.definition.languages[this.select(path).language] ?? [],
+      identifier,
+      occurrences,
+      signal,
+    );
+    return this.planTextChanges(server, edit, newName, signal, warning);
+  }
+  private planTextChanges(
+    server: ServerState,
+    edit: WorkspaceEdit,
+    newName: string,
+    signal: AbortSignal,
+    warning?: string,
+  ) {
     return this.renames.plan(edit, {
       newName,
       signal,
@@ -904,6 +1142,7 @@ class Manager implements LanguageServerManager {
       documents: server.documents,
       hostUri: (uri) => this.hostUri(uri),
       select: (path) => this.select(path),
+      ...(warning === undefined ? {} : { completenessWarning: warning }),
     });
   }
   cacheRename(toolCallId: string, input: SymbolPosition & { readonly newName: string }, plan: RenamePlan): void {
@@ -913,11 +1152,14 @@ class Manager implements LanguageServerManager {
     return this.renames.take(toolCallId, input);
   }
   async executeRename(plan: RenamePlan, signal: AbortSignal, guard = this.options.guard): Promise<RenameOutput> {
-    return this.renames.execute(plan, {
+    const result = await this.renames.execute(plan, {
       signal,
       guard,
       record: (path, content) => this.record(path, content),
     });
+    return plan.completenessWarning === undefined
+      ? result
+      : { ...result, completenessWarning: plan.completenessWarning };
   }
 
   private async stop(server: ServerState): Promise<void> {
@@ -999,6 +1241,7 @@ class Manager implements LanguageServerManager {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.deferred.close();
     this.watcher?.close();
     if (this.watchTimer) clearTimeout(this.watchTimer);
     await this.renames.settled();

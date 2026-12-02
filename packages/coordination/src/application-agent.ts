@@ -11,6 +11,7 @@ import {
 } from "./application-session.js";
 import { name } from "./validation.js";
 import { delegationTool } from "./delegation-tool.js";
+import { createDelegatedTaskTools } from "./delegated-task-tools.js";
 import { messagingTools } from "./messaging-tools.js";
 import { handoffTool } from "./handoff-tool.js";
 
@@ -22,6 +23,7 @@ export interface ApplicationAgentOptions {
     | ((bindings: { readonly tools: readonly Tool[]; readonly execution: TaskExecution }) => AgentDefinition);
   /** Requires a definition factory that explicitly includes the supplied tool. */
   readonly delegation?: boolean;
+  readonly backgroundDelegation?: boolean;
   /** Opt into send_message and wait_for_messages through the definition factory. */
   readonly messaging?: boolean;
   /** Opt into handoff_task through the definition factory. */
@@ -38,12 +40,15 @@ export interface ApplicationAgentOptions {
 export function createApplicationAgent(options: ApplicationAgentOptions): CoordinationAgent {
   name(options.version, "agent version");
   const { version, definition, store } = options;
-  const delegation = options.delegation === true;
+  const backgroundDelegation = options.backgroundDelegation === true;
+  const delegation = options.delegation === true || backgroundDelegation;
   const messaging = options.messaging === true;
   const handoff = options.handoff === true;
   if ((delegation || messaging || handoff) && typeof definition !== "function")
     throw new Error("Coordination tools require a definition factory to include their scoped tools");
   const active = new Map<string, AgentApplication>();
+  const runIds = new Map<string, string>();
+  const steering = new Map<string, Promise<boolean>>();
   return {
     version,
     async execute(execution, context) {
@@ -60,7 +65,8 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
         delegated = true;
       };
       const tools = [
-        ...(delegation ? [delegationTool(context, yielded)] : []),
+        ...(delegation ? [delegationTool(context, yielded, { background: backgroundDelegation })] : []),
+        ...(backgroundDelegation ? createDelegatedTaskTools(context) : []),
         ...(messaging ? messagingTools(context, yielded) : []),
         ...(handoff ? [handoffTool(context, yielded)] : []),
       ];
@@ -94,6 +100,7 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
             "may.task.attempt": execution.task.attempt ?? 0,
           },
         });
+        runIds.set(sessionId, run.id);
         const result = await run.result;
         if (delegated && result.finishReason === "yielded") return { yielded: true };
         return taskOutputFromResult(result);
@@ -102,6 +109,7 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
           await app.close();
           await relay;
         } finally {
+          runIds.delete(sessionId);
           active.delete(sessionId);
         }
       }
@@ -113,6 +121,24 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
     },
     async resolveApproval(sessionId, requestId, decision) {
       return (await active.get(sessionId)?.resolveApproval(requestId, decision)) ?? false;
+    },
+    async steer(execution, inputId, input) {
+      const { sessionId } = execution.task;
+      const app = active.get(sessionId);
+      const runId = runIds.get(sessionId);
+      if (app === undefined || runId === undefined) return false;
+      const previous = app.listSteeringInputs().find((entry) => entry.inputId === inputId);
+      if (previous !== undefined) return previous.runId === runId && ["pending", "delivered"].includes(previous.status);
+      const key = JSON.stringify([sessionId, inputId]);
+      const pending = steering.get(key);
+      if (pending !== undefined) return pending;
+      const result = app.steer({ inputId, input, runId }).then(() => true);
+      steering.set(key, result);
+      try {
+        return await result;
+      } finally {
+        steering.delete(key);
+      }
     },
   };
 }

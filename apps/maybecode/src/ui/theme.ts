@@ -1,4 +1,4 @@
-import { DEFAULT_DARK_THEME, type TuiTheme } from "@sortedyuan/tui";
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, type TuiTheme } from "@sortedyuan/tui";
 
 /** MaybeCode's restrained dark palette; `MaybeCodeTerminalView` uses it unless `theme` is given. */
 export const MAYBECODE_DARK_THEME: TuiTheme = {
@@ -36,4 +36,22 @@ export const MAYBECODE_DARK_THEME: TuiTheme = {
     horizontalRule: { foreground: "#475569" },
     listBullet: { foreground: "#38bdf8" },
   },
+  syntax: {
+    keyword: { foreground: "#c084fc", bold: true },
+    string: { foreground: "#86efac" },
+    comment: { foreground: "#64748b", italic: true },
+    number: { foreground: "#fde68a" },
+    type: { foreground: "#67e8f9" },
+    function: { foreground: "#93c5fd" },
+    operator: { foreground: "#38bdf8" },
+    punctuation: { foreground: "#cbd5e1" },
+    property: { foreground: "#7dd3fc" },
+    constant: { foreground: "#fbbf24" },
+  },
+};
+
+/** MaybeCode's light palette for bright terminal backgrounds. */
+export const MAYBECODE_LIGHT_THEME: TuiTheme = {
+  ...DEFAULT_LIGHT_THEME,
+  name: "maybecode-light",
 };

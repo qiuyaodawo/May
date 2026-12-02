@@ -26,6 +26,7 @@ export interface RenameFiles {
 }
 export interface RenamePlanInputs {
   readonly newName: string;
+  readonly completenessWarning?: string;
   readonly signal: AbortSignal;
   readonly maxFileBytes: number;
   readonly documents: ReadonlyMap<string, { readonly sentVersion: number }>;
@@ -118,6 +119,7 @@ async function buildRenamePlan(edit: WorkspaceEdit, deps: RenameFiles & RenamePl
       ),
     ),
     newName,
+    ...(deps.completenessWarning === undefined ? {} : { completenessWarning: deps.completenessWarning }),
   });
 }
 

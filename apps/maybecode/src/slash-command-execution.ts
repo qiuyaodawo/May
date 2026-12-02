@@ -13,6 +13,7 @@ import {
   type MaybeCodeSlashCommandResult,
 } from "./slash-commands.js";
 import { userInfo } from "node:os";
+import { executeWorkflowCommand, invokeCustomCommand, visibleCustomCommands } from "./workflow-commands.js";
 
 export async function executeMaybeCodeSlashCommand(
   input: string,
@@ -20,11 +21,19 @@ export async function executeMaybeCodeSlashCommand(
 ): Promise<MaybeCodeSlashCommandResult> {
   const parsed = parseMaybeCodeSlashCommand(input);
   if (parsed.type !== "command") {
-    return parsed.type === "unknown" ? parsed : { type: "unknown", command: input };
+    return parsed.type === "unknown"
+      ? invokeCustomCommand(input, parsed.command, controller)
+      : { type: "unknown", command: input };
   }
 
   const { definition, arguments: arguments_ } = parsed;
   switch (definition.name) {
+    case "/mode":
+    case "/plan":
+    case "/btw":
+    case "/queue":
+    case "/export":
+      return executeWorkflowCommand(definition, input, arguments_, controller);
     case "/fork": {
       if (arguments_.length) return { type: "usage", usage: "/fork" };
       if (!controller.getForkPoints || !controller.forkSession)
@@ -203,7 +212,7 @@ export async function executeMaybeCodeSlashCommand(
       return (
         noArguments(arguments_, definition) ?? {
           type: "help",
-          commands: MAYBECODE_SLASH_COMMANDS,
+          commands: [...MAYBECODE_SLASH_COMMANDS, ...(await visibleCustomCommands(controller.workspace))],
         }
       );
     case "/instructions":

@@ -1,5 +1,6 @@
 import type { DesktopWorkspaceEntry, WorkspaceRuntimeSummary } from "../shared/types.js";
 import { btn, el, svgIcon } from "./dom.js";
+import { classifyInboxWorkspaces, createSidebarInbox } from "./inbox-view.js";
 
 export interface WorkspaceSwitcherCallbacks {
   readonly onSelect: (workspaceId: string) => void;
@@ -16,7 +17,9 @@ export interface WorkspaceSwitcherCallbacks {
 
 export interface WorkspaceSwitcherView {
   readonly root: HTMLElement;
+  readonly inboxPanel: HTMLElement;
   readonly footerActions: HTMLElement;
+  attachInboxHost(sidebar: HTMLElement | null): void;
   update(
     workspaces: readonly DesktopWorkspaceEntry[],
     runtimes: ReadonlyMap<string, WorkspaceRuntimeSummary>,
@@ -64,7 +67,44 @@ export function createWorkspaceSwitcher(callbacks: WorkspaceSwitcherCallbacks): 
   triggerBadge.hidden = true;
   const triggerChevron = svgIcon("chevron", 13);
   trigger.append(triggerDot, triggerName, triggerBadge, triggerChevron);
-  root.append(trigger);
+
+  const inboxToggle = el("button", "icon-button ws-inbox-toggle");
+  inboxToggle.type = "button";
+  inboxToggle.setAttribute("aria-label", "切换多工作区收件箱");
+  inboxToggle.setAttribute("aria-pressed", "false");
+  inboxToggle.title = "多工作区收件箱";
+  const inboxBadge = el("span", "ws-inbox-badge");
+  inboxBadge.hidden = true;
+  inboxToggle.append(svgIcon("inbox", 14), inboxBadge);
+
+  root.append(trigger, inboxToggle);
+
+  let inboxOpen = false;
+  let hostedSidebar: HTMLElement | null = null;
+  const syncInboxVisibility = () => {
+    inboxView.root.hidden = !inboxOpen;
+    inboxToggle.setAttribute("aria-pressed", String(inboxOpen));
+    inboxToggle.classList.toggle("active", inboxOpen);
+    if (hostedSidebar) {
+      hostedSidebar.classList.toggle("is-inbox-open", inboxOpen);
+    }
+  };
+  const inboxView = createSidebarInbox({
+    onSelect: (workspaceId) => {
+      inboxOpen = false;
+      syncInboxVisibility();
+      callbacks.onSelect(workspaceId);
+    },
+    onClose: () => {
+      inboxOpen = false;
+      syncInboxVisibility();
+    },
+  });
+  inboxToggle.addEventListener("click", () => {
+    closePopover();
+    inboxOpen = !inboxOpen;
+    syncInboxVisibility();
+  });
 
   const footerActions = el("div", "desktop-footer-actions");
   const attachIconBtn = el("button", "icon-button");
@@ -280,7 +320,25 @@ export function createWorkspaceSwitcher(callbacks: WorkspaceSwitcherCallbacks): 
 
   return {
     root,
+    inboxPanel: inboxView.root,
     footerActions,
+    attachInboxHost(sidebar) {
+      if (hostedSidebar && hostedSidebar !== sidebar) {
+        hostedSidebar.classList.remove("is-inbox-open");
+      }
+      hostedSidebar = sidebar;
+      if (sidebar) {
+        const brandEl = sidebar.querySelector(".brand");
+        if (brandEl && brandEl.nextSibling !== inboxView.root) {
+          sidebar.insertBefore(inboxView.root, brandEl.nextSibling);
+        } else if (!brandEl && inboxView.root.parentElement !== sidebar) {
+          sidebar.prepend(inboxView.root);
+        }
+      } else if (inboxView.root.parentElement) {
+        inboxView.root.remove();
+      }
+      syncInboxVisibility();
+    },
     update(workspaces, runtimes, activeId) {
       currentWorkspaces = workspaces;
       currentRuntimes = runtimes;
@@ -308,6 +366,16 @@ export function createWorkspaceSwitcher(callbacks: WorkspaceSwitcherCallbacks): 
         triggerBadge.hidden = true;
         triggerBadge.textContent = "";
       }
+
+      const classified = classifyInboxWorkspaces(workspaces, runtimes);
+      if (classified.attentionCount > 0) {
+        inboxBadge.hidden = false;
+        inboxBadge.textContent = classified.attentionCount > 9 ? "9+" : String(classified.attentionCount);
+      } else {
+        inboxBadge.hidden = true;
+        inboxBadge.textContent = "";
+      }
+      inboxView.update(workspaces, runtimes, activeId);
 
       if (popover) renderPopoverContents(popover);
     },

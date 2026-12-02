@@ -15030,5 +15030,1645 @@
     "stability": "experimental",
     "since": "0.3.0",
     "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "EditToolReplacement",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createDeleteTool",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createMoveTool",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "MoveToolInput",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createApplyPatchTool",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ApplyPatchToolOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ApplyPatchToolOutput",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createQuestionTool",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ToolQuestion",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ToolQuestionAnswer",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "QuestionToolOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createTodoTool",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ToolTodo",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "TodoToolInput",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ToolTodoStore",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "loadSubdirectoryInstructions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "SubdirectoryInstructionsOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ShellOutputMinimizer",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "minimizeShellOutput",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "scanShellCommand",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ShellCommandScan",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": "./instructions",
+    "symbol": "loadSubdirectoryInstructions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": "./instructions",
+    "symbol": "SubdirectoryInstructionsOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "createDelegatedTaskTools",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "DelegatedTaskStatus",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "WorktreeTaskWorkspaceOptions",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "WorktreeTaskPatch",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "WorktreeMergePreview",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "WorktreeTaskWorkspaceManager",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "createStreamConcurrencyLimiter",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "createStreamConcurrencyModel",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "StreamConcurrencyLimiter",
+    "stability": "experimental",
+    "since": "0.6.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/lsp-tools",
+    "entrypoint": ".",
+    "symbol": "LspCallDirection",
+    "stability": "experimental",
+    "since": "0.0.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/lsp-tools",
+    "entrypoint": ".",
+    "symbol": "LspCallHierarchy",
+    "stability": "experimental",
+    "since": "0.0.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/lsp-tools",
+    "entrypoint": ".",
+    "symbol": "LspCodeActionList",
+    "stability": "experimental",
+    "since": "0.0.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/lsp-tools",
+    "entrypoint": ".",
+    "symbol": "LspFormattingPreview",
+    "stability": "experimental",
+    "since": "0.0.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core/plugins",
+    "symbol": "createSecretObfuscatorPlugin",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core/plugins",
+    "symbol": "SecretObfuscatorOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core/plugins",
+    "symbol": "createToolInputRepairPlugin",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core/plugins",
+    "symbol": "ToolInputRepairOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core/plugins",
+    "symbol": "createToolLoopGuardPlugin",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core/plugins",
+    "symbol": "ToolLoopGuardOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./application/git-workspace",
+    "symbol": "openShadowGitSnapshotStore",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./application/git-workspace",
+    "symbol": "ShadowGitSnapshotOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./application/git-workspace",
+    "symbol": "ShadowGitSnapshotStore",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./application/git-workspace",
+    "symbol": "StagedShadowGitRevert",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "createIncrementalInstructionTracker",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "IncrementalInstructionTracker",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "InstructionSourceEntry",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "shrinkMessagesForOverflow",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "EmergencyOverflowShrinkOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "EmergencyOverflowShrinkStrategy",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "ShakeArtifact",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "ShakeCompactionOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context",
+    "symbol": "ShakeCompactionStrategy",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context/checkpoint",
+    "symbol": "createContextCheckpointTools",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context/checkpoint",
+    "symbol": "createContextCheckpointPlugin",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./context/checkpoint",
+    "symbol": "ContextCheckpointToolsOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "ApprovalResolution",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "createDeclarativePermissionPolicy",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "createPlanModePermissionPolicy",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "DeclarativePermissionRule",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "DeclarativePermissionPolicyOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "PlanModePermissionPolicyOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "ApprovalDenialOptions",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./permissions",
+    "symbol": "PermissionDenial",
+    "stability": "experimental",
+    "since": "0.2.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "compileCachePolicy",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "CachePolicy",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "CachePolicyInput",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "CacheBreakpoint",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "withModelFallback",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "FallbackModelOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "FallbackModel",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "lookupModelCatalogEntry",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "resolveModelPricing",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "ModelCatalogEntry",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/providers",
+    "entrypoint": ".",
+    "symbol": "BUILTIN_MODEL_CATALOG",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "isSensitiveHistoryEntry",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "detectComposerShellMode",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "detectLocalImagePaths",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ComposerAttachment",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ComposerShellMode",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ComposerAttachmentBarOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ComposerAttachmentManager",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ComposerAttachmentBar",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "renderHighlightedDiff",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "RenderDiffOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "createTuiRenderer",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEC_SYNCHRONIZED_OUTPUT_START",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEC_SYNCHRONIZED_OUTPUT_END",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "TuiRenderMode",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "InlineRendererOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "CreateTuiRendererOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "InlineRenderer",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "parseFileMentionToken",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "extractFileMentions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "extractActiveFileMention",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "fuzzyScorePath",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "FileMentionRange",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ParsedFileMention",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ActiveFileMention",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "FileMentionMatch",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "FileMentionIndexOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "FileMentionIndex",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "shouldFoldPaste",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "formatPasteFoldLabel",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEFAULT_PASTE_FOLD_LINES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEFAULT_PASTE_FOLD_CHARS",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "PasteFoldOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "PasteFoldChip",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "PasteFoldManager",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "renderMarkdownDocument",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "splitPendingMarkdownMarker",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "computeMarkdownTailHeal",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "healStreamingMarkdownInline",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "MarkdownTailHeal",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "PendingMarkdownMarkerSplit",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StreamingMarkdownBlock",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StreamingMarkdownOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StreamingMarkdownStream",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StreamingMarkdown",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "tokenizeSyntaxLine",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "tokenizeSyntax",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "highlightSyntaxLine",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "highlightSyntax",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "inferSyntaxLanguageFromPath",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "normalizeSyntaxLanguage",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "SyntaxLanguage",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "SyntaxToken",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "SyntaxTokenKind",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "SyntaxHighlightOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "BRAILLE_SPINNER_FRAMES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ASCII_SPINNER_FRAMES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "SpinnerOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "Spinner",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "formatContextMeter",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "formatUsdCost",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StatusBarContextUsage",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StatusBarOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "StatusBar",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "resolveSyntaxTheme",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "SyntaxTheme",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEFAULT_DARK_SYNTAX_THEME",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEFAULT_LIGHT_SYNTAX_THEME",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "DEFAULT_LIGHT_THEME",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "isExplorationToolItem",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "groupTranscriptItems",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "expandTranscriptDisplayEntries",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "formatExplorationGroupSummary",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "renderExplorationGroupDocument",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "EXPLORATION_TOOL_NAMES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "ExplorationToolGroup",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "TranscriptDisplayEntry",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": ".",
+    "symbol": "TranscriptGroupingOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "isExplorationToolItem",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "groupTranscriptItems",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "expandTranscriptDisplayEntries",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "formatExplorationGroupSummary",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "renderExplorationGroupDocument",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "EXPLORATION_TOOL_NAMES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "ExplorationToolGroup",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "TranscriptDisplayEntry",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/tui",
+    "entrypoint": "./transcript",
+    "symbol": "TranscriptGroupingOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": ".",
+    "symbol": "UiImageAttachmentInput",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": ".",
+    "symbol": "UiCommandOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": "./server",
+    "symbol": "SseEventFeed",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": "./server",
+    "symbol": "SseEventFeedOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": "./server",
+    "symbol": "SseFeedSubscriberOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/ui-client",
+    "entrypoint": "./server",
+    "symbol": "SseWritableSink",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "WorkspaceUiOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "MarkdownOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "healStreamingMarkdown",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "appendHighlightedCode",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "detectLanguageFromPath",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "tokenizeCode",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "SyntaxToken",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "SyntaxTokenKind",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "EXPLORATION_TOOL_NAMES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "formatExplorationGroupSummary",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "groupExplorationBlocks",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "isExplorationToolBlock",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "TranscriptRenderUnit",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "createDiffCommentStore",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "createQuoteCommentEditor",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "formatDiffCommentLocation",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "formatDiffCommentsForPrompt",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "DiffCommentStore",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "DiffLineComment",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "QuoteCommentEditorOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "createFileAutocomplete",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "extractFileMentionQuery",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "WebUiFileSuggestion",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "WebUiFileSuggestionProvider",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "COMPOSER_ATTACH_IMAGES_EVENT",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "MAX_COMPOSER_IMAGES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "MAX_COMPOSER_IMAGE_BYTES",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "createSessionExportControl",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "exportSessionToMarkdown",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "exportSessionToSanitizedJson",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "sanitizeExportText",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "triggerBrowserDownload",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "createNotificationCoordinator",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "CoordinatorNotification",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "NotificationCoordinator",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/web-ui",
+    "entrypoint": ".",
+    "symbol": "NotificationCoordinatorOptions",
+    "stability": "experimental",
+    "since": "0.4.0",
+    "docs": "docs/en/reference/stability.md"
   }
 ]

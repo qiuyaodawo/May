@@ -116,6 +116,10 @@ export interface CoordinationTask extends TaskSpec {
   readonly pendingHandoff?: HandoffSpec & { readonly commandId: string; readonly agentVersion: string };
   readonly parentTaskId?: string;
   readonly createdByCommand?: string;
+  /** Parent turn that started a child without a barrier. */
+  readonly backgroundFromTurn?: number;
+  /** Latest turn that committed a steering intent. */
+  readonly steeringTurn?: number;
   /** Persisted before yielding; only direct children may be waited on. */
   readonly waitFor?: readonly string[];
   /** An explicit peer-message wait; mutually exclusive with a child wait. */
@@ -192,11 +196,20 @@ export interface TaskExecutionContext {
   readonly signal: AbortSignal;
   report(event: AgentApplicationEvent): void;
   /** Host-stamped task/turn identity; never accepted from model arguments. */
-  delegate?(commandId: string, tasks: readonly TaskSpec[]): Promise<{ readonly taskIds: readonly string[] }>;
+  delegate?(
+    commandId: string,
+    tasks: readonly TaskSpec[],
+    options?: { readonly background?: boolean },
+  ): Promise<{ readonly taskIds: readonly string[] }>;
+  checkDelegatedTask?(taskId: string): Promise<DelegatedTaskStatus>;
+  steerDelegatedTask?(commandId: string, taskId: string, input: string): Promise<{ readonly accepted: boolean }>;
   sendMessage?(commandId: string, message: TaskMessageSpec): Promise<{ readonly messageId: string }>;
   waitForMessages?(commandId: string): Promise<void>;
   handoff?(commandId: string, handoff: HandoffSpec): Promise<{ readonly taskId: string; readonly agent: string }>;
 }
+
+/** @experimental */
+export type DelegatedTaskStatus = Pick<CoordinationTask, "id" | "status" | "output" | "detail" | "turn">;
 
 /** @experimental */
 export interface TaskYield {
@@ -223,6 +236,7 @@ export interface CoordinationAgent {
   recover(execution: TaskExecution): Promise<TaskRecovery>;
   /** Idempotent control delivery for detached work; acceptance is not an outcome proof. */
   cancel?(execution: TaskExecution): Promise<void>;
+  steer?(execution: TaskExecution, inputId: string, input: string): Promise<boolean>;
   resolveApproval?(sessionId: string, requestId: string, decision: ApprovalDecision): Promise<boolean>;
 }
 
@@ -244,6 +258,12 @@ export interface CoordinationPolicy {
     sender: Readonly<CoordinationTask>,
     recipient: Readonly<CoordinationTask>,
     message: Readonly<TaskMessageSpec>,
+    coordinationId: string,
+  ): boolean | Promise<boolean>;
+  authorizeSteering?(
+    parent: Readonly<CoordinationTask>,
+    child: Readonly<CoordinationTask>,
+    input: string,
     coordinationId: string,
   ): boolean | Promise<boolean>;
   /** Default deny; checked at acceptance and before target dispatch. */

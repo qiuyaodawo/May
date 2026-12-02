@@ -2,6 +2,7 @@ import type { ContextCompactionResult, ContextCompactionStrategy, ContextInspect
 import { AsyncEventQueue, isStreamingMayEvent } from "../core/index.js";
 import type {
   ApprovalDecision,
+  ApprovalDenialOptions,
   ApprovalResolveOptions,
   CreatePermissionRuleOptions,
   PermissionCheck,
@@ -273,7 +274,11 @@ export class AgentWorkspace<
     return this.application.cancel(reason);
   }
 
-  resolveApproval(requestId: string, decision: ApprovalDecision, options?: ApprovalResolveOptions): Promise<boolean> {
+  resolveApproval(
+    requestId: string,
+    decision: ApprovalDecision,
+    options?: ApprovalResolveOptions | ApprovalDenialOptions,
+  ): Promise<boolean> {
     this.throwIfClosed();
     return this.application.resolveApproval(requestId, decision, options);
   }

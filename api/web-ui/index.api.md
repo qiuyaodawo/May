@@ -11,12 +11,38 @@ import type { UiDiagnostic } from '@sortedyuan/ui-client';
 import type { UiForkPoint } from '@sortedyuan/ui-client';
 import type { UiInteraction } from '@sortedyuan/ui-client';
 import type { UiPanel } from '@sortedyuan/ui-client';
+import type { UiSnapshot } from '@sortedyuan/ui-client';
 
 // @public (undocumented)
-export function approvalCard(interaction: UiInteraction, decide: (value: string) => void, disabled: boolean, extensions?: WebUiExtensions, context?: WebUiContext): HTMLElement;
+export function appendHighlightedCode(target: HTMLElement, code: string, language?: string): void;
+
+// @public (undocumented)
+export function approvalCard(interaction: UiInteraction, decide: (value: string, feedback?: string) => void, disabled: boolean, extensions?: WebUiExtensions, context?: WebUiContext): HTMLElement;
 
 // @public
 export const changePreviewRenderer: WebUiRenderer<UiBlock>;
+
+// @public (undocumented)
+export const COMPOSER_ATTACH_IMAGES_EVENT = "may:attach-images";
+
+// @public (undocumented)
+export interface CoordinatorNotification {
+    // (undocumented)
+    readonly body: string;
+    // (undocumented)
+    readonly eventId: string;
+    // (undocumented)
+    readonly title: string;
+}
+
+// @public (undocumented)
+export function createDiffCommentStore(): DiffCommentStore;
+
+// @public
+export function createFileAutocomplete(textarea: HTMLTextAreaElement, provider?: WebUiFileSuggestionProvider): {
+    readonly popup: HTMLElement;
+    dispose(): void;
+};
 
 // @public (undocumented)
 export function createNavigation(navigation: WebUiNavigation | readonly WebUiNavigationGroup[], getContext: () => WebUiContext, onAfterAction?: () => void, onError?: (error: unknown) => void): {
@@ -26,12 +52,29 @@ export function createNavigation(navigation: WebUiNavigation | readonly WebUiNav
 };
 
 // @public
-export function createWorkspaceUI(client: UiClient): {
+export function createNotificationCoordinator(options?: NotificationCoordinatorOptions): NotificationCoordinator;
+
+// @public
+export function createQuoteCommentEditor(options: QuoteCommentEditorOptions): HTMLElement;
+
+// @public
+export function createSessionExportControl(getContext: () => {
+    readonly snapshot: UiSnapshot | null;
+    readonly blocks: readonly UiBlock[];
+}): {
+    readonly root: HTMLElement;
+    update(enabled: boolean): void;
+    dispose(): void;
+};
+
+// @public
+export function createWorkspaceUI(client: UiClient, options?: WorkspaceUiOptions): {
     status: HTMLSpanElement;
     actions: HTMLDivElement;
     dialog: HTMLDialogElement;
     fork(point: UiForkPoint): void;
     changes(runId: string): void;
+    jumpToReviewComment(comment: DiffLineComment): void;
     update(next: UiClientState): void;
     dispose(): Promise<void>;
 };
@@ -39,14 +82,174 @@ export function createWorkspaceUI(client: UiClient): {
 // @public (undocumented)
 export function detailPanel(panel: UiPanel): HTMLElement;
 
+// @public (undocumented)
+export function detectLanguageFromPath(filePath: string): string;
+
+// @public (undocumented)
+export interface DiffCommentStore {
+    // (undocumented)
+    add(input: Omit<DiffLineComment, "id">): DiffLineComment;
+    // (undocumented)
+    captureSubmission(): {
+        readonly text: string;
+        readonly commit: () => void;
+    } | null;
+    // (undocumented)
+    clear(): void;
+    // (undocumented)
+    hasComments(): boolean;
+    // (undocumented)
+    list(): readonly DiffLineComment[];
+    // (undocumented)
+    remove(id: string): void;
+    // (undocumented)
+    subscribe(listener: () => void): () => void;
+}
+
+// @public (undocumented)
+export interface DiffLineComment {
+    // (undocumented)
+    readonly comment: string;
+    // (undocumented)
+    readonly endLine: number;
+    // (undocumented)
+    readonly excerpt: string;
+    // (undocumented)
+    readonly filePath: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly side: "old" | "new";
+    // (undocumented)
+    readonly startLine: number;
+}
+
 // @public
-export function markdown(source: string): HTMLElement;
+export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+
+// @public
+export function exportSessionToMarkdown(snapshot: UiSnapshot, blocks: readonly UiBlock[]): string;
+
+// @public
+export function exportSessionToSanitizedJson(snapshot: UiSnapshot, blocks: readonly UiBlock[]): string;
+
+// @public
+export function extractFileMentionQuery(value: string, caret: number): FileMentionMatch | null;
+
+// @public (undocumented)
+export function formatDiffCommentLocation(comment: Pick<DiffLineComment, "filePath" | "startLine" | "endLine" | "side">): string;
+
+// @public (undocumented)
+export function formatDiffCommentsForPrompt(comments: readonly DiffLineComment[]): string;
+
+// @public
+export function formatExplorationGroupSummary(blocks: readonly UiBlock[]): string;
+
+// @public
+export function groupExplorationBlocks(blocks: readonly UiBlock[], pendingApprovalBlockIds: ReadonlySet<string>, minGroupSize?: number): readonly TranscriptRenderUnit[];
+
+// @public
+export function healStreamingMarkdown(source: string): string;
+
+// @public
+export function isExplorationToolBlock(block: UiBlock, pendingApprovalBlockIds: ReadonlySet<string>): boolean;
+
+// @public
+export function markdown(source: string, options?: MarkdownOptions): HTMLElement;
+
+// @public (undocumented)
+export interface MarkdownOptions {
+    // (undocumented)
+    readonly streaming?: boolean;
+}
+
+// @public (undocumented)
+export const MAX_COMPOSER_IMAGE_BYTES: number;
+
+// @public (undocumented)
+export const MAX_COMPOSER_IMAGES = 4;
 
 // @public
 export function mountWebUI(root: HTMLElement, client: UiClient, options?: WebUiOptions): () => Promise<void>;
 
 // @public (undocumented)
+export interface NotificationCoordinator {
+    // (undocumented)
+    dispose(): void;
+    // (undocumented)
+    isTabFocused(): boolean;
+    // (undocumented)
+    notifyIfBackground(payload: CoordinatorNotification): Promise<boolean>;
+}
+
+// @public (undocumented)
+export interface NotificationCoordinatorOptions {
+    // (undocumented)
+    readonly dedupeWindowMs?: number;
+    // (undocumented)
+    readonly lockName?: string;
+    // (undocumented)
+    readonly notify?: (payload: CoordinatorNotification) => void;
+    // (undocumented)
+    readonly storage?: WebUiPreferenceStorage;
+    // (undocumented)
+    readonly storageKey?: string;
+}
+
+// @public (undocumented)
+export interface QuoteCommentEditorOptions {
+    // (undocumented)
+    readonly canSendNow: boolean;
+    // (undocumented)
+    readonly endLine: number;
+    // (undocumented)
+    readonly excerpt: string;
+    // (undocumented)
+    readonly filePath: string;
+    // (undocumented)
+    readonly onAddToPrompt: (comment: Omit<DiffLineComment, "id">) => void;
+    // (undocumented)
+    readonly onCancel: () => void;
+    // (undocumented)
+    readonly onSendNow: (comment: Omit<DiffLineComment, "id">) => void;
+    // (undocumented)
+    readonly side: "old" | "new";
+    // (undocumented)
+    readonly startLine: number;
+}
+
+// @public
+export function sanitizeExportText(text: string): string;
+
+// @public (undocumented)
+export interface SyntaxToken {
+    // (undocumented)
+    readonly kind: SyntaxTokenKind;
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export type SyntaxTokenKind = "plain" | "keyword" | "string" | "number" | "comment" | "type" | "func" | "prop" | "op" | "tag" | "attr" | "add" | "del" | "hunk";
+
+// @public (undocumented)
+export function tokenizeCode(code: string, language?: string): readonly SyntaxToken[];
+
+// @public (undocumented)
 export function transcriptBlock(block: UiBlock, extensions?: WebUiExtensions, context?: WebUiContext): HTMLElement;
+
+// @public (undocumented)
+export type TranscriptRenderUnit = {
+    readonly kind: "single";
+    readonly block: UiBlock;
+} | {
+    readonly kind: "exploration-group";
+    readonly id: string;
+    readonly blocks: readonly UiBlock[];
+};
+
+// @public (undocumented)
+export function triggerBrowserDownload(filename: string, content: string, mimeType: string): void;
 
 // @public
 export interface WebUiAttachmentProvider {
@@ -94,6 +297,19 @@ export interface WebUiExtensions {
     // (undocumented)
     readonly tools?: Readonly<Record<string, WebUiRenderer<UiBlock>>>;
 }
+
+// @public (undocumented)
+export interface WebUiFileSuggestion {
+    // (undocumented)
+    readonly kind?: "file" | "dir";
+    // (undocumented)
+    readonly label?: string;
+    // (undocumented)
+    readonly path: string;
+}
+
+// @public (undocumented)
+export type WebUiFileSuggestionProvider = (query: string) => Promise<readonly WebUiFileSuggestion[]> | readonly WebUiFileSuggestion[];
 
 // @public (undocumented)
 export interface WebUiNavigation {
@@ -160,6 +376,8 @@ export interface WebUiOptions {
     // (undocumented)
     readonly newLabel?: string;
     // (undocumented)
+    readonly notifications?: boolean | NotificationCoordinatorOptions;
+    // (undocumented)
     readonly onNew?: (context: WebUiContext) => void | Promise<void>;
     // (undocumented)
     readonly sidebarFooterActions?: HTMLElement;
@@ -167,6 +385,8 @@ export interface WebUiOptions {
     readonly sidebarHeader?: HTMLElement;
     // (undocumented)
     readonly storage?: WebUiPreferenceStorage;
+    // (undocumented)
+    readonly suggestFiles?: WebUiFileSuggestionProvider;
     // (undocumented)
     readonly title?: string;
 }
@@ -181,6 +401,14 @@ export interface WebUiPreferenceStorage {
 
 // @public
 export type WebUiRenderer<T> = (value: T, context?: WebUiContext) => HTMLElement | null;
+
+// @public (undocumented)
+export interface WorkspaceUiOptions {
+    // (undocumented)
+    readonly onAddReviewComment?: (comment: Omit<DiffLineComment, "id">) => void;
+    // (undocumented)
+    readonly onSendReviewComment?: (text: string) => Promise<void>;
+}
 
 // (No @packageDocumentation comment for this package)
 

@@ -67,8 +67,8 @@ async function project(workspace) {
 }
 
 async function expectTypeScriptDiagnostics(t, manager, path, feedback, matches) {
-  assert.equal(feedback.status, "unknown", feedback.reason);
-  if (matches(feedback.items)) return;
+  assert.ok(["unknown", "pending"].includes(feedback.status), feedback.reason);
+  if (feedback.status === "unknown" && matches(feedback.items)) return;
   let latest = feedback;
   await until(
     t,
@@ -80,7 +80,7 @@ async function expectTypeScriptDiagnostics(t, manager, path, feedback, matches) 
   );
 }
 
-test("TypeScript write/edit feedback and all seven LSP tools use a real server", { timeout: 120000 }, async (t) => {
+test("TypeScript write/edit feedback and LSP tools use a real server", { timeout: 120000 }, async (t) => {
   const { workspace, manager } = await fixture(t);
   await project(workspace);
   const write = createCodingTool("write", { cwd: workspace, fileFeedback: manager.fileFeedback });
@@ -92,7 +92,7 @@ test("TypeScript write/edit feedback and all seven LSP tools use a real server",
   const fixed = await edit.execute({ path: "error.ts", oldText: '"wrong"', newText: "1" }, context());
   await expectTypeScriptDiagnostics(t, manager, "error.ts", fixed.diagnostics, (items) => items.length === 0);
   const tools = createLspTools(manager);
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 11);
   const run = (name, input, id) => {
     const tool = tools.find((tool) => tool.name === name);
     return tool.execute(tool.parse(input), context(id));
@@ -137,7 +137,7 @@ test("TypeScript write/edit feedback and all seven LSP tools use a real server",
 });
 
 test("Python diagnostics and queries use pyright --stdio", { timeout: 120000 }, async (t) => {
-  const { workspace, manager } = await fixture(t, [{ id: "python" }]);
+  const { workspace, manager } = await fixture(t, [{ id: "python" }], { inlineDiagnosticsMs: 15000 });
   await writeFile(join(workspace, "pyrightconfig.json"), JSON.stringify({ typeCheckingMode: "strict" }));
   const write = createCodingTool("write", { cwd: workspace, fileFeedback: manager.fileFeedback });
   const bad = await write.execute({ path: "main.py", content: 'count: int = "wrong"\n' }, context());

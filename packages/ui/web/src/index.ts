@@ -29,7 +29,11 @@ import { createWorkspaceUI } from "./workspace.js";
 import { createUiTasks } from "./tasks.js";
 import { createThemeController } from "./theme.js";
 import { createResizeHandle } from "./resize-handle.js";
-export { createWorkspaceUI } from "./workspace.js";
+import { createDiffCommentStore } from "./diff-comments.js";
+import { createSessionExportControl } from "./session-export-ui.js";
+import { createNotificationCoordinator, type NotificationCoordinatorOptions } from "./notifications-coordinator.js";
+import type { WebUiFileSuggestionProvider } from "./file-autocomplete.js";
+export { createWorkspaceUI, type WorkspaceUiOptions } from "./workspace.js";
 import {
   createNavigation,
   type WebUiNavigation,
@@ -44,7 +48,51 @@ export type {
   WebUiNavigationLifecycle,
 } from "./navigation.js";
 export { createNavigation } from "./navigation.js";
-export { markdown } from "./markdown.js";
+export { markdown, type MarkdownOptions } from "./markdown.js";
+export { healStreamingMarkdown } from "./markdown-heal.js";
+export {
+  appendHighlightedCode,
+  detectLanguageFromPath,
+  tokenizeCode,
+  type SyntaxToken,
+  type SyntaxTokenKind,
+} from "./syntax-highlight.js";
+export {
+  EXPLORATION_TOOL_NAMES,
+  formatExplorationGroupSummary,
+  groupExplorationBlocks,
+  isExplorationToolBlock,
+  type TranscriptRenderUnit,
+} from "./tool-group.js";
+export {
+  createDiffCommentStore,
+  createQuoteCommentEditor,
+  formatDiffCommentLocation,
+  formatDiffCommentsForPrompt,
+  type DiffCommentStore,
+  type DiffLineComment,
+  type QuoteCommentEditorOptions,
+} from "./diff-comments.js";
+export {
+  createFileAutocomplete,
+  extractFileMentionQuery,
+  type WebUiFileSuggestion,
+  type WebUiFileSuggestionProvider,
+} from "./file-autocomplete.js";
+export { COMPOSER_ATTACH_IMAGES_EVENT, MAX_COMPOSER_IMAGES, MAX_COMPOSER_IMAGE_BYTES } from "./composer-images.js";
+export {
+  createSessionExportControl,
+  exportSessionToMarkdown,
+  exportSessionToSanitizedJson,
+  sanitizeExportText,
+  triggerBrowserDownload,
+} from "./session-export-ui.js";
+export {
+  createNotificationCoordinator,
+  type CoordinatorNotification,
+  type NotificationCoordinator,
+  type NotificationCoordinatorOptions,
+} from "./notifications-coordinator.js";
 
 /** @experimental */
 export interface WebUiAuthentication {
@@ -65,6 +113,8 @@ export interface WebUiOptions {
   readonly navigation?: WebUiNavigation | readonly WebUiNavigationGroup[];
   readonly storage?: WebUiPreferenceStorage;
   readonly attachments?: WebUiAttachmentProvider;
+  readonly suggestFiles?: WebUiFileSuggestionProvider;
+  readonly notifications?: boolean | NotificationCoordinatorOptions;
   readonly sidebarHeader?: HTMLElement;
   readonly sidebarFooterActions?: HTMLElement;
 }
@@ -245,7 +295,13 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   const headerLeft = element("div", "header-left");
   const badges = element("div", "status-badges");
   badges.setAttribute("role", "status");
-  const versionUI = createWorkspaceUI(client);
+  const reviewComments = createDiffCommentStore();
+  const versionUI = createWorkspaceUI(client, {
+    onAddReviewComment: (comment) => {
+      reviewComments.add(comment);
+      composer.textarea.focus();
+    },
+  });
   const title = element("span", "current-title");
   headerLeft.append(toggle, productName, title, versionUI.status, badges);
   const detailButton = button(
@@ -264,8 +320,12 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
   detailButton.append(icon("panel"));
   detailButton.setAttribute("aria-label", "显示或隐藏详情");
   detailButton.setAttribute("aria-expanded", "false");
+  const sessionExport = createSessionExportControl(() => ({
+    snapshot: state.snapshot,
+    blocks: reader.getLoadedBlocks(),
+  }));
   const headerRight = element("div", "header-right");
-  headerRight.append(versionUI.actions, detailButton);
+  headerRight.append(versionUI.actions, sessionExport.root, detailButton);
   header.append(headerLeft, headerRight);
   const scroll = element("div", "conversation-scroll");
   const welcome = element("section", "welcome");
@@ -284,8 +344,22 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     has,
     act,
     submit: (text) => commandUI.submit(text),
+    reviewComments,
+    onJumpToReviewComment: (comment) => versionUI.jumpToReviewComment(comment),
     ...(options.attachments ? { attachments: options.attachments } : {}),
+    ...(options.suggestFiles ? { suggestFiles: options.suggestFiles } : {}),
   });
+  const notificationCoordinator =
+    options.notifications === false
+      ? undefined
+      : createNotificationCoordinator(
+          typeof options.notifications === "object"
+            ? { ...(options.storage ? { storage: options.storage } : {}), ...options.notifications }
+            : options.storage
+              ? { storage: options.storage }
+              : {},
+        );
+  const seenInteractionIds = new Set<string>();
   main.append(header, errorBox, scroll, composer.area);
   const details = element("aside", "details-panel");
   details.setAttribute("aria-label", "详情");
@@ -395,9 +469,23 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     errorBox.textContent = displayError ?? "";
     errorBox.hidden = !displayError;
     versionUI.update(state);
+    sessionExport.update(Boolean(snapshot));
     inspector.update(state);
     reader.update(state);
     commandUI.update(state);
+    if (notificationCoordinator && snapshot) {
+      for (const interaction of snapshot.interactions) {
+        if (seenInteractionIds.has(interaction.id)) continue;
+        seenInteractionIds.add(interaction.id);
+        notificationCoordinator
+          .notifyIfBackground({
+            eventId: `approval:${snapshot.hostId}:${interaction.id}`,
+            title: `${displayTitle} · 待审批`,
+            body: interaction.title,
+          })
+          .catch(() => undefined);
+      }
+    }
     const visibleBlocks = snapshot?.blocks ?? [];
     welcome.hidden = visibleBlocks.length > 0;
     scroll.classList.toggle("is-empty", visibleBlocks.length === 0);
@@ -564,6 +652,9 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
       theme.dispose();
       sidebarResizer.dispose();
       detailsResizer.dispose();
+      sessionExport.dispose();
+      notificationCoordinator?.dispose();
+      reviewComments.clear();
       composer.dispose();
       resources.dispose();
       const navigationClosed = navComponent?.dispose();

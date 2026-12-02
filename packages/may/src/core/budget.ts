@@ -202,14 +202,14 @@ export class RunBudgetMeter {
     this.toolCalls += count;
   }
 
-  recordUsage(usage?: Usage, preparedCost?: UsageCost): void {
+  recordUsage(usage?: Usage, preparedCost?: UsageCost, fallbackPrices?: TokenPrices): void {
     const totals = resolveUsageTotals(usage);
     this.usageComplete &&= totals.complete;
     if (totals.totalTokens !== undefined) this.totalTokens += totals.totalTokens;
     try {
       this.latestCost =
         preparedCost === undefined
-          ? priceUsage(usage, this.limits.pricing ?? this.limits.tokenPrices, this.limits.usagePricer)
+          ? priceUsage(usage, this.limits.pricing ?? this.limits.tokenPrices ?? fallbackPrices, this.limits.usagePricer)
           : validateUsageCost(preparedCost);
     } catch (error) {
       this.latestCost = undefined;

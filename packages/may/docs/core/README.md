@@ -314,3 +314,19 @@ Projection failures become tool failures.
 `MayOptions.toolScope()` snapshots optional trusted string labels per Run/continue
 as `ToolExecutionContext.scope`. Labels are host-only routing data, not model
 arguments or protocol capabilities, and do not replace permission policy.
+
+## Runtime tool plugins
+
+Import these application plugins from `@sortedyuan/may/core/plugins` and add them
+to `AgentApplicationOptions.plugins`:
+
+- `createToolLoopGuardPlugin()` warns after three similar calls and denies
+  the fifth and subsequent calls within its recent history. The comparison
+  accounts for pagination fields, small numeric changes, and unknown tool names.
+- `createToolInputRepairPlugin({ aliases })` repairs inputs where their tool
+  schema determines a single conversion. It adds a `<tool-repair>` note to
+  the model-facing result when it changes the input or applies an alias.
+- `createSecretObfuscatorPlugin({ secrets, patterns })` replaces registered
+  strings and pattern matches in model requests, restores known placeholders
+  in tool inputs, and redacts projected tool results. Raw local execution
+  records can contain the original values.

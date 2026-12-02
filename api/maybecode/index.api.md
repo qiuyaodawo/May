@@ -12,6 +12,8 @@ import type { AgentStateTransitionOptions } from '@sortedyuan/may';
 import type { AgentWorkspaceController } from '@sortedyuan/may';
 import type { AnyPlugin } from '@sortedyuan/may/plugin';
 import type { ApprovalDecision } from '@sortedyuan/may/permissions';
+import type { ApprovalDenialOptions } from '@sortedyuan/may/permissions';
+import type { ApprovalResolveOptions } from '@sortedyuan/may/permissions';
 import { CodingExecutionEnvironment } from '@sortedyuan/coding-tools';
 import { CodingExecutionIsolation } from '@sortedyuan/coding-tools';
 import { CodingInstructions } from '@sortedyuan/coding-tools/instructions';
@@ -73,7 +75,6 @@ import type { OpenMcpClientPoolOptions } from '@sortedyuan/mcp';
 import type { PermissionCheck } from '@sortedyuan/may/permissions';
 import type { PermissionPolicy } from '@sortedyuan/may/permissions';
 import type { PermissionRuleStore } from '@sortedyuan/may/permissions';
-import type { PersistentApprovalOptions } from '@sortedyuan/may/permissions';
 import { PersistentPermissionRule } from '@sortedyuan/may/permissions';
 import type { ProjectGitWorkspace } from '@sortedyuan/may/application/git-workspace';
 import { ProjectGitWorkspaceOptions } from '@sortedyuan/may/application/git-workspace';
@@ -138,17 +139,27 @@ export { MaybeCodeConfigError }
 export interface MaybeCodeController extends Omit<AgentWorkspaceController<MaybeCodeSessionEvent, MaybeCodeProductEvent, MaybeCodeCompactionSelection, MaybeCodeRun>, "forkSession"> {
     // (undocumented)
     activateSkill?(name: string): Promise<SkillDocument>;
+    // (undocumented)
+    readonly agentMode?: MaybeCodeAgentMode;
     readonly application: MaybeCodeApplication;
+    // (undocumented)
+    askAside?(question: string, signal?: AbortSignal): Promise<string>;
+    // (undocumented)
+    cancelFollowUp?(id?: string): boolean;
     // (undocumented)
     cancelGoal?(): Promise<GoalState>;
     // (undocumented)
     cancelMcpTask?: McpClientPool["cancelTask"];
+    // (undocumented)
+    clearFollowUps?(): void;
     // (undocumented)
     completeMcp?: McpClientPool["complete"];
     // (undocumented)
     readonly delegationNotifications?: boolean;
     // (undocumented)
     deleteWorktree?(id: string): Promise<void>;
+    // (undocumented)
+    enqueueFollowUp?(message: string): MaybeCodeFollowUp;
     // (undocumented)
     forgetMcpTask?(serverId: string, id: string): Promise<void>;
     // (undocumented)
@@ -183,6 +194,8 @@ export interface MaybeCodeController extends Omit<AgentWorkspaceController<Maybe
     getWorkspaceGit?(): Promise<UiWorkspaceGit>;
     // (undocumented)
     getWorktrees?(): Promise<readonly UiWorktree[]>;
+    // (undocumented)
+    listFollowUps?(): readonly MaybeCodeFollowUp[];
     // (undocumented)
     listMcpTasks?(): ReturnType<McpClientPool["listTasks"]>;
     // (undocumented)
@@ -222,6 +235,8 @@ export interface MaybeCodeController extends Omit<AgentWorkspaceController<Maybe
     restoreFiles?(previewId: string): Promise<void>;
     // (undocumented)
     resumeGoal?(): Promise<GoalState>;
+    // (undocumented)
+    setAgentMode?(mode: MaybeCodeAgentMode): Promise<void>;
     setDefaultModel(profile: string): Promise<void>;
     // (undocumented)
     setDelegationNotifications?(enabled: boolean): void;
@@ -446,7 +461,9 @@ export interface RunMaybeCodeDependencies {
     // (undocumented)
     readonly open?: (options: OpenConfiguredMaybeCodeOptions) => Promise<MaybeCodeController>;
     // (undocumented)
-    readonly runRetainedUI?: (app: MaybeCodeController) => Promise<void>;
+    readonly runRetainedUI?: (app: MaybeCodeController, options?: {
+        readonly renderMode?: "fullscreen" | "inline";
+    }) => Promise<void>;
     // (undocumented)
     readonly runWebUI?: typeof runMaybeCodeWebUI;
     // (undocumented)

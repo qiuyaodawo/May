@@ -35,6 +35,10 @@ export class CapabilityValidatedModel implements Model {
   private readonly selection: ProviderModelSelection;
   private readonly responseFormat: ModelResponseFormat | undefined;
   private readonly unknownPolicy: NonNullable<ModelRequestValidationOptions["unknownPolicy"]>;
+
+  get tokenPrices(): Model["tokenPrices"] {
+    return this.model.tokenPrices;
+  }
   constructor(
     private readonly model: Model,
     selection: ProviderModelSelection,

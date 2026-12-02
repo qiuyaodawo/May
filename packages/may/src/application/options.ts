@@ -48,6 +48,8 @@ export interface AgentApplicationOptions {
   readonly forkStateTransform?: (key: string, value: unknown) => unknown;
   readonly contextFactory?: ContextFactory;
   readonly contextBudget?: ContextBudget;
+  readonly incrementalInstructions?: boolean;
+  readonly emergencyOverflowRecovery?: boolean;
   /** Default strategy used by explicit compaction and by the context itself. */
   readonly compactionStrategy?: ContextCompactionStrategy;
   readonly autoCompactionStrategies?: readonly ContextCompactionStrategy[];

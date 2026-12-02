@@ -1,6 +1,7 @@
 import { parsePatch } from "diff";
 import type { UiBlock } from "@sortedyuan/ui-client";
 import type { WebUiRenderer } from "./dom.js";
+import { appendHighlightedCode, detectLanguageFromPath } from "./syntax-highlight.js";
 
 /**
  * Shared browser-safe renderer for structured unified diff previews (`maybecode.change-preview` v1).
@@ -63,6 +64,7 @@ export const changePreviewRenderer: WebUiRenderer<UiBlock> = (block) => {
     typeof previewDto.path === "string"
       ? previewDto.path
       : patches[0]?.newFileName || patches[0]?.oldFileName || "文件";
+  const fileLanguage = detectLanguageFromPath(filePath);
 
   const title = document.createElement("div");
   title.className = "diff-caption";
@@ -138,7 +140,12 @@ export const changePreviewRenderer: WebUiRenderer<UiBlock> = (block) => {
         newCol.setAttribute("aria-hidden", "true");
         newCol.textContent = newNum;
         const code = document.createElement("span");
-        code.textContent = line + "\n";
+        if (operation === "+" || operation === "-" || operation === " ") {
+          code.append(document.createTextNode(operation));
+          appendHighlightedCode(code, line.slice(1) + "\n", fileLanguage);
+        } else {
+          code.textContent = line + "\n";
+        }
         span.append(oldCol, newCol, code);
         pre.append(span);
       }
