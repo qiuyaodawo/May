@@ -1,4 +1,5 @@
 import { omitUndefined, type Tool } from "../core/index.js";
+import { isModelVisibleSessionEventType, MODEL_VISIBLE_SESSION_EVENT_TYPES } from "./model-history.js";
 import { sessionHistoryEventContent, type SessionHistorySource } from "./session-history.js";
 
 /** Search bounded batches of complete events, then read matching records in chunks.
@@ -35,12 +36,14 @@ export function createSessionHistoryRetrievalTools(options: { source: () => Sess
             afterSeq: value.afterSeq,
             limit: 50,
             order: "asc",
+            types: MODEL_VISIBLE_SESSION_EVENT_TYPES,
           }),
         );
         context.signal.throwIfAborted();
         const matches = [];
         for (const [index, event] of page.events.entries()) {
           context.signal.throwIfAborted();
+          if (!isModelVisibleSessionEventType(event.type)) continue;
           const text = JSON.stringify(sessionHistoryEventContent(event));
           const offset = text.toLowerCase().indexOf(value.query.toLowerCase());
           if (offset >= 0)
@@ -93,9 +96,10 @@ export function createSessionHistoryRetrievalTools(options: { source: () => Sess
           ...(seq === 1 ? {} : { afterSeq: seq - 1 }),
           beforeSeq: seq + 1,
           limit: 1,
+          types: MODEL_VISIBLE_SESSION_EVENT_TYPES,
         });
         context.signal.throwIfAborted();
-        const event = page.events.find((item) => item.seq === seq);
+        const event = page.events.find((item) => item.seq === seq && isModelVisibleSessionEventType(item.type));
         if (event === undefined) throw new Error(`History record ${seq} not found`);
         const text = JSON.stringify(sessionHistoryEventContent(event));
         if (offset > text.length || (offset > 0 && isLowSurrogate(text.charCodeAt(offset)))) {

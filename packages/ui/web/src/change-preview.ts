@@ -39,7 +39,8 @@ export const changePreviewRenderer: WebUiRenderer<UiBlock> = (block) => {
   const diffText = previewDto.diff;
 
   const patches = parsePatch(diffText);
-  if (!patches.length) return fallback();
+  const hasHunks = patches.some((entry) => entry.hunks.length > 0);
+  if (!hasHunks) return fallback();
 
   let addCount = typeof previewDto.additions === "number" ? previewDto.additions : undefined;
   let removeCount = typeof previewDto.deletions === "number" ? previewDto.deletions : undefined;

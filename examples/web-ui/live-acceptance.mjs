@@ -1,20 +1,15 @@
 // Opt-in live-provider acceptance: synthetic files, isolated stores, no channels.
-import { mkdtemp, mkdir, realpath, readFile, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, realpath, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, basename, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
 import { loadMayConfig } from "@sortedyuan/may/config";
+import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
+import { startUiServer } from "@sortedyuan/ui-client/server";
+import { webUiAssets } from "@sortedyuan/web-ui/assets";
 import { selectProviderModel, createBuiltinProviderModel } from "../../packages/providers/dist/index.js";
-import { MaybeCodeWorkspace, startMaybeCodeWebUI } from "../../apps/maybecode/dist/index.js";
-import {
-  MaybeClaw,
-  MaybeClawHost,
-  startControlServer,
-  selectTaskModel,
-  loadTaskModel,
-} from "../../apps/maybeclaw/dist/index.js";
+import { openConfiguredMaybeCode } from "../../apps/maybecode/dist/index.js";
+import { AgentGateway, GatewayHost, gatewaySettings, startGatewayServer } from "../../apps/maybeclaw/dist/index.js";
 
 if (!process.argv.includes("--live"))
   throw new Error("Pass --live to authorize billed model calls against the configured default provider.");
@@ -111,37 +106,85 @@ function observed(base) {
     },
   };
 }
-async function start() {
-  const app = await MaybeCodeWorkspace.open({
-    workspace,
-    model: observed(limited(selection)),
-    modelInfo: {
-      profile: selection.profile,
-      provider: selection.provider,
-      adapter: selection.adapter,
-      model: selection.model,
-    },
-    store: new FileSessionStore(join(root, "code-sessions")),
-    catalog: new FileSessionCatalog(join(root, "catalog.jsonl")),
-    autoResume: true,
-    skills: false,
-    skillDirectories: [],
-    runBudget: budget,
-  });
-  const code = await startMaybeCodeWebUI(app, { token, port: 3942 });
+const clawConfigPath = join(root, "maybeclaw-config.json");
+async function ensureClawConfig() {
   try {
-    const selected = await selectTaskModel(config.path, selection.profile);
-    const claw = new MaybeClaw({
+    await access(clawConfigPath);
+  } catch {
+    const raw = JSON.parse(await readFile(config.path, "utf8"));
+    await writeFile(
+      clawConfigPath,
+      JSON.stringify(
+        {
+          providers: raw.providers ?? {},
+          models: raw.models ?? {},
+          ...(raw.defaultModel ? { defaultModel: raw.defaultModel } : {}),
+          apps: {
+            maybeclaw: {
+              version: 2,
+              server: { auth: { password: token } },
+              agents: [
+                {
+                  id: "live",
+                  adapter: "may",
+                  model: selection.profile,
+                  readDirectory: workspace,
+                  runBudget: budget,
+                },
+              ],
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  }
+  return JSON.parse(await readFile(clawConfigPath, "utf8"));
+}
+async function start() {
+  const app = await openConfiguredMaybeCode(
+    {
+      workspace,
+      configPath: config.path,
+      dataDirectory: join(root, "code-data"),
+      autoResume: true,
+      git: false,
+      mcp: false,
+      observability: false,
+      skills: false,
+      skillDirectories: [],
+      retry: false,
+      runBudget: budget,
+    },
+    { createModel: (selected) => observed(limited(selected)) },
+  );
+  const codeHost = new ApplicationUiHost(app, {
+    product: { id: "maybecode", title: "MaybeCode", resourceKind: "session", subtitle: "", suggestions: [] },
+  });
+  const codeAssets = new Map(await webUiAssets("MaybeCode", "session"));
+  const code = await startUiServer({
+    host: codeHost,
+    assets: codeAssets,
+    token,
+    port: 3942,
+    close: () => codeHost.close(),
+  });
+  try {
+    const clawConfig = await ensureClawConfig();
+    const gateway = new AgentGateway({
       directory: join(root, "claw"),
-      loadModel: async (spec) => observed(await loadTaskModel(spec, { createModel: limited })),
+      configPath: clawConfigPath,
+      settings: gatewaySettings(clawConfig),
     });
-    const host = await MaybeClawHost.start({
-      claw,
-      selectSpec: async () => ({ ...selected, runBudget: budget, readDirectory: workspace }),
-      adapters: [],
-      startPaused: true,
+    const host = await GatewayHost.start({ gateway, adapters: [], startPaused: true });
+    const tasks = await startGatewayServer({
+      gateway,
+      port: 3943,
+      status: () => host.status(),
+      close: () => host.close(),
     });
-    const tasks = await startControlServer({ host, token, port: 3943 });
     console.log(
       JSON.stringify({
         root,

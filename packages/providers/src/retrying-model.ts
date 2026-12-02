@@ -132,6 +132,10 @@ export class RetryingModel implements Model {
             emittedContent = true;
             telemetry?.content(event.type === "text.delta" ? "text" : "reasoning");
           }
+          if (event.type === "server_tool.updated") {
+            emittedContent = true;
+            telemetry?.content("tool");
+          }
           if (event.type === "response.completed") {
             if (completed) throw new ModelProtocolError("Model emitted more than one response.completed event");
             completed = true;

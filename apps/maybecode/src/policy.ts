@@ -1,7 +1,9 @@
 import type { PermissionCheck, PermissionDecision, PermissionPolicy } from "@sortedyuan/may/permissions";
 import { resolveWritableWorkspacePath } from "@sortedyuan/coding-tools";
 import { realpath } from "node:fs/promises";
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
+
+const CASE_INSENSITIVE_PLATFORM = process.platform === "win32" || process.platform === "darwin";
 
 export type MaybeCodePermissionMode = "default" | "yolo";
 
@@ -67,20 +69,26 @@ export function createCodingPermissionPolicy(
         };
       }
     }
-    if (options.persistent && ["read", "edit", "write"].includes(check.tool.name)) {
+    if (options.persistent && ["read", "edit", "write", "grep", "glob"].includes(check.tool.name)) {
       const path = stringField(check.input, "path");
-      if (path !== undefined) {
-        const target = await resolveWritableWorkspacePath(options.persistent.workspace, path);
+      if (path !== undefined || check.tool.name === "grep" || check.tool.name === "glob") {
+        const target = await resolveWritableWorkspacePath(options.persistent.workspace, path ?? ".");
         const root = await realpath(options.persistent.workspace);
         const normalized = relative(root, target.absolute).replace(/\\/gu, "/");
-        const key = process.platform === "win32" ? normalized.toLowerCase() : normalized;
+        const key = CASE_INSENSITIVE_PLATFORM ? normalized.toLowerCase() : normalized;
         const rules = await resolveWritableWorkspacePath(options.persistent.workspace, ".may/permission-rules.json");
         const rulesRelative = relative(root, rules.absolute).replace(/\\/gu, "/");
-        const rulesKey = process.platform === "win32" ? rulesRelative.toLowerCase() : rulesRelative;
-        if (key === rulesKey || key.startsWith(`${rulesKey}.`)) return "deny";
+        const targetLower = normalized.toLowerCase();
+        const rulesLower = rulesRelative.toLowerCase();
+        if (
+          check.tool.name === "grep" || check.tool.name === "glob"
+            ? searchTargetsProtectedRules(check.tool.name, check.input, targetLower, rulesLower)
+            : isProtectedRulesPath(targetLower, rulesLower)
+        )
+          return "deny";
         if (
           options.policy === undefined &&
-          check.tool.name !== "read" &&
+          (check.tool.name === "edit" || check.tool.name === "write") &&
           decision !== "deny" &&
           !(typeof decision === "object" && decision.decision === "deny")
         ) {
@@ -171,6 +179,57 @@ function defaultCodingPermission(check: PermissionCheck): PermissionDecision {
     return { decision: "ask", grantKey: `web-search:${check.tool.permissionVersion ?? "unknown"}` };
 
   return "ask";
+}
+
+function isProtectedRulesPath(targetLower: string, rulesLower: string): boolean {
+  return targetLower === rulesLower || targetLower.startsWith(`${rulesLower}.`);
+}
+
+function searchTargetsProtectedRules(
+  toolName: "grep" | "glob",
+  input: unknown,
+  targetLower: string,
+  rulesLower: string,
+): boolean {
+  if (isProtectedRulesPath(targetLower, rulesLower)) return true;
+  const rulesDir = dirname(rulesLower).replace(/\\/gu, "/");
+  const rulesDirKey = rulesDir === "." ? "" : rulesDir;
+  if (targetLower === rulesDirKey) return true;
+  const rel =
+    targetLower === ""
+      ? rulesLower
+      : rulesLower.startsWith(`${targetLower}/`)
+        ? rulesLower.slice(targetLower.length + 1)
+        : undefined;
+  if (rel === undefined) return false;
+  const segments = rel.split("/");
+  const hiddenSegment = segments.find((segment) => segment.startsWith("."));
+  if (hiddenSegment === undefined) return true;
+  if (toolName === "grep") {
+    const globFilter = stringField(input, "glob")?.replace(/\\/gu, "/").toLowerCase();
+    return globFilter !== undefined && (globFilter.includes(hiddenSegment) || globFilter.includes("permission-rules"));
+  }
+  if (!booleanField(input, "includeHidden")) return false;
+  const pattern = (stringField(input, "pattern") ?? "")
+    .replace(/\\/gu, "/")
+    .toLowerCase()
+    .replace(/^(?:\.\/)+/gu, "");
+  const firstSegment = pattern.split("/")[0] ?? "";
+  if (
+    pattern.includes("/") &&
+    firstSegment !== "" &&
+    firstSegment !== "." &&
+    firstSegment !== ".." &&
+    !/[*?[{!]/u.test(firstSegment) &&
+    firstSegment !== hiddenSegment
+  )
+    return false;
+  return true;
+}
+
+function booleanField(value: unknown, name: string): boolean {
+  if (typeof value !== "object" || value === null || !(name in value)) return false;
+  return value[name as keyof typeof value] === true;
 }
 
 function stringField(value: unknown, name: string): string | undefined {

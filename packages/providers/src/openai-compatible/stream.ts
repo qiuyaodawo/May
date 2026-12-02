@@ -45,7 +45,13 @@ export async function* streamOpenAICompatibleResponse(
     }
     const chunk = parseChunk(data, options);
     if (chunk.id !== undefined) responseId = chunk.id;
-    if (options.zhipu && chunk.web_search !== undefined) searchResults.push(...chunk.web_search);
+    const rawWebSearch: unknown = chunk.web_search;
+    if (options.zhipu && rawWebSearch !== undefined && rawWebSearch !== null) {
+      if (!Array.isArray(rawWebSearch)) {
+        throw options.protocolError(`${options.providerName} web_search must be an array`);
+      }
+      searchResults.push(...(rawWebSearch as NonNullable<OpenAICompatibleChunk["web_search"]>));
+    }
     // 服务端可能在 HTTP 200 的流中报告错误，必须在 [DONE] 与 finish_reason 判定之前处理。
     if (chunk.error !== undefined) {
       throw options.protocolError(
@@ -88,10 +94,10 @@ export async function* streamOpenAICompatibleResponse(
       }
 
       for (const toolDelta of delta?.tool_calls ?? []) {
-        mergeToolCall(pendingCalls, toolDelta);
+        mergeToolCall(pendingCalls, toolDelta, options);
       }
 
-      if (choice.finish_reason !== null && choice.finish_reason !== undefined) {
+      if (typeof choice.finish_reason === "string" && choice.finish_reason !== "") {
         finishReason = choice.finish_reason;
       }
     }
@@ -204,23 +210,56 @@ function readNumber(value: unknown): string | undefined {
   return String(value);
 }
 
-function mergeToolCall(calls: Map<number, PendingToolCall>, delta: OpenAICompatibleToolCallDelta): void {
+function mergeToolCall(
+  calls: Map<number, PendingToolCall>,
+  delta: OpenAICompatibleToolCallDelta,
+  options: OpenAICompatibleStreamOptions,
+): void {
+  if (typeof delta !== "object" || delta === null) {
+    throw options.protocolError(`${options.providerName} emitted an invalid tool call delta`);
+  }
+  if (!Number.isSafeInteger(delta.index) || delta.index < 0) {
+    throw options.protocolError(`${options.providerName} tool call index must be a non-negative safe integer`);
+  }
   const call = calls.get(delta.index) ?? { id: "", name: "", arguments: "" };
-  if (delta.id !== undefined) call.id = delta.id;
-  if (delta.function?.name !== undefined) call.name += delta.function.name;
-  if (delta.function?.arguments !== undefined) {
-    call.arguments += delta.function.arguments;
+  const rawId: unknown = delta.id;
+  if (typeof rawId === "string" && rawId !== "") {
+    call.id = rawId;
+  } else if (rawId !== undefined && rawId !== null && rawId !== "") {
+    throw options.protocolError(`${options.providerName} tool call id must be a string`);
+  }
+  const rawFn: unknown = delta.function;
+  if (rawFn !== undefined && rawFn !== null) {
+    if (typeof rawFn !== "object" || Array.isArray(rawFn)) {
+      throw options.protocolError(`${options.providerName} tool call function must be an object`);
+    }
+    const fn = rawFn as { name?: unknown; arguments?: unknown };
+    if (typeof fn.name === "string") {
+      call.name += fn.name;
+    } else if (fn.name !== undefined && fn.name !== null) {
+      throw options.protocolError(`${options.providerName} tool call function.name must be a string`);
+    }
+    if (typeof fn.arguments === "string") {
+      call.arguments += fn.arguments;
+    } else if (fn.arguments !== undefined && fn.arguments !== null) {
+      throw options.protocolError(`${options.providerName} tool call function.arguments must be a string`);
+    }
   }
   calls.set(delta.index, call);
 }
 
 function completeToolCalls(calls: Map<number, PendingToolCall>, options: OpenAICompatibleStreamOptions): ToolCall[] {
+  const seenIds = new Set<string>();
   return [...calls.entries()]
     .sort(([left], [right]) => left - right)
     .map(([index, call]) => {
       if (call.id === "" || call.name === "") {
         throw options.protocolError(`${options.providerName} emitted an incomplete tool call at index ${index}`);
       }
+      if (seenIds.has(call.id)) {
+        throw options.protocolError(`${options.providerName} emitted duplicate tool call id "${call.id}"`);
+      }
+      seenIds.add(call.id);
 
       return {
         id: call.id,
@@ -246,19 +285,22 @@ function convertUsage(
 ): Usage {
   const converted: Usage = {};
   const token = (value: unknown, field: string): number | undefined => {
-    if (value === undefined) return undefined;
+    if (value === undefined || value === null) return undefined;
     if (!Number.isSafeInteger(value) || (value as number) < 0)
       throw options.protocolError(`${options.providerName} usage.${field} must be a non-negative safe integer`);
     return value as number;
   };
-  if (usage.prompt_tokens !== undefined) {
-    converted.inputTokens = token(usage.prompt_tokens, "prompt_tokens")!;
+  const promptTokens: unknown = usage.prompt_tokens;
+  if (promptTokens !== undefined && promptTokens !== null) {
+    converted.inputTokens = token(promptTokens, "prompt_tokens")!;
   }
-  if (usage.completion_tokens !== undefined) {
-    converted.outputTokens = token(usage.completion_tokens, "completion_tokens")!;
+  const completionTokens: unknown = usage.completion_tokens;
+  if (completionTokens !== undefined && completionTokens !== null) {
+    converted.outputTokens = token(completionTokens, "completion_tokens")!;
   }
-  if (usage.total_tokens !== undefined) {
-    converted.totalTokens = token(usage.total_tokens, "total_tokens")!;
+  const totalTokens: unknown = usage.total_tokens;
+  if (totalTokens !== undefined && totalTokens !== null) {
+    converted.totalTokens = token(totalTokens, "total_tokens")!;
   }
   const cachedReadTokens = token(
     usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens,

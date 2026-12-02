@@ -8,6 +8,7 @@ import { omitUndefined, type Model } from "@sortedyuan/may/core";
 import { GeminiModel, type GeminiModelOptions } from "./gemini/index.js";
 
 import { ProviderConfigurationError } from "./errors.js";
+import { normalizeBaseURL } from "./http.js";
 import { selectionWebSearch, validateWebSearch } from "./web-search.js";
 import {
   attachModelLimits,
@@ -333,7 +334,16 @@ function credentials(selection: ProviderModelSelection): {
 }
 
 function providerBaseURL(selection: ProviderModelSelection): string | undefined {
-  return optionalString(selection.providerConfig.baseURL, providerField(selection, "baseURL"));
+  const field = providerField(selection, "baseURL");
+  const value = optionalString(selection.providerConfig.baseURL, field);
+  if (value === undefined) return undefined;
+  try {
+    return normalizeBaseURL(value, field);
+  } catch (error) {
+    throw new ProviderConfigurationError(error instanceof Error ? error.message : `${field} is invalid`, {
+      cause: error,
+    });
+  }
 }
 
 function optionalKimiThinking(value: unknown, field: string): KimiThinkingConfig | undefined {

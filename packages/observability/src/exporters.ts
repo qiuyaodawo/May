@@ -140,7 +140,12 @@ export class JsonlFileSpanExporter implements SpanExporter {
   }
 
   private async prepareDirectory(): Promise<void> {
-    this.directoryReady ??= mkdir(dirname(this.path), { recursive: true }).then(() => undefined);
+    this.directoryReady ??= mkdir(dirname(this.path), { recursive: true })
+      .then(() => undefined)
+      .catch((error) => {
+        this.directoryReady = undefined;
+        throw error;
+      });
     await this.directoryReady;
   }
 

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { UiCommand } from "@sortedyuan/ui-client";
+import { formatLiteralTaskInput, isValidGatewayAgentId } from "./gateway-input.js";
 
 export interface Command {
   object: string;
@@ -104,7 +105,9 @@ export async function uiCommand(command: Command, hostId: string): Promise<UiCom
     name: command.object === "task" ? "message.submit" : "gateway.command",
     args: {
       text:
-        command.object === "task" && command.agents[0] ? `@${command.agents[0]} -- ${command.value}` : command.value!,
+        command.object === "task"
+          ? formatLiteralTaskInput(command.value ?? "", command.agents[0])
+          : (command.value ?? ""),
     },
   };
 }
@@ -233,6 +236,13 @@ export function parse(args: readonly string[]): Command {
     throw new Error("agent save requires --definition <json-file>");
   if (object === "task" && action === "submit" && result.agents.length > 1)
     throw new Error("Use one --agent to target a single Agent, or omit it to use the session defaults");
+  if (
+    object === "task" &&
+    action === "submit" &&
+    result.agents[0] !== undefined &&
+    !isValidGatewayAgentId(result.agents[0])
+  )
+    throw new Error("Invalid agent ID");
   if (object === "delivery" && !result.server) throw new Error("delivery retry requires --server <url>");
   if (!result.server && result.passwordEnv) throw new Error("--password-env requires --server");
   if (object === "session" && action === "rename" && !result.name)

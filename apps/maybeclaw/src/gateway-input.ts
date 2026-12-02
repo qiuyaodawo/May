@@ -1,5 +1,20 @@
 import { parse } from "shell-quote";
 
+const AGENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/u;
+
+export function isValidGatewayAgentId(value: string): boolean {
+  return AGENT_ID_PATTERN.test(value);
+}
+
+/** Encode a literal task prompt so leading `/` or `@` never executes Gateway commands. */
+export function formatLiteralTaskInput(prompt: string, agent?: string): string {
+  if (agent !== undefined) {
+    if (!isValidGatewayAgentId(agent)) throw new Error("Invalid agent ID");
+    return `@${agent} -- ${prompt}`;
+  }
+  return `-- ${prompt}`;
+}
+
 /** 路由标记使用独立语法，正文保持用户输入的字节顺序。 */
 export function gatewayInput(text: string): { words: string[]; body?: string; literalSession?: true } {
   let rest = text.trimStart();

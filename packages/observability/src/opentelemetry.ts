@@ -1,4 +1,5 @@
 import {
+  createContextKey,
   ROOT_CONTEXT,
   SpanStatusCode,
   TraceFlags,
@@ -12,6 +13,7 @@ import {
   BatchSpanProcessor as OtelBatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
+  type Sampler,
 } from "@opentelemetry/sdk-trace-base";
 import { MeterProvider, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -25,6 +27,7 @@ import {
   type TraceSpanStartOptions,
   type Tracer,
 } from "@sortedyuan/may/core";
+import { registerObserverLimits } from "./observer-limits.js";
 import { boundedAttributes, telemetryLimits, type TelemetryLimits } from "./limits.js";
 import { metricAttributes, SpanMetrics } from "./metrics.js";
 import type {
@@ -34,6 +37,8 @@ import type {
   SpanObserver,
   TraceSpanEventData,
 } from "./types.js";
+
+const PARENT_SAMPLED_UNSPECIFIED = createContextKey("may.parent-sampled-unspecified");
 
 /** @experimental */
 export class OpenTelemetryMetricRecorder implements MetricRecorder {
@@ -104,6 +109,7 @@ export class OpenTelemetryTracer implements Tracer {
   private readonly observers: readonly SpanObserver[];
   constructor(private readonly options: OpenTelemetryTracerOptions) {
     this.limits = telemetryLimits(options.limits);
+    if (options.observer !== undefined) registerObserverLimits(options.observer, this.limits);
     this.observers = [
       options.observer,
       options.metrics === undefined ? undefined : new SpanMetrics(options.metrics),
@@ -116,15 +122,19 @@ export class OpenTelemetryTracer implements Tracer {
     if (!name || name.length > 128) throw new TypeError("Invalid span name");
     let attributes = boundedAttributes({ ...this.options.resourceAttributes, ...options.attributes }, this.limits);
     const parent = options.parent;
-    const parentContext =
+    const baseParentContext =
       parent === undefined
         ? ROOT_CONTEXT
         : trace.setSpanContext(ROOT_CONTEXT, {
             traceId: parent.traceId,
             spanId: parent.spanId,
-            traceFlags: parent.sampled === false ? TraceFlags.NONE : TraceFlags.SAMPLED,
+            traceFlags: parent.sampled === true ? TraceFlags.SAMPLED : TraceFlags.NONE,
             isRemote: true,
           });
+    const parentContext =
+      parent !== undefined && parent.sampled === undefined
+        ? baseParentContext.setValue(PARENT_SAMPLED_UNSPECIFIED, true)
+        : baseParentContext;
     const startTime = Date.now();
     const monotonicStart = performance.now();
     const native = this.options.tracer.startSpan(
@@ -160,9 +170,14 @@ export class OpenTelemetryTracer implements Tracer {
       },
       end: (end = {}) => {
         if (ended) return;
-        if (end.attributes !== undefined)
-          attributes = boundedAttributes({ ...attributes, ...end.attributes }, this.limits);
         ended = true;
+        if (end.attributes !== undefined) {
+          try {
+            attributes = boundedAttributes({ ...attributes, ...end.attributes }, this.limits);
+          } catch (error) {
+            this.reportError(error);
+          }
+        }
         const endTime = Date.now();
         const status = end.status ?? (end.error === undefined ? "ok" : "error");
         native.setAttributes(
@@ -189,12 +204,19 @@ export class OpenTelemetryTracer implements Tracer {
       },
     };
   }
+  private reportError(error: unknown): void {
+    try {
+      this.options.onError?.(error);
+    } catch {
+      // 遥测错误处理器失败时保持 Agent 执行。
+    }
+  }
   private observe(callback: (observer: SpanObserver) => void): void {
     for (const observer of this.observers) {
       try {
         callback(observer);
       } catch (error) {
-        this.options.onError?.(error);
+        this.reportError(error);
       }
     }
   }
@@ -335,9 +357,22 @@ export function createOtlpTelemetry(options: OtlpTelemetryOptions): {
       report(error);
     },
   );
+  const rootSampler = new TraceIdRatioBasedSampler(ratio);
+  const parentSampler = new ParentBasedSampler({ root: rootSampler });
+  const sampler: Sampler = {
+    shouldSample(context, traceId, spanName, spanKind, attributes, links) {
+      if (context.getValue(PARENT_SAMPLED_UNSPECIFIED) === true) {
+        return rootSampler.shouldSample(context, traceId);
+      }
+      return parentSampler.shouldSample(context, traceId, spanName, spanKind, attributes, links);
+    },
+    toString() {
+      return parentSampler.toString();
+    },
+  };
   const traceProvider = new BasicTracerProvider({
     resource,
-    sampler: new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(ratio) }),
+    sampler,
     spanProcessors: [
       new OtelBatchSpanProcessor(traceExporter, { maxQueueSize, maxExportBatchSize, exportTimeoutMillis: timeoutMs }),
     ],
@@ -365,6 +400,7 @@ export function createOtlpTelemetry(options: OtlpTelemetryOptions): {
     }),
   );
   let closed = false;
+  let shutdownPromise: Promise<void> | undefined;
   const lifecycle = async (action: () => Promise<unknown>): Promise<void> => {
     try {
       await withTimeout(action(), Math.min(timeoutMs * 2, 2_147_483_647), (error) => {
@@ -392,11 +428,11 @@ export function createOtlpTelemetry(options: OtlpTelemetryOptions): {
         const exporters = await Promise.allSettled([traceExporter.forceFlush(), metricExporter.forceFlush()]);
         throwRejectedOperations([...providers, ...exporters]);
       }),
-    shutdown: async () => {
-      if (closed) return;
-      closed = true;
-      await lifecycle(() => settleOperations([traceProvider.shutdown(), metricProvider.shutdown()]));
-    },
+    shutdown: () =>
+      (shutdownPromise ??= (async () => {
+        closed = true;
+        await lifecycle(() => settleOperations([traceProvider.shutdown(), metricProvider.shutdown()]));
+      })()),
   };
 }
 

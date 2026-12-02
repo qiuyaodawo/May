@@ -11,7 +11,7 @@ import {
   type ToolCall,
   type ServerToolCall,
 } from "@sortedyuan/may/core";
-import { parseRetryAfterMs, readSseData } from "../http.js";
+import { normalizeBaseURL, parseRetryAfterMs, readSseData } from "../http.js";
 import { convertGeminiUsage, isRecord, toGeminiRequestParts } from "./convert.js";
 import { GeminiApiError, GeminiFinishReasonError, GeminiProtocolError } from "./errors.js";
 import {
@@ -27,7 +27,7 @@ import {
   webSearchRequest,
   type WebSearchOptions,
 } from "../web-search.js";
-import { applyGeminiGrounding, type GeminiGrounding } from "./grounding.js";
+import { applyGeminiGrounding, mergeGeminiGrounding, type GeminiGrounding } from "./grounding.js";
 
 /** @experimental */
 export interface GeminiModelOptions {
@@ -76,10 +76,7 @@ export class GeminiModel implements Model {
       throw new TypeError("includeThoughts must be a boolean");
     this.options = { ...options };
     this.webSearch = validateWebSearch("google-gemini", options.webSearch);
-    this.baseURL = (options.baseURL ?? "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/u, "");
-    const url = new URL(this.baseURL);
-    if (!["https:", "http:"].includes(url.protocol) || url.search || url.hash || url.username || url.password)
-      throw new TypeError("baseURL must be an HTTP URL without credentials, query, or fragment");
+    this.baseURL = normalizeBaseURL(options.baseURL ?? "https://generativelanguage.googleapis.com/v1beta");
     this.fetchImplementation = options.fetch ?? globalThis.fetch;
   }
 
@@ -191,8 +188,7 @@ export class GeminiModel implements Model {
       "Google Gemini",
     )) {
       if (data === "[DONE]") break;
-      const chunk: unknown = JSON.parse(data);
-      if (!isRecord(chunk)) throw new GeminiProtocolError("Gemini stream chunk must be an object");
+      const chunk = parseChunk(data);
       if (typeof chunk.responseId === "string") responseId = chunk.responseId;
       if (chunk.error !== undefined)
         throw new GeminiProtocolError(`Gemini stream error: ${describeError(chunk.error)}`);
@@ -211,13 +207,7 @@ export class GeminiModel implements Model {
         if (candidate.groundingMetadata !== undefined) {
           if (!isRecord(candidate.groundingMetadata))
             throw new GeminiProtocolError("groundingMetadata must be an object");
-          for (const key of ["groundingChunks", "groundingSupports", "webSearchQueries"] as const) {
-            const values = candidate.groundingMetadata[key];
-            if (values !== undefined) {
-              if (!Array.isArray(values)) throw new GeminiProtocolError(`${key} must be an array`);
-              grounding[key].push(...values);
-            }
-          }
+          mergeGeminiGrounding(grounding, candidate.groundingMetadata);
         }
         if (candidate.finishReason !== undefined) {
           if (typeof candidate.finishReason !== "string")
@@ -392,6 +382,17 @@ export class GeminiModel implements Model {
     validateStructuredModelResponse(message, request, event);
     yield event;
   }
+}
+
+function parseChunk(data: string): Record<string, unknown> {
+  let chunk: unknown;
+  try {
+    chunk = JSON.parse(data);
+  } catch (error) {
+    throw new GeminiProtocolError("Google Gemini emitted invalid SSE JSON", { cause: error });
+  }
+  if (!isRecord(chunk)) throw new GeminiProtocolError("Gemini stream chunk must be an object");
+  return chunk;
 }
 
 function describeError(error: unknown): string {

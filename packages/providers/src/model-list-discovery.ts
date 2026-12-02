@@ -1,5 +1,6 @@
 import type { ModelCapabilityDiscovery, ModelCapabilityFields, ReasoningEffortCapabilities } from "./capabilities.js";
 import { isRecord, known } from "./capability-values.js";
+import { cancelResponseBody, normalizeBaseURL } from "./http.js";
 import type { ProviderModelSelection } from "./types.js";
 
 interface ModelEndpoint {
@@ -15,9 +16,6 @@ const BEARER_DEFAULT_BASE_URLS: Readonly<Record<string, string>> = {
   "kimi-chat": "https://api.moonshot.ai/v1",
   "zhipu-chat": "https://open.bigmodel.cn/api/paas/v4",
 };
-function trimBaseURL(value: string): string {
-  return value.replace(/\/+$/u, "");
-}
 /** Finds `models[]` entries by `slug` (CLIProxyAPI's Codex catalog) and `data[]` entries by `id`. */
 function listEntry(model: string): (body: Record<string, unknown>) => unknown {
   return (body) =>
@@ -34,14 +32,14 @@ function modelEndpoint(selection: ProviderModelSelection): ModelEndpoint | undef
   const bearer = BEARER_DEFAULT_BASE_URLS[adapter];
   if (bearer !== undefined) {
     return {
-      url: `${trimBaseURL(providerConfig.baseURL ?? bearer)}/models?client_version=may`,
+      url: `${normalizeBaseURL(providerConfig.baseURL ?? bearer)}/models?client_version=may`,
       headers: apiKey === undefined ? {} : { Authorization: `Bearer ${apiKey}` },
       entry: listEntry(model),
     };
   }
   if (adapter === "anthropic-messages") {
     return {
-      url: `${trimBaseURL(providerConfig.baseURL ?? "https://api.anthropic.com")}/v1/models?limit=1000`,
+      url: `${normalizeBaseURL(providerConfig.baseURL ?? "https://api.anthropic.com")}/v1/models?limit=1000`,
       headers: {
         "anthropic-version": typeof options.apiVersion === "string" ? options.apiVersion : "2023-06-01",
         ...(apiKey === undefined ? {} : { "x-api-key": apiKey }),
@@ -50,8 +48,9 @@ function modelEndpoint(selection: ProviderModelSelection): ModelEndpoint | undef
     };
   }
   if (adapter === "google-gemini") {
+    const normalizedModel = model.replace(/^models\//u, "");
     return {
-      url: `${trimBaseURL(providerConfig.baseURL ?? "https://generativelanguage.googleapis.com/v1beta")}/models/${encodeURIComponent(model)}`,
+      url: `${normalizeBaseURL(providerConfig.baseURL ?? "https://generativelanguage.googleapis.com/v1beta")}/models/${encodeURIComponent(normalizedModel)}`,
       headers: apiKey === undefined ? {} : { "x-goog-api-key": apiKey },
       entry: (body) => body,
     };
@@ -89,53 +88,64 @@ function entryReasoningEffort(entry: Record<string, unknown>): ReasoningEffortCa
     ...(typeof defaultEffort === "string" && efforts.includes(defaultEffort) ? { defaultEffort } : {}),
   };
 }
+function entryCapabilities(entry: unknown): ModelCapabilityFields | undefined {
+  if (
+    !isRecord(entry) ||
+    !isRecord(entry.capabilities) ||
+    !isRecord(entry.capabilities.server_tools) ||
+    !isRecord(entry.capabilities.server_tools.web_search)
+  )
+    return undefined;
+  const supported = entry.capabilities.server_tools.web_search.supported;
+  return typeof supported === "boolean" ? { "serverTools.webSearch": known(supported, "provider") } : undefined;
+}
 /** Reads reasoning levels from the model endpoint of every built-in adapter. */
 export class ModelListCapabilityDiscovery implements ModelCapabilityDiscovery {
   readonly name = "model-list";
-  private readonly entries = new WeakMap<ProviderModelSelection, unknown>();
   constructor(private readonly fetchImplementation: typeof globalThis.fetch) {}
+  async discoverForResolve(
+    selection: ProviderModelSelection,
+    skipReasoning: boolean,
+  ): Promise<{ readonly fields?: ModelCapabilityFields; readonly reasoningEffort?: ReasoningEffortCapabilities }> {
+    const needsCapabilities = selection.adapter === "anthropic-messages";
+    if (!needsCapabilities && skipReasoning) return {};
+    const endpoint = modelEndpoint(selection);
+    if (endpoint === undefined) return {};
+    const entry = await this.fetchEntry(endpoint);
+    if (entry === undefined) return {};
+    const fields = needsCapabilities ? entryCapabilities(entry) : undefined;
+    const reasoningEffort = !skipReasoning && isRecord(entry) ? entryReasoningEffort(entry) : undefined;
+    return {
+      ...(fields === undefined ? {} : { fields }),
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    };
+  }
   async discoverCapabilities(selection: ProviderModelSelection): Promise<ModelCapabilityFields | undefined> {
     if (selection.adapter !== "anthropic-messages") return undefined;
     const endpoint = modelEndpoint(selection)!;
+    const entry = await this.fetchEntry(endpoint);
+    return entryCapabilities(entry);
+  }
+  async discoverReasoningEffort(selection: ProviderModelSelection): Promise<ReasoningEffortCapabilities | undefined> {
+    const endpoint = modelEndpoint(selection);
+    if (endpoint === undefined) return undefined;
+    const entry = await this.fetchEntry(endpoint);
+    return isRecord(entry) ? entryReasoningEffort(entry) : undefined;
+  }
+  private async fetchEntry(endpoint: ModelEndpoint): Promise<unknown> {
     const response = await this.fetchImplementation(endpoint.url, {
       signal: AbortSignal.timeout(10_000),
       headers: endpoint.headers,
     });
     if (response.status === 404) {
-      this.entries.set(selection, undefined);
+      await cancelResponseBody(response);
       return undefined;
     }
-    if (!response.ok) throw new Error("Capability catalog request failed");
+    if (!response.ok) {
+      await cancelResponseBody(response);
+      throw new Error("Capability catalog request failed");
+    }
     const body: unknown = await response.json();
-    const entry = isRecord(body) ? endpoint.entry(body) : undefined;
-    this.entries.set(selection, entry);
-    if (
-      !isRecord(entry) ||
-      !isRecord(entry.capabilities) ||
-      !isRecord(entry.capabilities.server_tools) ||
-      !isRecord(entry.capabilities.server_tools.web_search)
-    )
-      return undefined;
-    const supported = entry.capabilities.server_tools.web_search.supported;
-    return typeof supported === "boolean" ? { "serverTools.webSearch": known(supported, "provider") } : undefined;
-  }
-  async discoverReasoningEffort(selection: ProviderModelSelection): Promise<ReasoningEffortCapabilities | undefined> {
-    if (this.entries.has(selection)) {
-      const entry = this.entries.get(selection);
-      this.entries.delete(selection);
-      return isRecord(entry) ? entryReasoningEffort(entry) : undefined;
-    }
-    const endpoint = modelEndpoint(selection);
-    if (endpoint === undefined) return undefined;
-    const response = await this.fetchImplementation(endpoint.url, {
-      signal: AbortSignal.timeout(10_000),
-      headers: endpoint.headers,
-    });
-    if (response.status === 404) return undefined;
-    if (!response.ok) throw new Error("Capability catalog request failed");
-    const value: unknown = await response.json();
-    if (!isRecord(value)) return undefined;
-    const entry = endpoint.entry(value);
-    return isRecord(entry) ? entryReasoningEffort(entry) : undefined;
+    return isRecord(body) ? endpoint.entry(body) : undefined;
   }
 }

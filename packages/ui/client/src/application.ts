@@ -20,6 +20,7 @@ import {
 } from "./protocol.js";
 import { UiProjection } from "./projection.js";
 import { readPage, historyPage, recordedField, fieldPage, searchHistory } from "./reading.js";
+import { registerHostStatusReader } from "./status.js";
 
 /** @experimental */
 export interface ApplicationUiOptions {
@@ -79,6 +80,18 @@ export class ApplicationUiHost implements UiHost {
     this.relay = this.consume().catch(() => {
       this.fault = "运行事件连接已停止。请检查宿主后重新启动。";
       this.changed();
+    });
+    registerHostStatusReader(this, () => {
+      const running = this.app.isRunning;
+      const busy = running || Boolean(this.options.controls?.().busy);
+      const interactionIds = running && !this.fault ? [...this.projection.interactions.keys()] : [];
+      return {
+        version: 1,
+        hostId: this.hostId,
+        revision: this.revision,
+        activeRun: busy,
+        interactionIds,
+      };
     });
   }
   subscribe(listener: () => void): () => void {

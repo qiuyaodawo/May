@@ -3,9 +3,12 @@ import test from "node:test";
 import {
   compareBanHacksBaseline,
   compareBoundariesBaseline,
+  compareFileSizeBaseline,
   validateBoundariesBaselineSchema,
   validateExistingBaselineFiles,
+  validateFileSizeBaseline,
 } from "./check-baseline-growth.mjs";
+import { checkFileSizeEntries } from "./check-file-size.mjs";
 import { classifyPackageFile } from "./check-boundaries.mjs";
 
 test("compareBoundariesBaseline allows shrinking and rejects newly added entries", () => {
@@ -110,4 +113,35 @@ test("classifyPackageFile allows @sortedyuan/test-support only in root test/ and
   assert.equal(classifyPackageFile(examplePkg, "basic.mjs").allowTestSupport, false);
   assert.equal(classifyPackageFile(examplePkg, "scripts/verify.mjs").isProd, false);
   assert.equal(classifyPackageFile(examplePkg, "scripts/verify.mjs").allowTestSupport, true);
+});
+
+test("validateFileSizeBaseline and compareFileSizeBaseline reject additions, duplicates, and deleted files", () => {
+  assert.deepEqual(validateFileSizeBaseline(["package.json"]), []);
+  const invalid = validateFileSizeBaseline(["package.json", "package.json", "scripts/does-not-exist-file.ts"]);
+  assert.equal(invalid.length, 2);
+  assert.match(invalid[0], /Duplicate entry/);
+  assert.match(invalid[1], /deleted file/);
+
+  assert.deepEqual(compareFileSizeBaseline(["a.ts", "b.ts"], ["a.ts"]), []);
+  const grown = compareFileSizeBaseline(["a.ts"], ["a.ts", "b.ts"]);
+  assert.equal(grown.length, 1);
+  assert.match(grown[0], /file-size-baseline\.json added new entry "b\.ts"/);
+});
+
+test("checkFileSizeEntries flags oversized files, stale baselines, and baseline additions", () => {
+  const failures = checkFileSizeEntries(
+    [
+      { filePath: "apps/maybecode/src/new-big.ts", bytes: 20_001 },
+      { filePath: "apps/maybecode/src/shrunk.ts", bytes: 10_000 },
+    ],
+    ["apps/maybecode/src/shrunk.ts", "apps/maybecode/src/added.ts"],
+    {
+      deletedPaths: ["apps/maybecode/src/removed.ts"],
+      previousBaselineEntries: ["apps/maybecode/src/shrunk.ts"],
+    },
+  );
+  assert.equal(failures.length, 3);
+  assert.match(failures[0], /new-big\.ts is 20001 bytes/);
+  assert.match(failures[1], /shrunk\.ts is now within the limit/);
+  assert.match(failures[2], /Adding apps\/maybecode\/src\/added\.ts/);
 });

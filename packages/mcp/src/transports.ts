@@ -237,25 +237,47 @@ function validateStringMap(value: unknown, options: McpServerOptions, field: str
 }
 
 /** Bound a JSON response or each SSE frame before the SDK buffers/parses it. */
-function boundMcpResponse(response: Response): Response {
+export function boundMcpResponse(response: Response): Response {
   if (response.body === null) return response;
-  const sse = response.headers.get("content-type")?.split(";", 1)[0]?.trim() === "text/event-stream";
+  const sse = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() === "text/event-stream";
   const maximum = 10 * 1024 * 1024;
   let bytes = 0;
   let lineBytes = 0;
+  let pendingCR = false;
+  let emptyLineCR = false;
   const body = response.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        if (!sse) bytes += chunk.byteLength;
-        else
+        if (!sse) {
+          bytes += chunk.byteLength;
+        } else {
           for (const byte of chunk) {
             bytes++;
             if (bytes > maximum) throw new McpContentError("MCP protocol frame exceeds 10 MiB");
-            if (byte === 10) {
+            if (pendingCR) {
+              pendingCR = false;
+              const wasEmptyLineCR = emptyLineCR;
+              emptyLineCR = false;
+              if (byte === 10) {
+                if (wasEmptyLineCR) bytes = 0;
+                continue;
+              }
+            }
+            if (byte === 13) {
+              if (lineBytes === 0) {
+                bytes = 0;
+                emptyLineCR = true;
+              }
+              lineBytes = 0;
+              pendingCR = true;
+            } else if (byte === 10) {
               if (lineBytes === 0) bytes = 0;
               lineBytes = 0;
-            } else if (byte !== 13) lineBytes++;
+            } else {
+              lineBytes++;
+            }
           }
+        }
         if (bytes > maximum) throw new McpContentError("MCP protocol frame exceeds 10 MiB");
         controller.enqueue(chunk);
       },

@@ -16,11 +16,14 @@ import {
   type GatewayTask,
 } from "../gateway-types.js";
 
+export type ApprovalReconcileStatus = "allowed" | "denied" | "expired" | "cancelled";
+
 export interface GatewayApprovalOwner extends Pick<AgentGateway, "observe" | "session" | "canAccess" | "changed"> {
   readonly store: GatewayStore;
   readonly options: { settings: GatewaySettings };
   readonly closing: boolean;
   readonly approvalWaiters: Map<string, (allowed: boolean) => void>;
+  requireOperator(actor: GatewayActor): void;
   requireAdmin(session: GatewaySession, actor: GatewayActor): void;
   authorizeAgent(id: string, actor: GatewayActor, entry?: GatewaySession["entry"], acceptedWork?: boolean): void;
   binding(session: GatewaySession, agentId: string): Promise<GatewayBinding>;
@@ -151,6 +154,7 @@ export async function resolveApproval(
   if (!this.canAccess(session, approval.actor)) throw new Error("请求发起者的访问权限已失效。");
   this.authorizeAgent(approval.agentId, approval.actor, session.entry, true);
   this.store.put("approvals", id, { ...approval, status: "resolving", decision, decidedBy: actor });
+  let unawaited = false;
   try {
     if (approval.kind === "create-agent") {
       const waiter = this.approvalWaiters.get(id);
@@ -161,30 +165,52 @@ export async function resolveApproval(
     } else {
       const binding = this.store.get<GatewayBinding>("bindings", `${session.id}:${approval.agentId}`),
         adapter = await this.resolveAdapter(approval.agentId);
-      if (
-        !binding?.conversationId ||
-        !adapter.resolveApproval ||
-        !(await adapter.resolveApproval(
-          binding.conversationId,
-          approval.requestId,
-          decision,
-          decision === "allow-persistent" ? { createdBy: actorKey(actor) } : undefined,
-        ))
-      )
-        throw new Error("Agent 已不再等待此审批。");
+      const resolved =
+        binding?.conversationId && adapter.resolveApproval
+          ? await adapter.resolveApproval(
+              binding.conversationId,
+              approval.requestId,
+              decision,
+              decision === "allow-persistent" ? { createdBy: actorKey(actor) } : undefined,
+            )
+          : false;
+      if (!resolved) unawaited = true;
     }
-    this.store.put("approvals", id, {
-      ...approval,
-      status: decision === "deny" ? "denied" : "allowed",
-      decision,
-      decidedBy: actor,
-    });
+    if (unawaited) {
+      const status = approval.expiresAt <= Date.now() ? "expired" : "cancelled";
+      this.store.put("approvals", id, { ...approval, status, decision, decidedBy: actor });
+    } else {
+      this.store.put("approvals", id, {
+        ...approval,
+        status: decision === "deny" ? "denied" : "allowed",
+        decision,
+        decidedBy: actor,
+      });
+    }
   } catch (error) {
     this.store.put("approvals", id, { ...approval, status: "unknown", decision, decidedBy: actor });
     this.changed();
     throw error;
   }
   this.changed();
+  if (unawaited) throw new Error("Agent 已不再等待此审批。");
+}
+
+export function reconcileApproval(
+  this: GatewayApprovalOwner,
+  id: string,
+  actor: GatewayActor,
+  status: ApprovalReconcileStatus,
+): GatewayApproval {
+  this.requireOperator(actor);
+  if (!["allowed", "denied", "expired", "cancelled"].includes(status)) throw new TypeError("审批核对状态无效。");
+  const approval = this.store.get<GatewayApproval>("approvals", id);
+  if (!approval) throw new Error("审批请求不存在。");
+  if (approval.status !== "unknown") throw new Error("仅可核对状态为 unknown 的审批。");
+  const updated: GatewayApproval = { ...approval, status, decidedBy: actor };
+  this.store.put("approvals", id, updated);
+  this.changed();
+  return updated;
 }
 
 export function cancelApprovals(this: GatewayApprovalOwner, taskId: string): void {

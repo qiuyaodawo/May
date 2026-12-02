@@ -105,7 +105,7 @@ export interface SettingsDialogOptions {
   readonly workspaces: readonly DesktopWorkspaceEntry[];
   readonly runtimes: ReadonlyMap<string, WorkspaceRuntimeSummary>;
   readonly focusWorkspaceId?: string;
-  readonly onHostChanged: () => void;
+  readonly onHostChanged: (restartedWorkspaceId?: string) => void;
 }
 
 export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDialogOptions): void {
@@ -218,8 +218,10 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
   const hostRows = el("div", "host-manager-list");
   const logHeader = el("div", "host-log-header");
   const logLabel = el("span", "desktop-label", "宿主日志（最近 200 行）");
+  let currentWorkspaces: readonly DesktopWorkspaceEntry[] = options.workspaces;
+  const currentRuntimes = new Map<string, WorkspaceRuntimeSummary>(options.runtimes);
   let selectedLogWorkspaceId =
-    options.focusWorkspaceId ?? options.workspaces.find((ws) => ws.kind === "managed")?.id ?? null;
+    options.focusWorkspaceId ?? currentWorkspaces.find((ws) => ws.kind === "managed")?.id ?? null;
 
   const logPre = el("pre", "host-logs", "请选择托管工作区查看宿主日志。");
 
@@ -229,7 +231,7 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
       logPre.textContent = "暂无可查看的托管工作区日志。";
       return;
     }
-    const ws = options.workspaces.find((item) => item.id === workspaceId);
+    const ws = currentWorkspaces.find((item) => item.id === workspaceId);
     logLabel.textContent = ws ? `宿主日志 · ${ws.name}` : "宿主日志";
     logPre.textContent = "正在读取日志…";
     bridge
@@ -248,14 +250,26 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
     btn("刷新日志", () => loadLogs(selectedLogWorkspaceId), "text-button"),
   );
 
+  const refreshHostStates = () => {
+    Promise.all([bridge.listWorkspaces(), bridge.listRuntimeStates()])
+      .then(([nextWorkspaces, nextRuntimes]) => {
+        if (!dialog.isConnected) return;
+        currentWorkspaces = nextWorkspaces;
+        currentRuntimes.clear();
+        for (const item of nextRuntimes) currentRuntimes.set(item.workspaceId, item);
+        renderHostRows();
+      })
+      .catch(() => undefined);
+  };
+
   const renderHostRows = () => {
     hostRows.replaceChildren();
-    if (options.workspaces.length === 0) {
+    if (currentWorkspaces.length === 0) {
       hostRows.append(el("div", "desktop-muted", "尚未添加任何本地工作区。"));
       return;
     }
-    for (const ws of options.workspaces) {
-      const runtime = options.runtimes.get(ws.id);
+    for (const ws of currentWorkspaces) {
+      const runtime = currentRuntimes.get(ws.id);
       const row = el("div", "host-manager-row");
       const info = el("div", "host-manager-info");
       info.append(
@@ -272,10 +286,14 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
               bridge
                 .restartHost(ws.id)
                 .then(() => {
-                  options.onHostChanged();
+                  options.onHostChanged(ws.id);
+                  refreshHostStates();
                   loadLogs(ws.id);
                 })
-                .catch(() => loadLogs(ws.id));
+                .catch(() => {
+                  refreshHostStates();
+                  loadLogs(ws.id);
+                });
             },
             "text-button",
           ),
@@ -287,8 +305,11 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
               () => {
                 bridge
                   .stopHost(ws.id)
-                  .then(() => options.onHostChanged())
-                  .catch(() => undefined);
+                  .then(() => {
+                    options.onHostChanged();
+                    refreshHostStates();
+                  })
+                  .catch(() => refreshHostStates());
               },
               "text-button",
             ),
@@ -316,11 +337,20 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
     }
   };
 
+  const unsubscribeRuntime = bridge.onRuntimeChange((states) => {
+    currentRuntimes.clear();
+    for (const item of states) currentRuntimes.set(item.workspaceId, item);
+    renderHostRows();
+  });
+
   renderHostRows();
   hostsSection.append(hostRows, logHeader, logPre);
   dialog.append(header, prefsSection, hostsSection);
 
-  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("close", () => {
+    unsubscribeRuntime();
+    dialog.remove();
+  });
   document.body.append(dialog);
   dialog.showModal();
   if (selectedLogWorkspaceId) loadLogs(selectedLogWorkspaceId);

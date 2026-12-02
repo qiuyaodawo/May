@@ -184,7 +184,7 @@ export function validateExperiment(experiment: EvalExperiment, registry: EvalReg
     if (!item.evaluators.some((value) => value.required))
       throw new Error(`Case ${item.id} requires a required evaluator`);
     unique(
-      item.evaluators.map((value) => `${value.id}@${value.version}`),
+      item.evaluators.map((value) => value.id),
       "evaluator",
     );
     for (const evaluator of item.evaluators) {

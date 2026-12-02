@@ -1,14 +1,19 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { isAbsolute, posix, relative as relativePath, resolve, sep } from "node:path";
 import type { Tool } from "@sortedyuan/may/core";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import {
+  DEFAULT_READ_MAX_BYTES,
+  DEFAULT_WRITE_MAX_BYTES,
   createCodingTool,
   workspaceFileKey,
   type CodingToolName,
   type CodingToolsOptions,
   type WorkspaceFileOperation,
   type WorkspaceFileGuard,
+  type WorkspacePath,
 } from "@sortedyuan/coding-tools";
 import type { SubagentToolName } from "./subagents.js";
 
@@ -36,6 +41,7 @@ export interface SubagentFileGuard {
 export class SharedWorkspaceFileGuard {
   private readonly workspace: string;
   private readonly locks = new Map<string, Promise<void>>();
+  private workspaceRoot: Promise<string> | undefined;
 
   constructor(
     workspace: string,
@@ -44,6 +50,11 @@ export class SharedWorkspaceFileGuard {
     } = {},
   ) {
     this.workspace = workspace;
+  }
+
+  private canonicalWorkspace(): Promise<string> {
+    this.workspaceRoot ??= realpath(resolve(this.workspace)).catch(() => resolve(this.workspace));
+    return this.workspaceRoot;
   }
 
   /**
@@ -77,21 +88,27 @@ export class SharedWorkspaceFileGuard {
       });
     };
 
-    const checkScope = (path: { readonly relative: string }, tool: WorkspaceFileOperation<unknown>["tool"]) => {
-      const relative = normalizeRelative(path.relative);
-      // 声明的文件只约束修改；读取在工作区内不受限制。
-      if (tool !== "read" && scope !== undefined && !scope.has(relative)) {
+    const checkScope = async (path: WorkspacePath, tool: WorkspaceFileOperation<unknown>["tool"]): Promise<string> => {
+      const root = await this.canonicalWorkspace();
+      const canonicalRel = relativePath(root, path.absolute);
+      if (canonicalRel === ".." || canonicalRel.startsWith(`..${sep}`) || isAbsolute(canonicalRel)) {
+        throw new Error(`File conflict: ${path.relative} resolves outside the workspace.`);
+      }
+      const canonical = normalizeRelative(canonicalRel);
+      // 声明的文件只约束修改；读取在工作区内不受限制。基于 canonical 路径检查以防工作区内符号链接越界。
+      if (tool !== "read" && scope !== undefined && !scope.has(canonical)) {
         throw new Error(
           (scope.size === 0
             ? "File conflict: this task may not modify files; "
             : `File conflict: this task may only modify ${[...scope].join(", ")}; `) +
-            `${relative} is outside its assigned files. Ask the main agent for a different assignment.`,
+            `${canonical} is outside its assigned files. Ask the main agent for a different assignment.`,
         );
       }
+      return canonical;
     };
 
-    const checkVersion = async (key: string, relative: string) => {
-      const current = await version(key);
+    const checkVersion = async (key: string, absolutePath: string, relative: string) => {
+      const current = await version(absolutePath);
       const known = versions.get(key);
       if (options.requireRead && known === undefined && current !== MISSING) {
         throw new Error(
@@ -109,8 +126,7 @@ export class SharedWorkspaceFileGuard {
 
     const guard: WorkspaceFileGuard = async <T>(operation: WorkspaceFileOperation<T>): Promise<T> => {
       const key = workspaceFileKey(operation.path);
-      const relative = normalizeRelative(operation.path.relative);
-      checkScope(operation.path, operation.tool);
+      const relative = await checkScope(operation.path, operation.tool);
       return serialize(key, async () => {
         if (operation.tool === "read") {
           const value = await operation.run();
@@ -118,7 +134,7 @@ export class SharedWorkspaceFileGuard {
           return value;
         }
         // 在锁内读取当前版本，避免使用进入锁之前的状态。
-        await checkVersion(key, relative);
+        await checkVersion(key, operation.path.absolute, relative);
         const value = await operation.run();
         versions.set(key, digest(contentOf(value)));
         changed.add(relative);
@@ -127,7 +143,10 @@ export class SharedWorkspaceFileGuard {
     };
 
     guard.runMany = async (paths, tool, operation) => {
-      for (const path of paths) checkScope(path, tool);
+      const checkedRelatives = new Map<string, string>();
+      for (const path of paths) {
+        checkedRelatives.set(workspaceFileKey(path), await checkScope(path, tool));
+      }
       const entries = [...new Map(paths.map((path) => [workspaceFileKey(path), path])).entries()].sort(
         ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
       );
@@ -135,12 +154,14 @@ export class SharedWorkspaceFileGuard {
         const entry = entries[index];
         if (entry !== undefined) return serialize(entry[0], () => runLocked(index + 1));
         if (tool !== "read") {
-          for (const [key, path] of entries) await checkVersion(key, normalizeRelative(path.relative));
+          for (const [key, path] of entries) {
+            await checkVersion(key, path.absolute, checkedRelatives.get(key) ?? normalizeRelative(path.relative));
+          }
         }
         const value = await operation();
         for (const [key, path] of entries) {
-          versions.set(key, await version(key));
-          if (tool !== "read") changed.add(normalizeRelative(path.relative));
+          versions.set(key, await version(path.absolute));
+          if (tool !== "read") changed.add(checkedRelatives.get(key) ?? normalizeRelative(path.relative));
         }
         return value;
       };
@@ -171,16 +192,29 @@ export class SharedWorkspaceFileGuard {
 }
 
 const MISSING = "missing";
+const MAX_VERSION_BYTES = Math.max(DEFAULT_READ_MAX_BYTES, DEFAULT_WRITE_MAX_BYTES);
 // 与 coding-tools 的 readTextFile 保持一致的解码方式，BOM 保留在字符串中。
 const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
  * 锁内读取当前内容版本；工具已经校验过路径包含关系与非硬链接。
  *
- * 无法解码为 UTF-8 文本的文件得到固定标记：它无法被 read 工具读取，
+ * 无法解码为 UTF-8 文本或超过最大版本检查大小的文件得到固定标记：它无法被 read 工具读取，
  * 因此受保护的任务不会覆盖它，宿主会看到“文件冲突”。
  */
 async function version(path: string): Promise<string> {
+  let info: Stats;
+  try {
+    info = await stat(path);
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT") || hasErrorCode(error, "ENOTDIR")) {
+      return MISSING;
+    }
+    throw error;
+  }
+  if (info.size > MAX_VERSION_BYTES) {
+    return "unreadable";
+  }
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
@@ -189,6 +223,9 @@ async function version(path: string): Promise<string> {
       return MISSING;
     }
     throw error;
+  }
+  if (bytes.byteLength > MAX_VERSION_BYTES) {
+    return "unreadable";
   }
   try {
     return digest(DECODER.decode(bytes));
@@ -209,8 +246,8 @@ function digest(content: string | undefined): string {
   return content === undefined ? MISSING : createHash("sha256").update(content).digest("hex");
 }
 
-/** 统一的相对路径写法：正斜杠、无前导 "./"；Windows 上比较不区分大小写。 */
+/** 统一的相对路径写法：规范化正斜杠、无前导 "./"；Windows 上比较不区分大小写。 */
 function normalizeRelative(path: string): string {
-  const normalized = path.replace(/\\/gu, "/").replace(/^\.\//u, "");
+  const normalized = posix.normalize(path.replace(/\\/gu, "/")).replace(/^\.\//u, "");
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }

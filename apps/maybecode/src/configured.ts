@@ -80,10 +80,10 @@ export async function openConfiguredMaybeCode(
     dependencies.adapterRegistry ?? createBuiltinProviderAdapterRegistry({ resolver: capabilityResolver });
   const selectionFor = (profile?: string): SelectedMaybeCodeModel =>
     selectMaybeCodeModel(config, omitUndefined({ model: profile }));
-  const configureModel = (
+  const selectConfiguredModel = (
     profile?: string,
     runtimeOptions: Readonly<Record<string, unknown>> = {},
-  ): MaybeCodeModelConfiguration => {
+  ): SelectedMaybeCodeModel => {
     const selected = selectionFor(profile);
     if (
       settings.webSearch === false &&
@@ -94,7 +94,7 @@ export async function openConfiguredMaybeCode(
       throw new MaybeCodeConfigError("This model searches on every reply and conflicts with webSearch: false");
     const mergedOptions = { ...selected.options, ...runtimeOptions };
     const { webSearch: _webSearch, ...withoutSearch } = mergedOptions;
-    const selection: SelectedMaybeCodeModel = {
+    return {
       ...selected,
       options:
         settings.webSearch === false
@@ -103,6 +103,12 @@ export async function openConfiguredMaybeCode(
             : { ...mergedOptions, webSearch: false }
           : mergedOptions,
     };
+  };
+  const configureModel = (
+    profile?: string,
+    runtimeOptions: Readonly<Record<string, unknown>> = {},
+  ): MaybeCodeModelConfiguration => {
+    const selection = selectConfiguredModel(profile, runtimeOptions);
     const baseModel =
       dependencies.createModel === undefined
         ? createMaybeCodeModel(selection, adapterRegistry)
@@ -221,22 +227,56 @@ export async function openConfiguredMaybeCode(
           : {
               sampling: createMcpModelSampler((maxTokens, context) => {
                 checkHostOwner(context);
-                const selected = selectionFor(application!.application.modelInfo?.profile);
-                const selection = {
-                  ...selected,
-                  options: { ...selected.options, maxTokens, maxOutputTokens: maxTokens },
-                };
+                const selection = selectConfiguredModel(application!.application.modelInfo?.profile, {
+                  maxTokens,
+                  maxOutputTokens: maxTokens,
+                });
                 // sampling 使用独立 provider 实例和本次调用的模型预算。
                 const model =
                   dependencies.createModel === undefined
-                    ? createMaybeCodeModel(selection, dependencies.adapterRegistry)
+                    ? createMaybeCodeModel(selection, adapterRegistry)
                     : dependencies.createModel(selection);
-                return { model, name: selected.model };
+                return { model, name: selection.model };
               }),
             }),
       },
       traceAttributes: { "may.agent.name": "maybecode" },
     };
+  };
+  const releaseWorkspace = async (targetWorkspace: string) => {
+    const resolvedTarget = resolve(targetWorkspace);
+    let realTarget = resolvedTarget;
+    try {
+      realTarget = await realpath(targetWorkspace);
+    } catch {
+      realTarget = resolvedTarget;
+    }
+    const rootReal = await realpath(workspace).catch(() => workspace);
+    if (resolvedTarget === workspace || realTarget === rootReal) return;
+    const keys = new Set([targetWorkspace, resolvedTarget, realTarget]);
+    const failures: unknown[] = [];
+    for (const key of keys) {
+      workspacePlugins.delete(key);
+      const host = workspaceResourceHosts.get(key);
+      if (host !== undefined) {
+        workspaceResourceHosts.delete(key);
+        try {
+          await host.close();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      const store = permissionStores.get(key);
+      if (store !== undefined) {
+        permissionStores.delete(key);
+        try {
+          await store.close();
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+    }
+    if (failures.length) throw new AggregateError(failures, "MaybeCode worktree resources failed to close");
   };
   const closeResources = async () => {
     const results = await Promise.allSettled([...workspaceResourceHosts.values()].map((host) => host.close()));
@@ -320,6 +360,7 @@ export async function openConfiguredMaybeCode(
           ...(directories === false ? { skills: false } : { skillDirectories: directories }),
         };
       },
+      releaseWorkspace,
       permissionMode,
       requestRecording,
       providerBodyRecording,

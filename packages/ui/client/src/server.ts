@@ -4,6 +4,7 @@ export { BrowserLogin } from "./browser-login.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { UiError, type UiCommand, type UiHost, type UiReceipt, type UiField } from "./protocol.js";
+import { readHostStatus } from "./status.js";
 
 /** @experimental */
 export type UiAssets = ReadonlyMap<string, { readonly type: string; readonly body: string }>;
@@ -35,6 +36,10 @@ export function createUiRouter(host: UiHost, exit?: () => void) {
             "content-disposition": `inline; filename="${id}.${media.mediaType.slice(6)}"`,
           });
           res.end(media.data);
+        } else if (req.method === "GET" && url.pathname === "/api/ui/status") {
+          const status = readHostStatus(host);
+          if (!status) throw new UiError(404, "接口不存在。");
+          sendJson(res, 200, status);
         } else if (req.method === "GET" && url.pathname === "/api/ui/snapshot") {
           const selected = url.searchParams.get("selected") ?? undefined;
           if (selected && selected.length > 256) throw new UiError(400, "无效的资源 ID。");
@@ -83,23 +88,37 @@ export function createUiRouter(host: UiHost, exit?: () => void) {
         } else if (req.method === "GET" && url.pathname === "/api/ui/events") {
           if (streams.size >= 16) throw new UiError(429, "连接窗口过多。");
           streams.add(res);
+          const hasStatus = readHostStatus(host) !== undefined;
+          const statusMode = req.headers["x-may-ui-mode"] === "status";
           res.writeHead(200, {
             "content-type": "text/event-stream; charset=utf-8",
             "cache-control": "no-store",
             "x-accel-buffering": "no",
+            "x-may-ui-status": hasStatus ? "1" : "0",
           });
-          res.write("event: invalidate\ndata: {}\n\n");
+          res.write(": connected\n\n");
           let pending: ReturnType<typeof setTimeout> | undefined;
           const invalidate = () => {
             if (pending || res.destroyed) return;
             pending = setTimeout(() => {
               pending = undefined;
-              if (!res.write("event: invalidate\ndata: {}\n\n")) res.destroy();
+              if (res.destroyed) return;
+              const status = readHostStatus(host);
+              const payload = status ? JSON.stringify({ revision: status.revision }) : "{}";
+              if (!res.write(`event: invalidate\ndata: ${payload}\n\n`)) res.destroy();
             }, 120);
           };
           const unsubscribe = host.subscribe(invalidate);
-          // Repairs missed invalidations and observes changes from CLI/channel owners too.
-          const heartbeat = setInterval(invalidate, 2000);
+          // Background status monitors use comment-only keepalives to avoid idle snapshot/git storms;
+          // interactive browser sessions keep 2s periodic invalidation so out-of-band catalog edits sync.
+          const heartbeat = setInterval(
+            () => {
+              if (res.destroyed) return;
+              const frame = statusMode ? ": keepalive\n\n" : "event: invalidate\ndata: {}\n\n";
+              if (!res.write(frame)) res.destroy();
+            },
+            statusMode ? 15_000 : 2_000,
+          );
           res.once("close", () => {
             if (pending) clearTimeout(pending);
             clearInterval(heartbeat);

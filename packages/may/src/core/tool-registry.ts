@@ -23,6 +23,7 @@ interface RegisteredTool {
   readonly parse: Tool["parse"];
   readonly execute: Tool["execute"];
   readonly resultContent: Tool["resultContent"];
+  readonly usage: Tool["usage"];
   readonly permissionVersion: Tool["permissionVersion"];
   readonly workspaceEffect: Tool["workspaceEffect"];
 }
@@ -116,6 +117,7 @@ export class ToolRegistry implements Iterable<Tool> {
         const execute = tool.execute;
         const parse = tool.parse;
         const resultContent = tool.resultContent;
+        const usage = tool.usage;
         return Object.freeze({
           ...tool,
           name: tool.name,
@@ -126,6 +128,7 @@ export class ToolRegistry implements Iterable<Tool> {
           ...(resultContent === undefined
             ? {}
             : { resultContent: (output: unknown) => resultContent.call(tool, output) }),
+          ...(usage === undefined ? {} : { usage: (output: unknown) => usage.call(tool, output) }),
           execute: (input: unknown, context: Parameters<Tool["execute"]>[1]) => execute.call(tool, input, context),
         });
       }),
@@ -175,6 +178,9 @@ function validateTool(tool: Tool): void {
   if (tool.resultContent !== undefined && typeof tool.resultContent !== "function") {
     throw new TypeError("tool resultContent must be a function when provided");
   }
+  if (tool.usage !== undefined && typeof tool.usage !== "function") {
+    throw new TypeError("tool usage must be a function when provided");
+  }
   if (tool.parse !== undefined && typeof tool.parse !== "function") {
     throw new TypeError("tool parse must be a function when provided");
   }
@@ -190,6 +196,7 @@ function createRegistration(tool: Tool): RegisteredTool {
     parse: tool.parse,
     execute: tool.execute,
     resultContent: tool.resultContent,
+    usage: tool.usage,
     permissionVersion: tool.permissionVersion,
     workspaceEffect: tool.workspaceEffect,
   };
@@ -204,6 +211,7 @@ function assertRegistrationUnchanged(registration: RegisteredTool): void {
     tool.parse !== registration.parse ||
     tool.execute !== registration.execute ||
     tool.resultContent !== registration.resultContent ||
+    tool.usage !== registration.usage ||
     tool.permissionVersion !== registration.permissionVersion ||
     tool.workspaceEffect !== registration.workspaceEffect
   ) {

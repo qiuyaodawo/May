@@ -2,7 +2,15 @@ import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Algorithm, Version, hash, parseOptions, verify } from "@node-rs/argon2";
 import { UiError } from "@sortedyuan/ui-client";
-import { withGatewayConfiguration } from "./gateway-config.js";
+import {
+  gatewayConfigurationWriteEpoch,
+  readGatewayConfiguration,
+  withGatewayConfiguration,
+} from "./gateway-config.js";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 const parameters = {
   algorithm: Algorithm.Argon2id,
@@ -61,7 +69,8 @@ export class GatewayAuth {
   private passwordHash = "";
   private sessionMs = 0;
   private readonly sessions = new Map<string, Login>();
-  private refreshWork: Promise<void> | undefined;
+  private pendingRefresh: { epoch: number; promise: Promise<void> } | undefined;
+  private readonly activeRefreshes = new Set<Promise<void>>();
   private timer: NodeJS.Timeout | undefined;
   private closed = false;
   private attempts: number[] = [];
@@ -81,60 +90,91 @@ export class GatewayAuth {
   }
   refresh(): Promise<void> {
     if (this.closed) return Promise.reject(new UiError(503, "认证服务已关闭。"));
-    const work = withGatewayConfiguration(this.path, async (raw, save) => {
-      const server =
-        typeof raw.server === "object" && raw.server !== null && !Array.isArray(raw.server)
-          ? (raw.server as Record<string, unknown>)
-          : undefined;
-      const existingAuth =
-        typeof server?.auth === "object" && server.auth !== null && !Array.isArray(server.auth)
-          ? (server.auth as Record<string, unknown>)
-          : undefined;
-      const settings = authSettings(server?.auth);
-      if (
-        settings.password !== undefined ||
-        settings.passwordHash !== this.passwordHash ||
-        settings.sessionMs !== this.sessionMs
-      ) {
-        this.clear();
-        this.passwordHash = "";
-        const encoded =
-          settings.password === undefined ? settings.passwordHash! : await hash(settings.password, parameters);
-        if (settings.password !== undefined && server !== undefined) {
-          server.auth = {
-            passwordHash: encoded,
-            ...(existingAuth?.sessionMs === undefined ? {} : { sessionMs: settings.sessionMs }),
-          };
-          await save();
+    const requestedEpoch = gatewayConfigurationWriteEpoch();
+    if (this.pendingRefresh && this.pendingRefresh.epoch >= requestedEpoch) {
+      return this.pendingRefresh.promise;
+    }
+    const prior = this.pendingRefresh?.promise;
+    const run = async (): Promise<void> => {
+      if (prior) await prior.catch(() => undefined);
+      if (this.closed) throw new UiError(503, "认证服务已关闭。");
+      let needsMigration = false;
+      try {
+        await readGatewayConfiguration(this.path, (raw) => {
+          const server = isRecord(raw.server) ? raw.server : undefined;
+          const settings = authSettings(server?.auth);
+          if (settings.password !== undefined) {
+            needsMigration = true;
+            return;
+          }
+          if (this.closed) throw new UiError(503, "认证服务已关闭。");
+          const nextHash = settings.passwordHash ?? "";
+          if (nextHash !== this.passwordHash || settings.sessionMs !== this.sessionMs) {
+            this.clear();
+            this.passwordHash = nextHash;
+            this.sessionMs = settings.sessionMs;
+          }
+        });
+        if (needsMigration) {
+          if (this.closed) throw new UiError(503, "认证服务已关闭。");
+          await withGatewayConfiguration(this.path, async (raw, save) => {
+            const server = isRecord(raw.server) ? raw.server : undefined;
+            const existingAuth = isRecord(server?.auth) ? server.auth : undefined;
+            const settings = authSettings(server?.auth);
+            if (
+              settings.password !== undefined ||
+              settings.passwordHash !== this.passwordHash ||
+              settings.sessionMs !== this.sessionMs
+            ) {
+              this.clear();
+              this.passwordHash = "";
+              const encoded =
+                settings.password === undefined
+                  ? (settings.passwordHash ?? "")
+                  : await hash(settings.password, parameters);
+              if (settings.password !== undefined && server !== undefined) {
+                server.auth = {
+                  passwordHash: encoded,
+                  ...(existingAuth?.sessionMs === undefined ? {} : { sessionMs: settings.sessionMs }),
+                };
+                await save();
+              }
+              if (this.closed) throw new UiError(503, "认证服务已关闭。");
+              this.passwordHash = encoded;
+              this.sessionMs = settings.sessionMs;
+            }
+          });
         }
-        this.passwordHash = encoded;
-        this.sessionMs = settings.sessionMs;
-      }
-    })
-      .catch(() => {
+      } catch (error) {
+        if (error instanceof UiError && this.closed) throw error;
         this.clear();
         this.passwordHash = "";
         throw new UiError(503, "管理员认证配置不可用，请检查 server.auth 和配置文件的读写权限。");
-      })
-      .finally(() => {
-        if (this.refreshWork === work) this.refreshWork = undefined;
-      });
-    this.refreshWork = work;
+      }
+    };
+    const work = run().finally(() => {
+      this.activeRefreshes.delete(work);
+      if (this.pendingRefresh?.promise === work) this.pendingRefresh = undefined;
+    });
+    this.activeRefreshes.add(work);
+    this.pendingRefresh = { epoch: requestedEpoch, promise: work };
     return work;
   }
   async login(password: unknown): Promise<{ token: string; expiresAt: number }> {
     await this.refresh();
     if (typeof password !== "string" || password.length < 10 || password.length > 1024)
       throw new UiError(401, "管理员密码错误。");
+    const encoded = this.passwordHash;
+    if (!encoded) throw new UiError(503, "管理员认证配置不可用，请检查 server.auth 和配置文件的读写权限。");
     const now = Date.now();
     this.attempts = this.attempts.filter((time) => now - time < 60_000);
     if (this.attempts.length >= 10 || this.verifying >= 2) throw new UiError(429, "登录尝试过于频繁，请稍后重试。");
     this.attempts.push(now);
     this.verifying++;
-    const encoded = this.passwordHash;
     try {
       const accepted = await verify(encoded, password);
       await this.refresh();
+      if (this.closed) throw new UiError(503, "认证服务已关闭。");
       if (!accepted || encoded !== this.passwordHash) throw new UiError(401, "管理员密码错误或已经修改。");
       this.attempts = [];
       if (this.sessions.size >= 128) throw new UiError(429, "登录数量达到限制，请退出已有登录。");
@@ -148,6 +188,10 @@ export class GatewayAuth {
     } finally {
       this.verifying--;
     }
+  }
+  hasBearerHeader(req: IncomingMessage): boolean {
+    const header = req.headers.authorization;
+    return typeof header === "string" && header.startsWith("Bearer ") && header.length <= 256;
   }
   authorize(req: IncomingMessage): string | undefined {
     const header = req.headers.authorization;
@@ -184,7 +228,8 @@ export class GatewayAuth {
     this.closed = true;
     clearInterval(this.timer);
     this.clear();
-    await this.refreshWork?.catch(() => {});
+    await Promise.allSettled([...this.activeRefreshes]);
+    this.clear();
     this.passwordHash = "";
   }
 }

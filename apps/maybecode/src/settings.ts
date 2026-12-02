@@ -198,7 +198,8 @@ export function readMaybeCodeSettings(config: MayConfig): MaybeCodeSettings {
           );
       }
   for (const [index, origin] of (settings.fetch?.allowedOrigins ?? []).entries()) {
-    if (!URL.canParse(origin) || new URL(origin).origin !== origin)
+    const parsed = URL.canParse(origin) ? new URL(origin) : undefined;
+    if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.origin !== origin)
       throw new MayConfigValidationError(
         config.path,
         `apps.maybecode.fetch.allowedOrigins.${index}`,

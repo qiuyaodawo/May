@@ -132,9 +132,9 @@ export class FileEvalStore implements EvalStore {
   }
   async appendEvent(experimentId: string, trialId: string, event: EvalExecutionEvent): Promise<void> {
     const key = `${experimentId}:${trialId}`;
-    const pending = (this.eventQueues.get(key) ?? Promise.resolve()).then(() =>
-      this.appendEventRecord(experimentId, trialId, event),
-    );
+    const pending = (this.eventQueues.get(key) ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => this.appendEventRecord(experimentId, trialId, event));
     this.eventQueues.set(key, pending);
     try {
       await pending;
@@ -185,9 +185,9 @@ export class FileEvalStore implements EvalStore {
     }
     if (accumulated.count >= 20_000 || accumulated.bytes + bytes > 16_777_216)
       throw new RangeError("Trial telemetry exceeds 20,000 appended events or 16 MiB");
-    accumulated.count += 1;
-    accumulated.bytes += bytes;
-    await this.atomicWrite(`${path}.meta.json`, accumulated);
+    const next = { count: accumulated.count + 1, bytes: accumulated.bytes + bytes };
+    await this.atomicWrite(`${path}.meta.json`, next);
+    this.eventCounts.set(key, next);
     const handle = await open(path, "a");
     try {
       await handle.writeFile(encoded);

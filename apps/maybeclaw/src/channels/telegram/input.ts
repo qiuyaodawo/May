@@ -73,6 +73,10 @@ export function telegramMemberInput(update: TelegramUpdate, account: string): Ch
   const before = active(change.old_chat_member),
     after = active(member);
   if (before === undefined || after === undefined || before === after) return undefined;
+  const occurredAt =
+    typeof change.date === "number" && Number.isSafeInteger(change.date) && change.date >= 0
+      ? String(change.date * 1000)
+      : undefined;
   return {
     account,
     eventId: String(update.update_id),
@@ -81,7 +85,7 @@ export function telegramMemberInput(update: TelegramUpdate, account: string): Ch
     kind: "group",
     text: "",
     eventType: after ? "member-joined" : "member-left",
-    ...(change.date === undefined ? {} : { occurredAt: String(change.date * 1000) }),
+    ...(occurredAt === undefined ? {} : { occurredAt }),
   };
 }
 export function telegramInput(update: TelegramUpdate, account: string, botUsername?: string): ChannelInput | undefined {
@@ -135,17 +139,28 @@ export function telegramInput(update: TelegramUpdate, account: string, botUserna
   text = text.trim();
   const attachments: ChannelAttachment[] = [];
   const add = (file: TelegramFile | undefined, attachmentKind: ChannelAttachment["kind"]) => {
-    if (!file?.file_id) return;
-    attachments.push({
-      id: file.file_unique_id ?? file.file_id,
-      kind: attachmentKind,
-      ...(file.file_name ? { name: file.file_name } : {}),
-      ...(file.mime_type
-        ? { mediaType: file.mime_type }
+    if (!file || typeof file.file_id !== "string" || !file.file_id || file.file_id.length > 4096) return;
+    const rawId =
+      typeof file.file_unique_id === "string" && file.file_unique_id && file.file_unique_id.length <= 256
+        ? file.file_unique_id
+        : file.file_id.slice(0, 256);
+    const name = typeof file.file_name === "string" && file.file_name ? file.file_name.slice(0, 1024) : undefined;
+    const mediaType =
+      typeof file.mime_type === "string" && file.mime_type && file.mime_type.length <= 256
+        ? file.mime_type
         : attachmentKind === "image"
-          ? { mediaType: "image/jpeg" }
-          : {}),
-      ...(file.file_size === undefined ? {} : { size: file.file_size }),
+          ? "image/jpeg"
+          : undefined;
+    const size =
+      typeof file.file_size === "number" && Number.isSafeInteger(file.file_size) && file.file_size >= 0
+        ? file.file_size
+        : undefined;
+    attachments.push({
+      id: rawId,
+      kind: attachmentKind,
+      ...(name === undefined ? {} : { name }),
+      ...(mediaType === undefined ? {} : { mediaType }),
+      ...(size === undefined ? {} : { size }),
       source: { platform: "telegram", fileId: file.file_id },
     });
   };
@@ -156,6 +171,17 @@ export function telegramInput(update: TelegramUpdate, account: string, botUserna
   add(message.sticker, "unsupported");
   if (!text && !attachments.length) return undefined;
   const time = message.edit_date ?? message.date;
+  const occurredAt =
+    typeof time === "number" && Number.isSafeInteger(time) && time >= 0 ? String(time * 1000) : undefined;
+  const threadId =
+    typeof message.message_thread_id === "number" && Number.isSafeInteger(message.message_thread_id)
+      ? String(message.message_thread_id)
+      : undefined;
+  const replyMessageId =
+    typeof message.reply_to_message?.message_id === "number" &&
+    Number.isSafeInteger(message.reply_to_message.message_id)
+      ? String(message.reply_to_message.message_id)
+      : undefined;
   return {
     account,
     eventId: String(update.update_id),
@@ -166,14 +192,14 @@ export function telegramInput(update: TelegramUpdate, account: string, botUserna
     messageId: String(message.message_id),
     eventType: update.edited_message ? "edit" : "message",
     mentioned: matches.length > 0,
-    ...(message.message_thread_id === undefined ? {} : { threadId: String(message.message_thread_id) }),
-    ...(message.reply_to_message?.message_id === undefined
+    ...(threadId === undefined ? {} : { threadId }),
+    ...(replyMessageId === undefined
       ? {}
       : {
-          replyTo: String(message.reply_to_message.message_id),
-          replyToBot: message.reply_to_message.from?.id === botId,
+          replyTo: replyMessageId,
+          replyToBot: message.reply_to_message?.from?.id === botId,
         }),
-    ...(time === undefined ? {} : { occurredAt: String(time * 1000) }),
+    ...(occurredAt === undefined ? {} : { occurredAt }),
     ...(attachments.length ? { attachments } : {}),
   };
 }

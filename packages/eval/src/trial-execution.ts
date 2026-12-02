@@ -88,6 +88,71 @@ export async function executeTrial(
       });
     return pendingEvaluation;
   };
+  const retainExecution = async (outcome: EvalExecutionResult): Promise<EvalExecutionResult> => {
+    assertJson(outcome as unknown);
+    resultMetrics = outcome.metrics;
+    const { output, ...metadata } = outcome;
+    const retainedOutput =
+      output === undefined || experiment.evidencePolicy?.retainContent !== true
+        ? undefined
+        : redactJson(output, experiment.evidencePolicy.redact);
+    if (retainedOutput !== undefined)
+      await sink.write({
+        id: "execution-output",
+        mediaType: "application/json",
+        content: JSON.stringify(retainedOutput),
+      });
+    return {
+      ...metadata,
+      ...(metadata.reason === undefined ? {} : { reason: redact(metadata.reason).slice(0, 4096) }),
+      ...(retainedOutput === undefined ? {} : { output: retainedOutput }),
+    };
+  };
+  const runEvaluators = async (target: EvaluationTarget, executionResult: EvalExecutionResult, signal: AbortSignal) => {
+    for (const reference of item.evaluators) {
+      const evaluator = registry.evaluator(reference);
+      let evaluation: EvaluationResult;
+      try {
+        evaluation = await evaluateTracked(() =>
+          evaluator.evaluate(
+            {
+              trial,
+              case: item,
+              variant,
+              options: reference.options ?? {},
+              target,
+              execution: executionResult,
+              evidenceSink: scopedSink(sink, `${reference.id}:1`),
+              emit: (event) => emit({ ...event, scope: "grader", id: `${reference.id}:1:${event.id}` }),
+            },
+            signal,
+          ),
+        );
+        signal.throwIfAborted();
+        validateResult(evaluation);
+      } catch (error) {
+        if (signal.aborted || !terminationConfirmed) throw error;
+        state = { ...addError(state, errorRecord("evaluate", error)), infrastructureStatus: "failed" };
+        evaluation = { verdict: "inconclusive", checks: [], evidence: [] };
+      }
+      state = applyRevision(
+        state,
+        {
+          evaluatorId: reference.id,
+          evaluatorVersion: reference.version,
+          required: reference.required,
+          revision: 1,
+          createdAt: now(),
+          result: evaluation,
+        },
+        item,
+      );
+      if (evaluation.metrics !== undefined) gradingMetrics = addMetricOverrides(gradingMetrics, evaluation.metrics);
+      pendingEvaluationApplied = true;
+      signal.throwIfAborted();
+      await save();
+    }
+  };
   let result: EvalExecutionResult | undefined;
   let currentPhase: EvalPhase = "prepare";
   const save = async () => {
@@ -217,28 +282,14 @@ export async function executeTrial(
       },
     );
     terminationConfirmed = result.terminationConfirmed;
-    const { output, ...executionMetadata } = result;
-    const retainedOutput =
-      output === undefined || experiment.evidencePolicy?.retainContent !== true
-        ? undefined
-        : redactJson(output, experiment.evidencePolicy.redact);
-    if (retainedOutput !== undefined)
-      await sink.write({
-        id: "execution-output",
-        mediaType: "application/json",
-        content: JSON.stringify(retainedOutput),
-      });
+    const completedExecution = result;
+    const retainedExecution = await retainExecution(completedExecution);
     state = {
       ...state,
-      executionStatus: result.status,
-      execution: {
-        ...executionMetadata,
-        ...(executionMetadata.reason === undefined ? {} : { reason: redact(executionMetadata.reason).slice(0, 4096) }),
-        ...(retainedOutput === undefined ? {} : { output: retainedOutput }),
-      },
-      metrics: { ...state.metrics, ...result.metrics },
+      executionStatus: completedExecution.status,
+      execution: retainedExecution,
+      metrics: { ...state.metrics, ...completedExecution.metrics },
     };
-    resultMetrics = result.metrics;
     if (!terminationConfirmed)
       throw Object.assign(new Error("Execution termination could not be confirmed"), {
         code: "termination-unconfirmed",
@@ -249,51 +300,7 @@ export async function executeTrial(
         return pendingFreeze;
       });
       state = { ...state, evaluationTarget: target };
-      await phase("evaluate", item.limits.evaluationTimeoutMs, async (signal) => {
-        for (const reference of item.evaluators) {
-          const evaluator = registry.evaluator(reference);
-          let evaluation: EvaluationResult;
-          try {
-            evaluation = await evaluateTracked(() =>
-              evaluator.evaluate(
-                {
-                  trial,
-                  case: item,
-                  variant,
-                  options: reference.options ?? {},
-                  target,
-                  execution: result!,
-                  evidenceSink: scopedSink(sink, `${reference.id}:1`),
-                  emit: (event) => emit({ ...event, scope: "grader", id: `${reference.id}:1:${event.id}` }),
-                },
-                signal,
-              ),
-            );
-            signal.throwIfAborted();
-            validateResult(evaluation);
-          } catch (error) {
-            if (signal.aborted || !terminationConfirmed) throw error;
-            state = { ...addError(state, errorRecord("evaluate", error)), infrastructureStatus: "failed" };
-            evaluation = { verdict: "inconclusive", checks: [], evidence: [] };
-          }
-          state = applyRevision(
-            state,
-            {
-              evaluatorId: reference.id,
-              evaluatorVersion: reference.version,
-              required: reference.required,
-              revision: 1,
-              createdAt: now(),
-              result: evaluation,
-            },
-            item,
-          );
-          if (evaluation.metrics !== undefined) gradingMetrics = addMetricOverrides(gradingMetrics, evaluation.metrics);
-          pendingEvaluationApplied = true;
-          signal.throwIfAborted();
-          await save();
-        }
-      });
+      await phase("evaluate", item.limits.evaluationTimeoutMs, (signal) => runEvaluators(target, result!, signal));
     }
   } catch (error) {
     const reason = errorRecord(currentPhase, error);
@@ -334,51 +341,39 @@ export async function executeTrial(
             },
             false,
           );
-          const partial: EvalExecutionResult = { status, terminationConfirmed, reason: reason.code };
-          state = { ...state, execution: partial, evaluationTarget: target };
+          let partial: EvalExecutionResult = { status, terminationConfirmed, reason: reason.code };
+          const runningExecute = pendingExecute;
+          if (runningExecute !== undefined) {
+            const settled = await timed("cleanup", item.limits.cleanupTimeoutMs, undefined, () =>
+              runningExecute.then(
+                (outcome) => outcome,
+                () => undefined,
+              ),
+            ).catch(() => undefined);
+            if (settled !== undefined) {
+              const retained = await retainExecution(settled);
+              partial = {
+                ...retained,
+                status,
+                terminationConfirmed,
+                reason: retained.reason ?? reason.code,
+              };
+            }
+          }
+          state = {
+            ...state,
+            execution: partial,
+            evaluationTarget: target,
+            ...(resultMetrics === undefined ? {} : { metrics: { ...state.metrics, ...resultMetrics } }),
+          };
           await phase(
             "evaluate",
             item.limits.evaluationTimeoutMs,
-            async (signal) => {
-              for (const reference of item.evaluators) {
-                const evaluation = await evaluateTracked(() =>
-                  registry.evaluator(reference).evaluate(
-                    {
-                      trial,
-                      case: item,
-                      variant,
-                      options: reference.options ?? {},
-                      target,
-                      execution: partial,
-                      evidenceSink: scopedSink(sink, `${reference.id}:1`),
-                      emit: (event) => emit({ ...event, scope: "grader", id: `${reference.id}:1:${event.id}` }),
-                    },
-                    signal,
-                  ),
-                );
-                signal.throwIfAborted();
-                validateResult(evaluation);
-                state = applyRevision(
-                  state,
-                  {
-                    evaluatorId: reference.id,
-                    evaluatorVersion: reference.version,
-                    required: reference.required,
-                    revision: 1,
-                    createdAt: now(),
-                    result: evaluation,
-                  },
-                  item,
-                );
-                if (evaluation.metrics !== undefined)
-                  gradingMetrics = addMetricOverrides(gradingMetrics, evaluation.metrics);
-                pendingEvaluationApplied = true;
-              }
-            },
+            (signal) => runEvaluators(target, partial, signal),
             false,
           );
         } catch (evaluationError) {
-          state = addError(state, errorRecord(currentPhase, evaluationError));
+          state = { ...addError(state, errorRecord(currentPhase, evaluationError)), infrastructureStatus: "failed" };
         }
       }
     } else state = { ...state, infrastructureStatus: "failed" };
@@ -416,28 +411,9 @@ export async function executeTrial(
           if (pendingExecute !== undefined)
             await pendingExecute.then(
               async (outcome) => {
-                if (result !== undefined) return;
-                assertJson(outcome as unknown);
-                resultMetrics = outcome.metrics;
-                const { output, ...metadata } = outcome;
-                const retainedOutput =
-                  output === undefined || experiment.evidencePolicy?.retainContent !== true
-                    ? undefined
-                    : redactJson(output, experiment.evidencePolicy.redact);
-                if (retainedOutput !== undefined)
-                  await sink.write({
-                    id: "execution-output",
-                    mediaType: "application/json",
-                    content: JSON.stringify(retainedOutput),
-                  });
-                state = {
-                  ...state,
-                  execution: {
-                    ...metadata,
-                    ...(metadata.reason === undefined ? {} : { reason: redact(metadata.reason).slice(0, 4096) }),
-                    ...(retainedOutput === undefined ? {} : { output: retainedOutput }),
-                  },
-                };
+                if (result !== undefined || state.execution !== undefined) return;
+                const retained = await retainExecution(outcome);
+                state = { ...state, execution: retained };
               },
               () => undefined,
             );

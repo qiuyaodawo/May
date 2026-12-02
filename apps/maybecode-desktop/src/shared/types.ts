@@ -81,7 +81,7 @@ export interface DesktopBridgeApi {
   pickMaybeCodeBinary(): Promise<DesktopPreferences>;
   clearMaybeCodeBinary(): Promise<DesktopPreferences>;
   setUiState(key: string, value: string): Promise<void>;
-  openInFolder(targetPath: string): Promise<void>;
+  openInFolder(workspaceId: string): Promise<void>;
   resolveDroppedPaths(paths: readonly string[]): Promise<readonly DroppedFileEntry[]>;
   notify(payload: DesktopNotificationPayload): Promise<void>;
   windowAction(action: "minimize" | "maximize" | "close"): Promise<void>;

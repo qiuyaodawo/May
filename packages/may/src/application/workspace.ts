@@ -117,6 +117,9 @@ export class AgentWorkspace<
   private application: Application;
   private eventRelay: Promise<void>;
   private readonly sessionRecords = new AsyncStateSerializer();
+  private readonly pendingRunRecords = new Set<Promise<void>>();
+  private closePromise: Promise<void> | undefined;
+  private brokenError: unknown;
   private closed = false;
 
   private constructor(
@@ -221,7 +224,9 @@ export class AgentWorkspace<
   }
 
   async submit(options: SessionSubmitOptions): Promise<Run> {
+    this.throwIfClosed();
     return this.state.run(async () => {
+      this.throwIfClosed();
       await this.recordCurrentSession();
       return this.withSessionRecord(await this.application.submit(options));
     });
@@ -231,6 +236,7 @@ export class AgentWorkspace<
   submitPrepared(prepare: () => SessionSubmitOptions | Promise<SessionSubmitOptions>): Promise<Run> {
     this.throwIfClosed();
     return this.state.run(async () => {
+      this.throwIfClosed();
       this.assertIdle("Cannot prepare input while an operation is active");
       const options = await prepare();
       options.signal?.throwIfAborted();
@@ -240,7 +246,9 @@ export class AgentWorkspace<
   }
 
   async retry(): Promise<Run> {
+    this.throwIfClosed();
     return this.state.run(async () => {
+      this.throwIfClosed();
       await this.recordCurrentSession();
       return this.withSessionRecord(await this.application.retry());
     });
@@ -251,7 +259,9 @@ export class AgentWorkspace<
   }
 
   resolveRecovery(id: string, finding: string): Promise<void> {
+    this.throwIfClosed();
     return this.state.run(async () => {
+      this.throwIfClosed();
       this.assertIdle("Cannot resolve recovery while an operation is active");
       if (!this.application.resolveRecovery) throw new Error("Recovery resolution is unsupported");
       await this.application.resolveRecovery(id, finding);
@@ -541,14 +551,30 @@ export class AgentWorkspace<
     this.eventQueue.push(event);
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
+  close(): Promise<void> {
+    return (this.closePromise ??= this.closeOnce());
+  }
+
+  private async closeOnce(): Promise<void> {
     this.closed = true;
-    await this.state.close();
-    await this.application.close();
-    await this.eventRelay;
-    await this.sessionRecords.close();
+    const errors: unknown[] = [];
+    const runStep = async (step: () => Promise<void> | void): Promise<void> => {
+      try {
+        await step();
+      } catch (error) {
+        errors.push(error);
+      }
+    };
+    await runStep(() => this.state.close());
+    await runStep(() => this.application.close());
+    await runStep(() => this.eventRelay);
+    await runStep(async () => {
+      await Promise.allSettled([...this.pendingRunRecords]);
+    });
+    await runStep(() => this.sessionRecords.close());
     this.eventQueue.close();
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, "Agent workspace close failed");
   }
 
   private async replaceApplication(next: Application, resumed?: boolean): Promise<void> {
@@ -556,7 +582,16 @@ export class AgentWorkspace<
       await this.application.close();
       await this.eventRelay;
     } catch (error) {
-      await next.close();
+      this.brokenError = error;
+      try {
+        await next.close();
+      } catch (nextCloseError) {
+        throw new AggregateError(
+          [error, nextCloseError],
+          "Failed to close previous and replacement applications during transition",
+          { cause: error },
+        );
+      }
       throw error;
     }
 
@@ -595,14 +630,18 @@ export class AgentWorkspace<
   }
 
   private withSessionRecord(run: Run): Run {
+    const record = async (): Promise<void> => {
+      if (this.closed) return;
+      await this.recordCurrentSession();
+    };
     const result = run.result.then(
       async (value) => {
-        await this.recordCurrentSession();
+        await record();
         return value;
       },
       async (error: unknown) => {
         try {
-          await this.recordCurrentSession();
+          await record();
         } catch (recordError) {
           throw new AggregateError([error, recordError], "Run and session catalog recording both failed", {
             cause: error,
@@ -611,6 +650,15 @@ export class AgentWorkspace<
         throw error;
       },
     );
+    const tracked = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.pendingRunRecords.add(tracked);
+    const cleanup = () => {
+      this.pendingRunRecords.delete(tracked);
+    };
+    void tracked.then(cleanup, cleanup);
     void result.catch(() => undefined);
     // 浅拷贝保留产品自己附加在 Run 上的字段，例如请求身份。
     return { ...run, result } as Run;
@@ -626,6 +674,11 @@ export class AgentWorkspace<
 
   private throwIfClosed(): void {
     if (this.closed) throw new Error("Agent workspace is closed");
+    if (this.brokenError !== undefined) {
+      throw new Error("Agent workspace is unavailable after a failed application transition", {
+        cause: this.brokenError,
+      });
+    }
   }
 }
 

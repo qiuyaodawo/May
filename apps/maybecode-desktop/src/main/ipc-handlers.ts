@@ -1,15 +1,14 @@
 import { Notification, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
 import type {
   DesktopNotificationPayload,
   DesktopWorkspaceEntry,
-  DroppedFileEntry,
   EditableDesktopPreferencesPatch,
   WorkspaceRuntimeSummary,
 } from "../shared/types.js";
 import type { AttachManager } from "./attach-manager.js";
 import type { HostSupervisor } from "./host-supervisor.js";
+import { resolveSafeDroppedPaths } from "./path-guard.js";
 import type { RuntimeMonitor } from "./runtime-monitor.js";
 import type { DesktopWindowManager } from "./window-manager.js";
 import type { WorkspaceRegistry } from "./workspace-registry.js";
@@ -27,7 +26,10 @@ export interface DesktopIpcContext {
 }
 
 function assertTrustedSender(event: IpcMainInvokeEvent, expectedOrigin: string): void {
-  const frameUrl = event.senderFrame?.url ?? "";
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error("Untrusted IPC sender frame");
+  }
+  const frameUrl = event.senderFrame.url;
   try {
     if (new URL(frameUrl).origin === expectedOrigin) return;
   } catch {
@@ -59,6 +61,15 @@ export function combinedRuntimeStates(ctx: {
   return base.map((item) => {
     const meta = ctx.monitor.getMeta(item.workspaceId);
     if (!meta || item.status !== "running") return item;
+    if (meta.disconnected) {
+      return {
+        ...item,
+        status: "error",
+        activeRun: false,
+        pendingApprovals: 0,
+        error: meta.error ?? "与工作区宿主断开连接。",
+      };
+    }
     return {
       ...item,
       activeRun: meta.activeRun,
@@ -239,32 +250,20 @@ export function registerDesktopIpcHandlers(ctx: DesktopIpcContext): void {
     await ctx.registry.setUiState(key, rawValue);
   });
 
-  handle("desktop:native:openInFolder", async (_event, targetPath) => {
-    const resolved = resolve(expectString(targetPath, "路径"));
-    await stat(resolved);
-    shell.showItemInFolder(resolved);
+  handle("desktop:native:openInFolder", async (_event, workspaceId) => {
+    const id = expectString(workspaceId, "工作区 ID", 128);
+    const workspace = ctx.registry.getManaged(id);
+    if (!workspace) throw new Error("仅可打开已托管的本地工作区文件夹。");
+    const info = await stat(workspace.path);
+    if (!info.isDirectory()) throw new Error("工作区目录不存在。");
+    shell.showItemInFolder(workspace.path);
   });
 
   handle("desktop:native:resolveDroppedPaths", async (_event, rawPaths) => {
-    if (!Array.isArray(rawPaths) || rawPaths.length > 20) {
-      throw new Error("拖入文件数量不能超过 20 个。");
+    if (!Array.isArray(rawPaths)) {
+      throw new Error("拖入文件列表无效。");
     }
-    const entries: DroppedFileEntry[] = [];
-    for (const item of rawPaths) {
-      if (typeof item !== "string" || !item.trim()) continue;
-      const resolved = resolve(item.trim());
-      try {
-        const info = await stat(resolved);
-        entries.push({
-          path: resolved,
-          name: basename(resolved) || resolved,
-          isDirectory: info.isDirectory(),
-        });
-      } catch {
-        // Ignore vanished or inaccessible paths.
-      }
-    }
-    return entries;
+    return resolveSafeDroppedPaths(rawPaths);
   });
 
   handle("desktop:native:notify", (_event, rawPayload) => {

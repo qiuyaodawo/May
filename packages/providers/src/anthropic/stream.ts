@@ -100,6 +100,12 @@ export async function* streamAnthropicResponse(
       }
       const pending = createPendingBlock(event.content_block, index);
       blocks.set(index, pending);
+      if (pending.kind === "text" && pending.block.text !== "") {
+        yield { type: "text.delta", delta: pending.block.text };
+      }
+      if (pending.kind === "thinking" && pending.block.thinking !== "") {
+        yield { type: "reasoning.delta", delta: pending.block.thinking };
+      }
       if (pending.kind === "server" && pending.block.type.endsWith("_tool_result")) {
         const call = serverResult(pending.block, serverCalls);
         serverCalls.set(call.id, call);
@@ -286,7 +292,10 @@ function createPendingBlock(value: unknown, index: number): PendingBlock {
       block: {
         type,
         thinking: requireString(block.thinking, `content block ${index}.thinking`),
-        signature: requireString(block.signature, `content block ${index}.signature`),
+        signature:
+          block.signature === undefined || block.signature === null
+            ? ""
+            : requireString(block.signature, `content block ${index}.signature`),
       },
     };
   }
@@ -470,7 +479,7 @@ function requireIndex(value: unknown): number {
 }
 
 function optionalTokenCount(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if (!Number.isSafeInteger(value) || (value as number) < 0)
     throw new AnthropicProtocolError("Anthropic usage token count must be a non-negative safe integer");
   return value as number;

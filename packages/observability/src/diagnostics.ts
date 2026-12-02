@@ -1,6 +1,16 @@
 import type { TraceAttributes } from "@sortedyuan/may/core";
 import type { FinishedTraceSpan, SpanObserver, SpanProcessor, StartedTraceSpan } from "./types.js";
 import { boundedAttributes } from "./limits.js";
+import { getObserverLimits } from "./observer-limits.js";
+
+const INHERITED_PARENT_KEYS = new Set([
+  "may.task.id",
+  "may.session.id",
+  "may.run.id",
+  "may.coordination.id",
+  "may.scheduler.execution_id",
+  "may.run.resumed_from",
+]);
 
 /** @experimental */
 export interface DiagnosticSpan extends StartedTraceSpan {
@@ -73,36 +83,45 @@ export class DiagnosticsStore implements SpanProcessor, SpanObserver {
       this.spans.delete(active[0]!.context.spanId);
       this.evicted += 1;
     }
+    const limits = getObserverLimits(this);
+    const validated = boundedAttributes(span.attributes, limits);
     const parentAttributes =
       span.parentSpanId === undefined ? {} : (this.spans.get(span.parentSpanId)?.attributes ?? {});
     const inherited = Object.fromEntries(
-      Object.entries(parentAttributes).filter(([key]) =>
-        [
-          "may.task.id",
-          "may.session.id",
-          "may.run.id",
-          "may.coordination.id",
-          "may.scheduler.execution_id",
-          "may.run.resumed_from",
-        ].includes(key),
+      Object.entries(parentAttributes).filter(
+        ([key]) => INHERITED_PARENT_KEYS.has(key) && !Object.hasOwn(validated, key),
       ),
     );
+    const inheritedCount = Object.keys(inherited).length;
+    const mergedLimits =
+      inheritedCount === 0 ? limits : { ...limits, maxAttributes: limits.maxAttributes + inheritedCount };
     this.spans.set(
       span.context.spanId,
       Object.freeze({
         ...span,
-        attributes: boundedAttributes({ ...inherited, ...span.attributes }),
+        attributes: boundedAttributes({ ...inherited, ...validated }, mergedLimits),
         ended: false,
         sampled: span.context.sampled === true,
       }),
     );
   }
   onEnd(span: FinishedTraceSpan): void {
+    const limits = getObserverLimits(this);
+    const validated = boundedAttributes(span.attributes, limits);
+    const previousAttributes = this.spans.get(span.context.spanId)?.attributes ?? {};
+    const inherited = Object.fromEntries(
+      Object.entries(previousAttributes).filter(
+        ([key]) => INHERITED_PARENT_KEYS.has(key) && !Object.hasOwn(validated, key),
+      ),
+    );
+    const inheritedCount = Object.keys(inherited).length;
+    const mergedLimits =
+      inheritedCount === 0 ? limits : { ...limits, maxAttributes: limits.maxAttributes + inheritedCount };
     this.spans.set(
       span.context.spanId,
       Object.freeze({
         ...span,
-        attributes: boundedAttributes({ ...this.spans.get(span.context.spanId)?.attributes, ...span.attributes }),
+        attributes: boundedAttributes({ ...inherited, ...validated }, mergedLimits),
         ended: true,
         sampled: span.context.sampled === true,
       }),

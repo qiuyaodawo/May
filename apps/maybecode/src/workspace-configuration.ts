@@ -165,6 +165,8 @@ function workspaceStoragePaths(options: ActiveWorkspaceOptions, workspace: strin
     catalog.path,
     resolve(workspace, ".may", "permission-rules.json"),
     resolve(workspace, ".may", "permission-rules.json.lock"),
+    resolve(workspace, ".may", "permission-rules.json.lock.owner"),
+    resolve(workspace, ".may", "permission-rules.json.access"),
   ].filter((value): value is string => {
     if (typeof value !== "string") return false;
     const path = relative(workspace, resolve(value));
@@ -190,6 +192,7 @@ function applicationOptions(options: ActiveWorkspaceOptions, state: WorkspaceSta
     mcp: _mcp,
     git: _git,
     configureWorkspace: _configureWorkspace,
+    releaseWorkspace: _releaseWorkspace,
     ...application
   } = options;
   return { ...application, permissionModeSource: () => state.options.permissionMode ?? "default" };

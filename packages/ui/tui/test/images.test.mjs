@@ -20,8 +20,9 @@ import {
 test("真实图片的 Terminal 布局、滚动、清除及纯文本输出", async () => {
   const base = join(testOutputRoot, "tui", "images");
   await mkdir(base, { recursive: true });
+  const mediaDir = await mkdtemp(join(base, "terminal-"));
   const source = await imageSource(),
-    media = new FileMediaStore(await mkdtemp(join(base, "terminal-")));
+    media = new FileMediaStore(mediaDir);
   const images = new TerminalImages(media, "kitty");
   await images.prepare([{ type: "image", source }]);
   const view = new Stack([new Text("before"), images.component(source), new Text("after")]);
@@ -41,7 +42,7 @@ test("真实图片的 Terminal 布局、滚动、清除及纯文本输出", asyn
   assert.ok(!clipped.images?.length);
   const textImages = new TerminalImages(media, "none");
   await textImages.prepare([{ type: "image", source }]);
-  const text = textImages.render(source, { width: 180, height: 10 });
+  const text = textImages.render(source, { width: Math.max(180, mediaDir.length + 120), height: 10 });
   assert.match(text.lines.join("\n"), /64×32/);
   assert.match(text.lines.join("\n"), /\.png/);
   assert.equal(text.images, undefined);

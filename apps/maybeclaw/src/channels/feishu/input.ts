@@ -55,15 +55,23 @@ export function feishuInput(event: FeishuEvent, account: string, botOpenId?: str
               ? "video"
               : "unsupported";
     const key = type === "image" ? content.image_key : content.file_key;
+    const rawFileId = typeof key === "string" && key ? key : message.message_id;
+    const fileId = rawFileId.slice(0, 4096);
+    const name =
+      typeof content.file_name === "string" && content.file_name ? content.file_name.slice(0, 1024) : undefined;
+    const size =
+      typeof content.file_size === "number" && Number.isSafeInteger(content.file_size) && content.file_size >= 0
+        ? content.file_size
+        : undefined;
     attachments.push({
-      id: typeof key === "string" && key ? key : message.message_id,
+      id: fileId.slice(0, 256),
       kind: attachmentKind,
-      ...(typeof content.file_name === "string" && content.file_name ? { name: content.file_name } : {}),
-      ...(typeof content.file_size === "number" ? { size: content.file_size } : {}),
+      ...(name === undefined ? {} : { name }),
+      ...(size === undefined ? {} : { size }),
       source: {
         platform: "feishu",
-        fileId: typeof key === "string" && key ? key : message.message_id,
-        messageId: message.message_id,
+        fileId,
+        messageId: message.message_id.slice(0, 4096),
       },
     });
   }
@@ -99,18 +107,21 @@ export interface FeishuMemberEvent {
 export function feishuMemberInputs(event: FeishuMemberEvent, account: string, active: boolean): ChannelInput[] {
   if (!event.event_id || !event.chat_id || !event.users?.length)
     throw new Error("Feishu member change lacks its event, chat, or members");
-  return [
+  const eventId = event.event_id;
+  const chatId = event.chat_id;
+  const senders = [
     ...new Set(
-      event.users.map((user) => {
-        if (!user.user_id?.open_id) throw new Error("Feishu member change lacks an open_id");
-        return user.user_id.open_id;
-      }),
+      event.users
+        .map((user) => user.user_id?.open_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 256),
     ),
-  ].map((sender) => ({
+  ];
+  if (senders.length === 0) throw new Error("Feishu member change lacks an open_id");
+  return senders.map((sender) => ({
     account,
-    eventId: `${event.event_id}:${sender}`,
+    eventId: `${eventId}:${sender}`,
     sender,
-    conversation: event.chat_id!,
+    conversation: chatId,
     kind: "group",
     text: "",
     eventType: active ? "member-joined" : "member-left",

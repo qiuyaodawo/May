@@ -1,12 +1,27 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep, posix, join } from "node:path";
 import { omitUndefined } from "@sortedyuan/may/core";
 import { CodingToolError } from "./errors.js";
-import { getHostProcessCloseTimeoutMs, notifyHostChildAbandoned, terminateHostProcess } from "./process-termination.js";
+import {
+  getHostProcessCloseTimeoutMs,
+  notifyHostChildAbandoned,
+  terminateDetachedChildProcess,
+} from "./process-termination.js";
 import { resolveExistingWorkspacePath } from "./workspace-path.js";
+
+const SECRET_ENV_KEY_PATTERN = /(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|APIKEY)/iu;
+
+function sanitizeInheritedEnvironment(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value === undefined || SECRET_ENV_KEY_PATTERN.test(key)) continue;
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
 
 /** @experimental */
 export type CodingExecutionIsolation =
@@ -141,19 +156,29 @@ export async function openCodingExecutionEnvironment(options: {
     closed = true;
     options.signal?.removeEventListener("abort", abort);
     closePromise = (async () => {
-      const active = [...records];
-      for (const record of active) record.stop();
-      await Promise.all(active.flatMap((record) => record.stopping));
-      const removeBeforeWait = isolation.mode === "container" && terminationFailure !== undefined;
-      if (removeBeforeWait) await docker(["rm", "--force", name]);
-      await Promise.all(
-        active.map(async (record) => {
-          await Promise.race([record.done, record.abandoned]);
-          await Promise.all(record.stopping);
-        }),
-      );
-      await Promise.all(terminations);
-      if (isolation.mode === "container" && !removeBeforeWait) await docker(["rm", "--force", name]);
+      let containerRemoved = false;
+      const removeContainer = async () => {
+        if (isolation.mode !== "container" || containerRemoved) return;
+        containerRemoved = true;
+        await docker(["rm", "--force", name]);
+      };
+      try {
+        const active = [...records];
+        for (const record of active) record.stop();
+        await Promise.all(active.flatMap((record) => record.stopping));
+        if (isolation.mode === "container" && terminationFailure !== undefined) {
+          await removeContainer();
+        }
+        await Promise.all(
+          active.map(async (record) => {
+            await Promise.race([record.done, record.abandoned]);
+            await Promise.all(record.stopping);
+          }),
+        );
+        await Promise.all(terminations);
+      } finally {
+        await removeContainer();
+      }
       if (terminationFailure !== undefined) throw terminationFailure;
     })();
     return closePromise;
@@ -209,7 +234,9 @@ export async function openCodingExecutionEnvironment(options: {
       if (isolation.mode === "container" && pipe && cachePath === undefined) {
         throw new CodingToolError("CODING_EXECUTION_INVALID_OPTIONS", "Container stdin pipe requires cacheDirectory");
       }
-      const pidfile = `${cachePath}/run/${randomUUID()}.pid`;
+      const pidFileName = `${randomUUID()}.pid`;
+      const pidfile = `${cachePath}/run/${pidFileName}`;
+      const hostPidfile = cacheDirectory === undefined ? undefined : join(cacheDirectory, "run", pidFileName);
       if (pipe) {
         dockerArgs.push(name, "setsid", "sh", "-c", 'echo $$ > "$0"; exec "$@"', pidfile, command, ...args);
       } else {
@@ -222,7 +249,7 @@ export async function openCodingExecutionEnvironment(options: {
               [...args],
               omitUndefined({
                 cwd: spawnOptions.cwd,
-                env: spawnOptions.env,
+                env: spawnOptions.env ?? sanitizeInheritedEnvironment(),
                 detached: process.platform !== "win32",
                 windowsHide: true,
                 stdio: "pipe" as const,
@@ -235,16 +262,21 @@ export async function openCodingExecutionEnvironment(options: {
       });
       const stopping: Promise<void>[] = [];
       child.stdin?.on("error", (error: Error) => {
-        terminationFailure = error;
+        terminationFailure ??= error;
       });
       let stopped = false;
       let childClosed = false;
       const stop = () => {
         if (isolation.mode === "container") {
-          if (stopped || child.exitCode !== null || child.signalCode !== null) return;
+          if (stopped || childClosed) return;
           stopped = true;
-          if (pipe) {
-            const termination = docker(
+          const totalBudgetMs = getHostProcessCloseTimeoutMs();
+          const deadline = performance.now() + totalBudgetMs;
+          let killStep: Promise<void>;
+          if (child.exitCode !== null || child.signalCode !== null) {
+            killStep = Promise.resolve();
+          } else if (pipe) {
+            killStep = docker(
               [
                 "exec",
                 name,
@@ -254,32 +286,38 @@ export async function openCodingExecutionEnvironment(options: {
                 "may-stop",
                 pidfile,
               ],
-              5000,
-            ).catch((error: unknown) => {
-              terminationFailure = error;
+              Math.min(5000, totalBudgetMs),
+            );
+          } else {
+            child.stdin?.end("cancel\n");
+            killStep = Promise.resolve();
+          }
+          const termination = killStep
+            .then(async () => {
+              const remainingMs = Math.max(1, deadline - performance.now());
+              await waitForRecordClose(record, remainingMs, "Container", (error) => {
+                terminationFailure ??= error;
+                records.delete(record);
+                abandonDone();
+              });
+            })
+            .catch((error: unknown) => {
+              terminationFailure ??= error;
+              abandonChild(child, error);
+              records.delete(record);
+              abandonDone();
             });
-            stopping.push(termination);
-            terminations.add(termination);
-          } else child.stdin?.end("cancel\n");
+          stopping.push(termination);
+          terminations.add(termination);
         } else {
-          // Even if the direct child already exited (exitCode !== null), descendants in its
-          // POSIX process group can still be alive holding stdout/stderr pipes open until close.
-          // On Windows, however, do not run taskkill against an already-exited PID because the OS
-          // may have reused that PID for an unrelated process; proceed directly to bounded pipe wait.
           if (stopped || childClosed) return;
           stopped = true;
           const totalBudgetMs = getHostProcessCloseTimeoutMs();
           const deadline = performance.now() + totalBudgetMs;
-          const skipWindowsExitedPid =
-            process.platform === "win32" && (child.exitCode !== null || child.signalCode !== null);
-          const termination = (
-            child.pid === undefined || skipWindowsExitedPid
-              ? Promise.resolve()
-              : terminateHostProcess(child.pid, totalBudgetMs)
-          )
+          const termination = terminateDetachedChildProcess(child, totalBudgetMs)
             .then(async () => {
               const remainingMs = Math.max(1, deadline - performance.now());
-              await waitForHostRecordClose(record, remainingMs, (error) => {
+              await waitForRecordClose(record, remainingMs, "Host", (error) => {
                 terminationFailure ??= error;
                 records.delete(record);
                 abandonDone();
@@ -297,16 +335,20 @@ export async function openCodingExecutionEnvironment(options: {
       };
       const done = new Promise<void>((resolveDone) => {
         child.once("error", (error) => {
-          terminationFailure = error;
+          terminationFailure ??= error;
         });
         child.once("close", () => {
           childClosed = true;
           spawnOptions.signal.removeEventListener("abort", stop);
           records.delete(record);
           if (isolation.mode === "container" && pipe) {
-            const cleanup = Promise.all(stopping).then(() => docker(["exec", name, "rm", "-f", pidfile]));
+            const cleanup = Promise.all(stopping).then(() =>
+              closed && hostPidfile !== undefined
+                ? rm(hostPidfile, { force: true })
+                : docker(["exec", name, "rm", "-f", pidfile]),
+            );
             const completion = cleanup.catch((error: unknown) => {
-              terminationFailure = error;
+              terminationFailure ??= error;
             });
             terminations.add(completion);
             completion.then(resolveDone, resolveDone);
@@ -360,9 +402,10 @@ function abandonChild(child: ChildProcess, error?: unknown): void {
   notifyHostChildAbandoned(child, error);
 }
 
-async function waitForHostRecordClose(
+async function waitForRecordClose(
   record: ProcessRecord,
   timeoutMs: number,
+  label: "Host" | "Container",
   onTimeout: (error: CodingToolError) => void,
 ): Promise<void> {
   if (record.isClosed()) return;
@@ -376,7 +419,7 @@ async function waitForHostRecordClose(
         timer = setTimeout(() => {
           const timeoutError = new CodingToolError(
             "CODING_EXECUTION_TERMINATION_TIMEOUT",
-            `Host process ${String(record.child.pid)} pipes did not close within ${limitMs}ms`,
+            `${label} process ${String(record.child.pid)} pipes did not close within ${limitMs}ms`,
           );
           abandonChild(record.child, timeoutError);
           onTimeout(timeoutError);

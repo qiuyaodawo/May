@@ -6,6 +6,7 @@ import {
   omitUndefined,
 } from "../core/index.js";
 import type { Context, ContextSnapshot, Message, Usage } from "../core/index.js";
+import { hasUnresolvedClientToolCalls } from "../internal/unresolved-tool-calls.js";
 import { utf8Bytes } from "../internal/utf8-bytes.js";
 
 import type {
@@ -177,12 +178,17 @@ export class SnapshotContextController implements ContextController {
 
   async prepareForModel(options: ContextCompactionOptions = {}): Promise<readonly ContextCompactionResult[]> {
     const requested = this.requestedCompaction;
-    const strategies = requested === undefined ? this.autoCompactionStrategies : [requested.strategy];
+    const strategies =
+      requested === undefined
+        ? this.autoCompactionStrategies
+        : [requested.strategy, ...this.autoCompactionStrategies.filter((strategy) => strategy !== requested.strategy)];
     if (strategies.length === 0) return [];
     throwIfAborted(options.signal);
 
     const snapshot = await this.context.snapshot();
-    if (hasPendingServerToolInteraction(snapshot.messages)) return [];
+    if (hasPendingServerToolInteraction(snapshot.messages) || hasUnresolvedClientToolCalls(snapshot.messages)) {
+      return [];
+    }
     const inspection = inspectContextSnapshot(snapshot, this.inspectionOptions());
     if (requested === undefined && inspection.shouldCompact !== true) return [];
 
@@ -190,9 +196,10 @@ export class SnapshotContextController implements ContextController {
     const failures: ContextCompactionFailure[] = [];
     let currentInspection = inspection;
     for (const [index, strategy] of strategies.entries()) {
+      const isRequestedStrategy = requested !== undefined && index === 0;
       let result: ContextCompactionResult;
       try {
-        result = await this.enqueueCompaction(strategy, options, requested);
+        result = await this.enqueueCompaction(strategy, options, isRequestedStrategy ? requested : undefined);
       } catch (error) {
         throwIfAborted(options.signal);
         if (
@@ -205,11 +212,11 @@ export class SnapshotContextController implements ContextController {
           strategy: strategy.name,
           error: normalizeError(error),
           before: currentInspection,
-          continuing: index < strategies.length - 1,
+          continuing: isRequestedStrategy ? false : index < strategies.length - 1,
         };
         failures.push(failure);
         await this.autoCompactionFailureSink?.(failure);
-        if (requested !== undefined) throw error;
+        if (isRequestedStrategy) throw error;
         continue;
       }
       currentInspection = result.after;
@@ -222,6 +229,9 @@ export class SnapshotContextController implements ContextController {
           throw error;
         }
         results.push(result);
+      }
+      if (isRequestedStrategy && this.requestedCompaction === requested) {
+        this.requestedCompaction = undefined;
       }
       if (result.terminal === true || currentInspection.shouldCompact !== true) {
         break;
@@ -281,6 +291,7 @@ export class SnapshotContextController implements ContextController {
 
     let sourceSnapshot = await this.context.snapshot();
     let before = inspectContextSnapshot(sourceSnapshot, this.inspectionOptions());
+    let outerConflicts = 0;
 
     while (true) {
       const protectedIndex = pendingServerToolInteractionIndex(sourceSnapshot.messages);
@@ -303,6 +314,7 @@ export class SnapshotContextController implements ContextController {
         throwIfAborted(options.signal);
         const tail = appendedTail(sourceSnapshot.messages, latestSnapshot.messages);
         if (tail === undefined) {
+          if (++outerConflicts > 16) throw new Error("Context changed repeatedly during compaction; retry when idle");
           // Another replacement won the race. Re-run the strategy against that
           // history instead of overwriting it with a stale result.
           sourceSnapshot = latestSnapshot;

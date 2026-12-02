@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { access, constants as fsConstants, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { withFileAccess } from "../storage/index.js";
+import { hasErrorCode, withFileAccess } from "../storage/index.js";
 import { MayConfigFileError, MayConfigParseError } from "./errors.js";
 import { parseMayConfig } from "./parse.js";
 import { resolveMayConfigTargetPath } from "./target-path.js";
@@ -19,7 +19,8 @@ export async function loadMayConfig(options: LoadMayConfigOptions = {}): Promise
 
   try {
     const targetPath = await resolveMayConfigTargetPath(path);
-    source = await withFileAccess(targetPath, "shared", () => readFile(targetPath, "utf8"));
+    await access(targetPath, fsConstants.R_OK);
+    source = await readConfigSource(targetPath);
   } catch (error) {
     throw new MayConfigFileError(path, { cause: error });
   }
@@ -32,4 +33,15 @@ export async function loadMayConfig(options: LoadMayConfigOptions = {}): Promise
   }
 
   return parseMayConfig(value, path);
+}
+
+async function readConfigSource(targetPath: string): Promise<string> {
+  try {
+    return await withFileAccess(targetPath, "shared", () => readFile(targetPath, "utf8"));
+  } catch (error) {
+    if (hasErrorCode(error, "EACCES") || hasErrorCode(error, "EPERM") || hasErrorCode(error, "EROFS")) {
+      return readFile(targetPath, "utf8");
+    }
+    throw error;
+  }
 }

@@ -7,6 +7,7 @@ import {
   type ContextCompactionStrategy,
 } from "../context/index.js";
 import { omitUndefined, type Message, type Tool, type ToolExecutionContext } from "../core/index.js";
+import { trackUnresolvedClientToolCalls } from "../internal/unresolved-tool-calls.js";
 import type { SessionEvent } from "../session/index.js";
 
 const STATE_KEY = "maybecode.context-notes";
@@ -153,16 +154,18 @@ export class HistoryReferenceMemory {
           );
         }
         const context = managed.context;
+        const unresolvedToolCalls = trackUnresolvedClientToolCalls(options.messages ?? []);
         return {
           ...managed,
           context: {
             append: async (messages, appendOptions) => {
               if (messages.some((item) => item.role === "user")) this.cancelRequest();
               await context.append(messages, appendOptions);
+              trackUnresolvedClientToolCalls(messages, unresolvedToolCalls);
             },
             snapshot: async (snapshotOptions) => {
               if (this.persistenceError !== undefined) throw this.persistenceError;
-              if (this.active && !this.warned) {
+              if (this.active && !this.warned && unresolvedToolCalls.size === 0) {
                 const inspection = await controller!.inspect();
                 const threshold = inspection.compactTriggerTokens;
                 if (
@@ -185,6 +188,8 @@ export class HistoryReferenceMemory {
                 }
               }
               const result = await context.snapshot(snapshotOptions);
+              unresolvedToolCalls.clear();
+              trackUnresolvedClientToolCalls(result.messages, unresolvedToolCalls);
               if (
                 !result.messages.some(
                   (item) =>
@@ -353,7 +358,13 @@ function latestNotes(history: readonly SessionEvent[]): { seq: number; value: Sa
 function lastWorkSeq(history: readonly SessionEvent[]): number {
   return (
     [...history].reverse().find((event) => {
-      if (event.type === "input.submitted" || event.type === "recovery.resolved" || event.type === "run.interrupted")
+      if (
+        event.type === "input.submitted" ||
+        event.type === "input.steering.delivered" ||
+        event.type === "input.generated" ||
+        event.type === "recovery.resolved" ||
+        event.type === "run.interrupted"
+      )
         return true;
       if (event.type === "tool.completed" || event.type === "tool.failed") return !MEMORY_TOOLS.has(event.call.name);
       return false;

@@ -230,7 +230,7 @@ export class Scheduler {
           const { nextAt: previousNext, ...definition } = current;
           const merged = { ...definition, ...copied };
           const reset = copied.trigger !== undefined || (!current.enabled && merged.enabled);
-          const after = copied.trigger?.type === "at" ? Number.NEGATIVE_INFINITY : now;
+          const after = merged.trigger.type === "at" ? Number.NEGATIVE_INFINITY : now;
           const nextAt = !merged.enabled ? undefined : reset ? nextTime(merged.trigger, after) : previousNext;
           const result: ScheduledJob = {
             ...merged,
@@ -303,7 +303,7 @@ export class Scheduler {
     this.assertUsable();
     if (this.running) throw new Error("tick() cannot run while start() is active");
     if (this.stopOperation !== undefined) throw new Error("Scheduler is stopping");
-    this.accepting = true;
+    if (this.manualTicks === 0) this.accepting = true;
     this.manualTicks++;
     const operation = this.runTick().finally(() => {
       this.manualTicks--;
@@ -421,8 +421,28 @@ export class Scheduler {
     for (const job of this.store.list<ScheduledJob>("jobs")) {
       if (!job.enabled || job.nextAt === undefined || Date.parse(job.nextAt) > now) continue;
       const first = Date.parse(job.nextAt);
-      const latest = latestTime(job.trigger, first - 1, now);
-      if (latest === undefined) throw new Error(`Job has an invalid nextAt: ${job.id}`);
+      const latest = Number.isFinite(first) ? latestTime(job.trigger, first - 1, now) : undefined;
+      if (latest === undefined) {
+        const reconciledId = executionIdentity(["time", job.id, job.revision, job.nextAt]);
+        if (
+          this.createExecution(
+            job,
+            reconciledId,
+            timestamp,
+            "skipped",
+            job.nextAt,
+            undefined,
+            "Scheduled occurrence is no longer valid for the trigger; reconciled nextAt",
+          )
+        ) {
+          created++;
+          skipped++;
+        }
+        const { nextAt: _previous, ...definition } = job;
+        const nextAt = nextTime(job.trigger, now);
+        this.store.put("jobs", job.id, { ...definition, ...omitUndefined({ nextAt }) });
+        continue;
+      }
       const selected = job.misfire.policy === "latest" ? latest : job.nextAt;
       const expired = now - Date.parse(selected) > job.misfire.graceMs;
       if (job.misfire.policy === "latest" && latest !== job.nextAt) {

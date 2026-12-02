@@ -23,6 +23,41 @@ export {
   type WebUiRenderer,
 };
 
+function safeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function openImageLightbox(src: string, alt: string): HTMLDialogElement {
+  const dialog = element("dialog", "workspace-dialog image-lightbox-dialog");
+  dialog.setAttribute("aria-label", "原图预览");
+  const header = element("div", "image-lightbox-header");
+  header.append(
+    element("span", "image-lightbox-title", "原图预览"),
+    button("关闭", () => dialog.close(), "text-button"),
+  );
+  const body = element("div", "image-lightbox-body");
+  const full = element("img", "image-lightbox-img");
+  full.src = src;
+  full.alt = alt;
+  body.append(full);
+  dialog.append(header, body);
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
 function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
   const root = element("div", "message-content");
   for (const part of block.content ?? [{ type: "text", text: block.text }]) {
@@ -38,6 +73,7 @@ function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
           load?: (signal: AbortSignal) => Promise<Blob>;
           private controller?: AbortController;
           private url: string | undefined;
+          private lightbox: HTMLDialogElement | undefined;
           connectedCallback() {
             if (!this.load) return;
             const controller = new AbortController();
@@ -47,15 +83,20 @@ function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
               (blob) => {
                 if (controller.signal.aborted) return;
                 this.url = URL.createObjectURL(blob);
+                const objectUrl = this.url;
                 const image = element("img", "reply-image");
-                image.src = this.url;
+                image.src = objectUrl;
                 image.alt = "回复中的图片";
-                const open = element("a", "text-button", "查看原图");
-                open.href = this.url;
-                open.target = "_blank";
-                open.rel = "noopener";
+                const open = button(
+                  "查看原图",
+                  () => {
+                    this.lightbox?.close();
+                    this.lightbox = openImageLightbox(objectUrl, "回复中的原图");
+                  },
+                  "text-button",
+                );
                 const save = element("a", "text-button", "下载图片");
-                save.href = this.url;
+                save.href = objectUrl;
                 save.download = `image.${blob.type.slice(6)}`;
                 this.replaceChildren(image, open, document.createTextNode(" · "), save);
               },
@@ -67,20 +108,27 @@ function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
           }
           disconnectedCallback() {
             this.controller?.abort();
+            this.lightbox?.close();
+            this.lightbox = undefined;
             if (this.url) URL.revokeObjectURL(this.url);
             this.url = undefined;
           }
         },
       );
     if (attachment.url) {
+      const safeUrl = safeHttpUrl(attachment.url);
+      if (!safeUrl) {
+        root.append(element("p", "", "图片链接无效（仅支持不含凭据的 HTTP/HTTPS 地址）。"));
+        continue;
+      }
       const image = element("img", "reply-image");
-      image.src = attachment.url;
+      image.src = safeUrl;
       image.alt = "回复中的图片";
       image.loading = "lazy";
       image.referrerPolicy = "no-referrer";
       root.append(image);
       const link = element("a", "text-button", "打开图片链接");
-      link.href = attachment.url;
+      link.href = safeUrl;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       root.append(link);

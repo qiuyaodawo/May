@@ -8,6 +8,7 @@ export interface MaybeClawDependencies {
   readonly stdout?: { write(text: string): unknown };
   readonly stderr?: { write(text: string): unknown };
   readonly signal?: AbortSignal;
+  readonly openUrl?: (target: string) => Promise<unknown>;
 }
 
 export async function runMaybeClaw(args: readonly string[], deps: MaybeClawDependencies = {}): Promise<number> {

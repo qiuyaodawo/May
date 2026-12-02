@@ -13,7 +13,7 @@ import { codingRuntimeInstructions, getShellToolInfo } from "@sortedyuan/coding-
 import { createApplicationAgent, type CoordinationAgent, type CoordinationTask } from "../index.js";
 import type { AutoCompactionMode as MaybeCodeAutoCompactionMode } from "@sortedyuan/may/history-memory";
 import { subagentInstructions } from "./subagent-instructions.js";
-import { SharedWorkspaceFileGuard } from "./subagent-files.js";
+import type { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import { withRequestBudget } from "./subagent-budget.js";
 import { HistoryReferenceMemory, createModelContextSummarizer } from "@sortedyuan/may/history-memory";
 import type { MaybeCodeSubagentRole } from "./subagents.js";
@@ -44,6 +44,7 @@ function automaticCompactionStrategies(
 
 export interface ChildAgentHost {
   readonly options: SubagentHostOptions;
+  readonly fileGuard: SharedWorkspaceFileGuard;
   readonly activeRequest: () => SubagentRequest | undefined;
   readonly roleModel: (role: MaybeCodeSubagentRole) => Model;
   readonly depthOf: (task: CoordinationTask) => number;
@@ -61,13 +62,7 @@ export function createChildAgent(role: MaybeCodeSubagentRole, host: ChildAgentHo
       const request = host.activeRequest();
       if (request === undefined) throw new Error("The sub-agent request is no longer active");
       const coding = role.tools;
-      const files = (
-        options.fileGuard ??
-        new SharedWorkspaceFileGuard(
-          options.workspace,
-          omitUndefined({ execution: options.execution, fetch: options.fetch }),
-        )
-      ).create(
+      const files = host.fileGuard.create(
         omitUndefined({
           names: coding,
           requireRead: true,

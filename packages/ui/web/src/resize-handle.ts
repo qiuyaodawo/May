@@ -111,6 +111,7 @@ export function createResizeHandle(options: ResizeHandleOptions) {
   handle.addEventListener("pointermove", onPointerMove);
   handle.addEventListener("pointerup", finishDrag);
   handle.addEventListener("pointercancel", finishDrag);
+  handle.addEventListener("lostpointercapture", finishDrag);
   handle.addEventListener("keydown", onKeyDown);
 
   applyWidth(width, false);
@@ -122,6 +123,7 @@ export function createResizeHandle(options: ResizeHandleOptions) {
       handle.removeEventListener("pointermove", onPointerMove);
       handle.removeEventListener("pointerup", finishDrag);
       handle.removeEventListener("pointercancel", finishDrag);
+      handle.removeEventListener("lostpointercapture", finishDrag);
       handle.removeEventListener("keydown", onKeyDown);
       document.body.classList.remove("is-resizing");
     },

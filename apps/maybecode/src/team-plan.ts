@@ -107,7 +107,7 @@ export function parseTeamPlan(value: unknown, options: { readonly mode?: TeamMod
       role.tools === undefined ? [...READ_TOOLS] : stringArray(role.tools, `role ${id}.tools`, ALL_TOOLS.length);
     for (const tool of tools) {
       if (!ALL_TOOLS.includes(tool as TeamToolName)) fail(`Unknown tool in role ${id}: ${tool}`);
-      if (mode === "read-only" && (tool === "write" || tool === "edit"))
+      if (mode === "read-only" && (tool === "write" || tool === "edit" || tool === "lsp_rename"))
         fail(`Tool ${tool} in role ${id} requires --mode coding`);
     }
     const delegateTo = role.delegateTo === undefined ? [] : stringArray(role.delegateTo, `role ${id}.delegateTo`, 16);

@@ -7,6 +7,7 @@ import { gatewayPluginServices } from "./services.js";
 import { webUiAssets } from "@sortedyuan/web-ui/assets";
 import { createUiRouter, secureHeaders, sendJson, trustedRequest } from "@sortedyuan/ui-client/server";
 import { GatewayAuth } from "../gateway-auth.js";
+import { formatLiteralTaskInput, isValidGatewayAgentId } from "../gateway-input.js";
 import { UiError, type UiCommand } from "@sortedyuan/ui-client";
 import { GatewayUiHost, controlActor } from "../gateway-ui.js";
 import type { GatewayServerController } from "../gateway-api.js";
@@ -88,6 +89,10 @@ export async function startGatewayServer(options: {
       const data = await body(req, 8192);
       if (Object.keys(data).length !== 1) throw new UiError(400, "需要管理员密码。");
       sendJson(res, 200, await auth.login(data.password));
+      return;
+    }
+    if (!auth.hasBearerHeader(req)) {
+      sendJson(res, 401, { error: "请使用管理员密码登录。" });
       return;
     }
     await auth.refresh();
@@ -188,7 +193,9 @@ export async function startGatewayServer(options: {
             400,
             "sessionId, prompt and requestId are required; use task submit <prompt> --session <id>",
           );
-        const text = typeof data.agent === "string" ? `@${data.agent} -- ${data.prompt}` : data.prompt;
+        if (data.agent !== undefined && (typeof data.agent !== "string" || !isValidGatewayAgentId(data.agent)))
+          throw new UiError(400, "Invalid agent ID");
+        const text = formatLiteralTaskInput(data.prompt, data.agent);
         const result = await options.gateway.handle(text, controlActor, {
           requestId: `api:${requestId}`,
           sessionId: data.sessionId,
@@ -231,6 +238,15 @@ export async function startGatewayServer(options: {
           throw new UiError(400, "Approval id and decision are required");
         await execute("approval.resolve", data, { id: data.id, decision: data.decision }, requestId);
         sendJson(res, 200, { resolved: data.id });
+        return;
+      }
+      const approvalReconcile = /^\/api\/approvals\/([^/]+)\/reconcile$/u.exec(path);
+      if (approvalReconcile) {
+        const status = data.status;
+        if (status !== "allowed" && status !== "denied" && status !== "expired" && status !== "cancelled")
+          throw new UiError(400, "status must be allowed, denied, expired, or cancelled");
+        const id = decodeURIComponent(approvalReconcile[1] ?? "");
+        sendJson(res, 200, { approval: options.gateway.reconcileApproval(id, controlActor, status) });
         return;
       }
       const permissionRule = /^\/api\/permission-rules\/([^/]+)\/revoke$/u.exec(path);

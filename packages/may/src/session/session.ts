@@ -243,6 +243,9 @@ export class Session {
     const replay = replaySession(recoveredEvents);
     const runtime = await options.createRuntime(replay.messages, replay.info);
     try {
+      const recording = requestRecordingMode(options.requestRecording);
+      if (recording === "required" && runtime.supportsRequestRecording !== true)
+        throw new Error("Runtime does not support complete request recording");
       const currentDescriptor = runtime.descriptor ?? DEFAULT_RUNTIME_DESCRIPTOR;
       const { state: runtimeState, migrated } = await adoptRuntimeState(
         runtime,
@@ -275,10 +278,8 @@ export class Session {
         recoveredEvents,
         options.deferBranchPositions,
       );
-      session.requestRecording = requestRecordingMode(options.requestRecording);
+      session.requestRecording = recording;
       session.providerBodyRecording = options.providerBodyRecording ?? false;
-      if (session.requestRecording === "required" && runtime.supportsRequestRecording !== true)
-        throw new Error("Runtime does not support complete request recording");
       for (const event of recoveredEvents) {
         if (event.type === "run.interrupted") {
           for (const recovery of event.recoveries) {
@@ -332,6 +333,9 @@ export class Session {
     const replay = replaySession(history);
     const runtime = await options.createRuntime(replay.messages, replay.info);
     try {
+      const recording = requestRecordingMode(options.requestRecording);
+      if (recording === "required" && runtime.supportsRequestRecording !== true)
+        throw new Error("Runtime does not support complete request recording");
       const currentDescriptor = runtime.descriptor ?? DEFAULT_RUNTIME_DESCRIPTOR;
       const { state, migrated } = await adoptRuntimeState(
         runtime,
@@ -367,10 +371,8 @@ export class Session {
         history,
         options.deferBranchPositions,
       );
-      session.requestRecording = requestRecordingMode(options.requestRecording);
+      session.requestRecording = recording;
       session.providerBodyRecording = options.providerBodyRecording ?? false;
-      if (session.requestRecording === "required" && runtime.supportsRequestRecording !== true)
-        throw new Error("Runtime does not support complete request recording");
       return session;
     } catch (error) {
       return closeRejectedRuntime(runtime, error);
@@ -728,13 +730,23 @@ export class Session {
       return this.wrapRun(this.runtime.run(runtimeOptions));
     }
     if (options.inputId !== undefined) this.submittedInputIds.add(options.inputId);
-    await this.record(omitUndefined({ type: "input.submitted", message: input, inputId: options.inputId }));
+    try {
+      await this.record(omitUndefined({ type: "input.submitted", message: input, inputId: options.inputId }));
+    } catch (error) {
+      if (options.inputId !== undefined) this.submittedInputIds.delete(options.inputId);
+      throw error;
+    }
     if (options.inputId !== undefined) {
       this.steering.submitted(options.inputId);
     }
 
-    this.assertRecovered();
-    return this.wrapRun(this.runAfterInputCommit(runtimeOptions));
+    try {
+      this.assertRecovered();
+      return this.wrapRun(this.runAfterInputCommit(runtimeOptions));
+    } catch (error) {
+      this.persistenceFailed = true;
+      throw error;
+    }
   }
 
   private runAfterInputCommit(options: RunOptions): RunHandle {
@@ -774,21 +786,26 @@ export class Session {
       }
       await this.record({ type: "continuation.submitted", continuationId });
     }
-    this.assertRecovered();
-    return this.wrapRun(
-      this.runtime.continue({
-        ...runtimeOptions,
-        ...recordingOptions,
-        checkpoint: (event) => this.checkpoint(event, options.checkpoint, continuationId),
-        stepInputSource: ({ runId, step, signal }) => this.steering.deliver(runId, step, signal),
-        traceAttributes: {
-          ...(options.traceAttributes ?? {}),
-          "may.session.id": this.id,
-          ...(this.latestRunId === undefined ? {} : { "may.run.resumed_from": this.latestRunId }),
-        },
-      }),
-      continuationId,
-    );
+    try {
+      this.assertRecovered();
+      return this.wrapRun(
+        this.runtime.continue({
+          ...runtimeOptions,
+          ...recordingOptions,
+          checkpoint: (event) => this.checkpoint(event, options.checkpoint, continuationId),
+          stepInputSource: ({ runId, step, signal }) => this.steering.deliver(runId, step, signal),
+          traceAttributes: {
+            ...(options.traceAttributes ?? {}),
+            "may.session.id": this.id,
+            ...(this.latestRunId === undefined ? {} : { "may.run.resumed_from": this.latestRunId }),
+          },
+        }),
+        continuationId,
+      );
+    } catch (error) {
+      if (continuationId !== undefined) this.persistenceFailed = true;
+      throw error;
+    }
   }
 
   private wrapRun(run: RunHandle, continuationId?: string): RunHandle {
@@ -810,8 +827,10 @@ export class Session {
         this.settlingRuns += 1;
         try {
           if (this.activeRun === run) this.activeRun = undefined;
-          await this.persistRuntimeState();
-          await this.steering.finish(run.id, "cancelled", error instanceof Error ? error.message : "Run failed");
+          if (!this.persistenceFailed) {
+            await this.persistRuntimeState();
+            await this.steering.finish(run.id, "cancelled", error instanceof Error ? error.message : "Run failed");
+          }
           throw error;
         } finally {
           this.settlingRuns -= 1;
@@ -831,6 +850,7 @@ export class Session {
         await observation;
       } catch (error) {
         run.cancel("Session event persistence failed");
+        await completion.catch(() => undefined);
         throw error;
       }
       const value = await completion;

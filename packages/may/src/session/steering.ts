@@ -64,7 +64,12 @@ export class SessionSteeringQueue {
       throw new TypeError("Steering input must be a user message");
     this.inputIds.add(inputId);
     return this.serialize(async () => {
-      await this.record({ type: "input.steering.queued", input });
+      try {
+        await this.record({ type: "input.steering.queued", input });
+      } catch (error) {
+        this.inputIds.delete(inputId);
+        throw error;
+      }
       this.inputs.set(inputId, input);
       return structuredClone(input);
     });
@@ -135,8 +140,10 @@ export class SessionSteeringQueue {
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.tail.then(operation);
-    this.tail = result.then(() => undefined);
-    void this.tail.catch(() => undefined);
+    this.tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 }

@@ -209,6 +209,42 @@ export function validateExistingBaselineFiles(banHacksBaseline) {
   return errors;
 }
 
+export function validateFileSizeBaseline(fileSizeBaseline) {
+  const errors = [];
+  if (!Array.isArray(fileSizeBaseline)) {
+    return ["[invalid-baseline] scripts/file-size-baseline.json must be a JSON array."];
+  }
+  const seen = new Set();
+  for (const item of fileSizeBaseline) {
+    if (typeof item !== "string" || item.length === 0) {
+      errors.push(`[invalid-baseline] scripts/file-size-baseline.json invalid entry: ${JSON.stringify(item)}.`);
+      continue;
+    }
+    if (seen.has(item)) {
+      errors.push(`[invalid-baseline] Duplicate entry in scripts/file-size-baseline.json: "${item}".`);
+    }
+    if (!existsSync(path.join(ROOT, item))) {
+      errors.push(`[stale-baseline] scripts/file-size-baseline.json references deleted file "${item}". Remove it.`);
+    }
+    seen.add(item);
+  }
+  return errors;
+}
+
+export function compareFileSizeBaseline(base, head) {
+  const errors = [];
+  if (!Array.isArray(base) || !Array.isArray(head)) return errors;
+  const baseSet = new Set(base);
+  for (const item of head) {
+    if (!baseSet.has(item)) {
+      errors.push(
+        `[baseline-growth] scripts/file-size-baseline.json added new entry "${item}". Baselines may only shrink.`,
+      );
+    }
+  }
+  return errors;
+}
+
 if (
   import.meta.url === `file:///${process.argv[1]?.replaceAll("\\", "/")}` ||
   process.argv[1]?.endsWith("check-baseline-growth.mjs")
@@ -223,14 +259,21 @@ if (
 
   const headBoundaries = JSON.parse(readFileSync(path.join(ROOT, "scripts/boundaries-baseline.json"), "utf8"));
   const headBanHacks = JSON.parse(readFileSync(path.join(ROOT, "scripts/eslint-ban-hacks-baseline.json"), "utf8"));
-  const errors = [...validateBoundariesBaselineSchema(headBoundaries), ...validateExistingBaselineFiles(headBanHacks)];
+  const headFileSize = JSON.parse(readFileSync(path.join(ROOT, "scripts/file-size-baseline.json"), "utf8"));
+  const errors = [
+    ...validateBoundariesBaselineSchema(headBoundaries),
+    ...validateExistingBaselineFiles(headBanHacks),
+    ...validateFileSizeBaseline(headFileSize),
+  ];
 
   if (baseRef) {
     verifyCommitRef(baseRef);
     const baseBoundaries = readJsonAtRef(baseRef, "scripts/boundaries-baseline.json");
     const baseBanHacks = readJsonAtRef(baseRef, "scripts/eslint-ban-hacks-baseline.json");
+    const baseFileSize = readJsonAtRef(baseRef, "scripts/file-size-baseline.json");
     errors.push(...compareBoundariesBaseline(baseBoundaries, headBoundaries));
     errors.push(...compareBanHacksBaseline(baseBanHacks, headBanHacks));
+    errors.push(...compareFileSizeBaseline(baseFileSize, headFileSize));
   }
 
   if (errors.length > 0) {

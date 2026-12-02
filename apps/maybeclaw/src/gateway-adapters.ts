@@ -1,4 +1,4 @@
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -146,19 +146,24 @@ export function createGatewayPermissionPolicy(
         ? "allow"
         : "ask");
     if (decision === "deny" || options.permissionRuleStore === undefined) return decision;
-    if (
-      ["read", "write", "edit"].includes(check.tool.name) &&
-      check.input &&
-      typeof check.input === "object" &&
-      "path" in check.input &&
-      typeof check.input.path === "string"
-    ) {
-      const root = options.agent.readDirectory ?? process.cwd();
-      const target = await resolveWritableWorkspacePath(root, check.input.path);
-      const protectedPath = join(await realpath(options.directory), "permission-rules.json");
-      const pathKey = process.platform === "win32" ? target.absolute.toLowerCase() : target.absolute;
-      const protectedKey = process.platform === "win32" ? protectedPath.toLowerCase() : protectedPath;
-      if (pathKey === protectedKey || pathKey.startsWith(`${protectedKey}.`)) return "deny";
+    if (["read", "write", "edit", "grep", "glob"].includes(check.tool.name)) {
+      const inputPath =
+        check.input && typeof check.input === "object" && "path" in check.input && typeof check.input.path === "string"
+          ? check.input.path
+          : undefined;
+      if (inputPath !== undefined || check.tool.name === "grep" || check.tool.name === "glob") {
+        const root = options.agent.readDirectory ?? process.cwd();
+        const target = await resolveWritableWorkspacePath(root, inputPath ?? ".");
+        const protectedPath = join(await realpath(options.directory), "permission-rules.json");
+        const targetLower = target.absolute.replace(/\\/gu, "/").toLowerCase();
+        const protectedLower = protectedPath.replace(/\\/gu, "/").toLowerCase();
+        if (
+          check.tool.name === "grep" || check.tool.name === "glob"
+            ? gatewaySearchTargetsProtectedRules(check.tool.name, check.input, targetLower, protectedLower)
+            : targetLower === protectedLower || targetLower.startsWith(`${protectedLower}.`)
+        )
+          return "deny";
+      }
     }
     if (configured === undefined && (check.tool.name !== "read" || !options.agent.readDirectory)) return decision;
     const actorScope = scope();
@@ -206,4 +211,44 @@ export function createGatewayPermissionPolicy(
       },
     };
   };
+}
+
+function gatewaySearchTargetsProtectedRules(
+  toolName: "grep" | "glob",
+  input: unknown,
+  targetLower: string,
+  protectedLower: string,
+): boolean {
+  if (targetLower === protectedLower || targetLower.startsWith(`${protectedLower}.`)) return true;
+  const protectedDir = dirname(protectedLower).replace(/\\/gu, "/");
+  if (targetLower === protectedDir) return true;
+  const prefix = targetLower.endsWith("/") ? targetLower : `${targetLower}/`;
+  if (!protectedLower.startsWith(prefix)) return false;
+  const segments = protectedLower.slice(prefix.length).split("/");
+  const hiddenSegment = segments.find((segment) => segment.startsWith("."));
+  if (hiddenSegment === undefined) return true;
+  const record = input && typeof input === "object" ? (input as Record<string, unknown>) : undefined;
+  if (toolName === "grep") {
+    const globFilter = typeof record?.glob === "string" ? record.glob.replace(/\\/gu, "/").toLowerCase() : undefined;
+    return globFilter !== undefined && (globFilter.includes(hiddenSegment) || globFilter.includes("permission-rules"));
+  }
+  if (record?.includeHidden !== true) return false;
+  const pattern =
+    typeof record.pattern === "string"
+      ? record.pattern
+          .replace(/\\/gu, "/")
+          .toLowerCase()
+          .replace(/^(?:\.\/)+/gu, "")
+      : "";
+  const firstSegment = pattern.split("/")[0] ?? "";
+  if (
+    pattern.includes("/") &&
+    firstSegment !== "" &&
+    firstSegment !== "." &&
+    firstSegment !== ".." &&
+    !/[*?[{!]/u.test(firstSegment) &&
+    firstSegment !== hiddenSegment
+  )
+    return false;
+  return true;
 }

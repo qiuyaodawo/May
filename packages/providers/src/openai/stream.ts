@@ -66,10 +66,14 @@ export function parseCompletedOpenAIResponse(value: unknown): {
     const item = requireRecord(raw, "response.output item");
     const type = requireString(item.type, "response.output item.type");
     if (type === "web_search_call") {
-      const action = requireRecord(item.action, "web_search_call.action");
-      const actionType = requireString(action.type, "web_search_call.action.type");
+      const status = item.status === "failed" ? "failed" : item.status === "completed" ? "completed" : "pending";
+      const action = optionalRecord(item.action);
+      if (action === undefined && status !== "failed") {
+        throw new OpenAIResponsesProtocolError("web_search_call.action must be an object");
+      }
+      const actionType = action === undefined ? undefined : requireString(action.type, "web_search_call.action.type");
       if (actionType === "search") searches += 1;
-      const sources = (optionalArray(action.sources) ?? []).map((raw) => {
+      const sources = (optionalArray(action?.sources) ?? []).map((raw) => {
         const source = requireRecord(raw, "web_search_call source");
         return {
           url: requireString(source.url, "source.url"),
@@ -80,11 +84,15 @@ export function parseCompletedOpenAIResponse(value: unknown): {
         id: requireString(item.id, "web_search_call.id"),
         kind: "web_search",
         name: "web_search",
-        input:
-          actionType === "search"
-            ? { queries: action.queries ?? (typeof action.query === "string" ? [action.query] : []) }
-            : action,
-        status: item.status === "failed" ? "failed" : item.status === "completed" ? "completed" : "pending",
+        ...(action === undefined
+          ? {}
+          : {
+              input:
+                actionType === "search"
+                  ? { queries: action.queries ?? (typeof action.query === "string" ? [action.query] : []) }
+                  : action,
+            }),
+        status,
         ...(sources.length ? { sources } : {}),
       });
       continue;
@@ -279,7 +287,7 @@ function parseJson(value: string, field: string): Record<string, unknown> {
 }
 
 function optionalTokenCount(value: unknown, field: string): number | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined || value === null) return undefined;
   if (!Number.isSafeInteger(value) || (value as number) < 0) {
     throw new OpenAIResponsesProtocolError(`response.usage.${field} is invalid`);
   }
@@ -305,7 +313,7 @@ function requireArray(value: unknown, field: string): unknown[] {
 }
 
 function optionalArray(value: unknown): unknown[] | undefined {
-  return value === undefined ? undefined : requireArray(value, "value");
+  return value === undefined || value === null ? undefined : requireArray(value, "value");
 }
 
 function requireString(value: unknown, field: string): string {

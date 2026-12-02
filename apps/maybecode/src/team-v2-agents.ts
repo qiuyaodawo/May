@@ -76,7 +76,9 @@ export function createTeamAgents(context: TeamAgentsContext): Record<string, Coo
             createGrepTool({ cwd: workspace, execution: environment }),
             createFetchTool(settings?.fetch ?? {}),
             createListTool(workspace),
-            ...(lsp ? createLspTools(lsp) : []),
+            ...(lsp
+              ? createLspTools(lsp).filter((tool) => manifest.mode === "coding" || tool.workspaceEffect === "read")
+              : []),
             ...artifacts.forTask(execution.task.id).tools(),
             ...verification.forTask(execution, workspace, { allowCommands: manifest.allowChecks }).tools(),
             ...(manifest.mode === "coding"

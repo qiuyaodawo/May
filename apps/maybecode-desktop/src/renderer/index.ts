@@ -63,6 +63,9 @@ async function startDesktopApp(): Promise<void> {
   let workspaces: readonly DesktopWorkspaceEntry[] = [];
   const runtimeMap = new Map<string, WorkspaceRuntimeSummary>();
   let activeWorkspaceId: string | null = null;
+  let workbenchMountedFor: string | null = null;
+  let pendingFocusWorkspaceId: string | null = null;
+  let initialized = false;
   let openRequestId = 0;
   let activeDispose: (() => Promise<void>) | null = null;
 
@@ -93,6 +96,7 @@ async function startDesktopApp(): Promise<void> {
   };
 
   const unmountWorkbench = async () => {
+    workbenchMountedFor = null;
     dropFiles.bindWorkbench(null);
     if (activeDispose) {
       const dispose = activeDispose;
@@ -148,26 +152,56 @@ async function startDesktopApp(): Promise<void> {
         el("p", "desktop-error-detail", errorMessage ?? "本地宿主启动失败。"),
       );
       const actions = el("div", "desktop-empty-actions");
-      actions.append(
-        btn(
-          "重试启动",
-          () => {
-            selectWorkspace(workspace.id).catch(() => undefined);
-          },
-          "button primary",
-        ),
-        btn("查看宿主日志", () => openSettings(workspace.id), "button"),
-        btn(
-          "在文件夹中打开",
-          () => {
-            bridge.openInFolder(workspace.path).catch(() => undefined);
-          },
-          "button",
-        ),
-      );
+      if (workspace.kind === "attached") {
+        actions.append(
+          btn("重新附着", () => openAttach(), "button primary"),
+          btn(
+            "断开附着",
+            () => {
+              handleDetachWorkspace(workspace.id).catch(() => undefined);
+            },
+            "button",
+          ),
+        );
+      } else {
+        actions.append(
+          btn(
+            "重试启动",
+            () => {
+              selectWorkspace(workspace.id).catch(() => undefined);
+            },
+            "button primary",
+          ),
+          btn("查看宿主日志", () => openSettings(workspace.id), "button"),
+          btn(
+            "在文件夹中打开",
+            () => {
+              bridge.openInFolder(workspace.id).catch(() => undefined);
+            },
+            "button",
+          ),
+        );
+      }
       card.append(actions);
     }
     stateOverlay.append(card);
+  };
+
+  const handleActiveHostUnavailable = () => {
+    if (!activeWorkspaceId || workbenchMountedFor !== activeWorkspaceId) return;
+    const summary = runtimeMap.get(activeWorkspaceId);
+    if (summary && (summary.status === "running" || summary.status === "starting")) return;
+    const workspace = workspaces.find((item) => item.id === activeWorkspaceId);
+    if (!workspace) return;
+    const requestId = ++openRequestId;
+    const message =
+      summary?.error ?? (workspace.kind === "attached" ? "外部附着宿主已断开连接。" : "本地工作区宿主已停止。");
+    unmountWorkbench()
+      .then(() => {
+        if (requestId !== openRequestId || activeWorkspaceId !== workspace.id) return;
+        renderHostState(workspace, "error", message);
+      })
+      .catch(() => undefined);
   };
 
   const syncData = async () => {
@@ -176,6 +210,7 @@ async function startDesktopApp(): Promise<void> {
     runtimeMap.clear();
     for (const item of nextRuntimes) runtimeMap.set(item.workspaceId, item);
     renderRail();
+    handleActiveHostUnavailable();
   };
 
   const selectWorkspace = async (workspaceId: string) => {
@@ -230,6 +265,7 @@ async function startDesktopApp(): Promise<void> {
     }
 
     const client = new UiClient(runtime.proxyPath);
+    workbenchMountedFor = workspaceId;
     activeDispose = mountWebUI(workbenchHost, client, {
       title: workspace.name,
       kind: "session",
@@ -251,9 +287,13 @@ async function startDesktopApp(): Promise<void> {
   };
 
   const handleRemoveWorkspace = async (workspaceId: string) => {
+    if (activeWorkspaceId === workspaceId) {
+      openRequestId += 1;
+    }
     await bridge.removeWorkspace(workspaceId);
     await syncData();
     if (activeWorkspaceId === workspaceId) {
+      openRequestId += 1;
       activeWorkspaceId = workspaces[0]?.id ?? null;
       if (activeWorkspaceId) {
         await selectWorkspace(activeWorkspaceId);
@@ -266,9 +306,13 @@ async function startDesktopApp(): Promise<void> {
   };
 
   const handleDetachWorkspace = async (workspaceId: string) => {
+    if (activeWorkspaceId === workspaceId) {
+      openRequestId += 1;
+    }
     await bridge.detachWorkspace(workspaceId);
     await syncData();
     if (activeWorkspaceId === workspaceId) {
+      openRequestId += 1;
       activeWorkspaceId = workspaces[0]?.id ?? null;
       if (activeWorkspaceId) {
         await selectWorkspace(activeWorkspaceId);
@@ -293,8 +337,15 @@ async function startDesktopApp(): Promise<void> {
       workspaces,
       runtimes: runtimeMap,
       ...(focusWorkspaceId !== undefined ? { focusWorkspaceId } : {}),
-      onHostChanged: () => {
-        syncData().catch(() => undefined);
+      onHostChanged: (restartedWorkspaceId) => {
+        syncData()
+          .then(() => {
+            if (restartedWorkspaceId && restartedWorkspaceId === activeWorkspaceId) {
+              return selectWorkspace(restartedWorkspaceId);
+            }
+            return undefined;
+          })
+          .catch(() => undefined);
       },
     });
   };
@@ -309,7 +360,7 @@ async function startDesktopApp(): Promise<void> {
     onOpenAttach: openAttach,
     onOpenSettings: openSettings,
     onOpenInFolder: (workspace) => {
-      bridge.openInFolder(workspace.path).catch(() => undefined);
+      bridge.openInFolder(workspace.id).catch(() => undefined);
     },
     onTogglePin: (workspaceId) => {
       bridge
@@ -349,9 +400,14 @@ async function startDesktopApp(): Promise<void> {
     runtimeMap.clear();
     for (const item of states) runtimeMap.set(item.workspaceId, item);
     renderRail();
+    handleActiveHostUnavailable();
   });
 
   bridge.onFocusWorkspace((workspaceId) => {
+    if (!initialized) {
+      pendingFocusWorkspaceId = workspaceId;
+      return;
+    }
     if (workspaces.some((item) => item.id === workspaceId)) {
       selectWorkspace(workspaceId).catch(() => undefined);
     }
@@ -407,7 +463,11 @@ async function startDesktopApp(): Promise<void> {
   });
 
   await syncData();
-  const initial = workspaces[0];
+  initialized = true;
+  const initial =
+    (pendingFocusWorkspaceId ? workspaces.find((item) => item.id === pendingFocusWorkspaceId) : undefined) ??
+    workspaces[0];
+  pendingFocusWorkspaceId = null;
   if (initial) {
     await selectWorkspace(initial.id);
   } else {

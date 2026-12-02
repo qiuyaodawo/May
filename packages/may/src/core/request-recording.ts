@@ -111,28 +111,54 @@ export function requestEndpoint(url: string): string {
   return `${parsed.origin}${parsed.pathname}`;
 }
 
+const RECORDED_URL_KEYS = new Set([
+  "url",
+  "image_url",
+  "file_url",
+  "fileUrl",
+  "uri",
+  "fileUri",
+  "file_uri",
+  "baseURL",
+  "baseUrl",
+]);
+
+function scrubRecordedUrl(raw: string): { readonly scrubbed: string; readonly omitted: boolean } | undefined {
+  if (!URL.canParse(raw)) return undefined;
+  const url = new URL(raw);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  if (!url.search && !url.username && !url.password && !url.hash && !raw.includes("?") && !raw.includes("#")) {
+    return { scrubbed: raw, omitted: false };
+  }
+  url.username = "";
+  url.password = "";
+  url.search = "";
+  url.hash = "";
+  return { scrubbed: url.toString(), omitted: true };
+}
+
 function snapshotRequestRecord(record: ModelRequestRecord): ModelRequestRecord {
   const snapshot = JSON.parse(JSON.stringify(record)) as ModelRequestRecord;
   const omittedPaths: string[] = [];
   const externalResourcePaths: string[] = [];
+  let endpoint = snapshot.endpoint;
+  if (typeof endpoint === "string") {
+    const scrubbedEndpoint = scrubRecordedUrl(endpoint);
+    if (scrubbedEndpoint?.omitted === true) {
+      endpoint = scrubbedEndpoint.scrubbed;
+      omittedPaths.push("/endpoint");
+    }
+  }
   const visit = (value: unknown, path: string): void => {
     if (value === null || typeof value !== "object") return;
     for (const [key, item] of Object.entries(value)) {
       const location = `${path}/${key}`;
-      if (
-        ["url", "image_url", "uri", "fileUri", "file_uri"].includes(key) &&
-        typeof item === "string" &&
-        URL.canParse(item)
-      ) {
-        const url = new URL(item);
-        if (["http:", "https:"].includes(url.protocol)) {
+      if (RECORDED_URL_KEYS.has(key) && typeof item === "string") {
+        const result = scrubRecordedUrl(item);
+        if (result !== undefined) {
           externalResourcePaths.push(location);
-          if (url.search || url.username || url.password || url.hash) {
-            url.username = "";
-            url.password = "";
-            url.search = "";
-            url.hash = "";
-            (value as Record<string, unknown>)[key] = url.toString();
+          if (result.omitted) {
+            (value as Record<string, unknown>)[key] = result.scrubbed;
             omittedPaths.push(location);
           }
         }
@@ -143,6 +169,7 @@ function snapshotRequestRecord(record: ModelRequestRecord): ModelRequestRecord {
   visit(snapshot.body, "/body");
   return {
     ...snapshot,
+    ...(endpoint === undefined ? {} : { endpoint }),
     ...(omittedPaths.length === 0 ? {} : { omittedPaths }),
     ...(externalResourcePaths.length === 0 ? {} : { externalResourcePaths }),
   };

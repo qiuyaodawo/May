@@ -9,6 +9,10 @@ const POLL_INTERVAL_MS = 10;
 export interface ProcessGroupWaitOptions {
   readonly timeoutMs?: number;
   readonly pollIntervalMs?: number;
+  readonly platform?: NodeJS.Platform;
+  readonly kill?: (pid: number, signal: NodeJS.Signals | 0) => void;
+  readonly runCommand?: typeof runBoundedCommand;
+  readonly signalOnPoll?: NodeJS.Signals;
 }
 
 export interface WindowsTerminationOptions {
@@ -23,7 +27,7 @@ export interface ProcessGroupMember {
 
 export interface TerminateHostProcessOptions {
   readonly platform?: NodeJS.Platform;
-  readonly kill?: (pid: number, signal: NodeJS.Signals) => void;
+  readonly kill?: (pid: number, signal: NodeJS.Signals | 0) => void;
   readonly runCommand?: typeof runBoundedCommand;
   readonly waitForExit?: (pid: number, options?: ProcessGroupWaitOptions) => Promise<void>;
 }
@@ -135,6 +139,45 @@ export function runBoundedCommand(
   });
 }
 
+async function probeProcessGroupMembers(
+  pid: number,
+  timeoutMs: number,
+  deadline: number,
+  platform: NodeJS.Platform,
+  runCommand: typeof runBoundedCommand,
+): Promise<ProcessGroupMember[]> {
+  const remainingBeforePs = deadline - performance.now();
+  if (remainingBeforePs <= 0) {
+    throw new CodingToolError(
+      "CODING_EXECUTION_TERMINATION_TIMEOUT",
+      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+    );
+  }
+  const psCommand = platform === "darwin" ? "/bin/ps" : "ps";
+  let stdout: string;
+  try {
+    stdout = await runCommand(
+      psCommand,
+      ["-A", "-o", "pid=,pgid=,stat="],
+      remainingBeforePs,
+      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+    );
+  } catch (psError) {
+    if (psError instanceof CodingToolError && psError.code === "CODING_EXECUTION_TERMINATION_TIMEOUT") {
+      throw psError;
+    }
+    if (deadline - performance.now() <= 0) {
+      throw new CodingToolError(
+        "CODING_EXECUTION_TERMINATION_TIMEOUT",
+        `Process group ${pid} did not terminate within ${timeoutMs}ms`,
+        { cause: psError },
+      );
+    }
+    throw psError;
+  }
+  return parseProcessGroupMembers(stdout, pid);
+}
+
 /**
  * Wait until a POSIX process group has exited, bounded by `timeoutMs` so an
  * unkillable process (or hung `/bin/ps` on macOS) never hangs environment cleanup indefinitely.
@@ -142,42 +185,46 @@ export function runBoundedCommand(
 export async function waitForProcessGroupExit(pid: number, options: ProcessGroupWaitOptions = {}): Promise<void> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TERMINATION_TIMEOUT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
+  const platform = options.platform ?? process.platform;
+  const kill =
+    options.kill ??
+    ((targetPid: number, signal: NodeJS.Signals | 0) => {
+      process.kill(targetPid, signal);
+    });
+  const runCommand = options.runCommand ?? runBoundedCommand;
+  const signalOnPoll = options.signalOnPoll;
   const deadline = performance.now() + timeoutMs;
+  const seenLiveEperm = new Set<number>();
   for (;;) {
     try {
-      process.kill(-pid, 0);
+      kill(-pid, signalOnPoll ?? 0);
     } catch (error) {
       if (hasErrorCode(error, "ESRCH")) return;
-      if (process.platform !== "darwin" || !hasErrorCode(error, "EPERM")) throw error;
-      const remainingBeforePs = deadline - performance.now();
-      if (remainingBeforePs <= 0) {
-        throw new CodingToolError(
-          "CODING_EXECUTION_TERMINATION_TIMEOUT",
-          `Process group ${pid} did not terminate within ${timeoutMs}ms`,
-        );
-      }
-      let stdout: string;
-      try {
-        stdout = await runBoundedCommand(
-          "/bin/ps",
-          ["-A", "-o", "pgid="],
-          remainingBeforePs,
-          `Process group ${pid} did not terminate within ${timeoutMs}ms`,
-        );
-      } catch (psError) {
-        if (psError instanceof CodingToolError && psError.code === "CODING_EXECUTION_TERMINATION_TIMEOUT") {
-          throw psError;
+      if (platform !== "darwin" || !hasErrorCode(error, "EPERM")) throw error;
+      const members = await probeProcessGroupMembers(pid, timeoutMs, deadline, platform, runCommand);
+      const liveMembers = members.filter((member) => !member.stat.startsWith("Z"));
+      if (liveMembers.length === 0) return;
+      if (signalOnPoll !== undefined) {
+        const currentLiveEperm = new Set<number>();
+        let confirmedEperm: unknown;
+        for (const member of liveMembers) {
+          try {
+            kill(member.pid, signalOnPoll);
+          } catch (memberError) {
+            if (hasErrorCode(memberError, "ESRCH")) continue;
+            if (hasErrorCode(memberError, "EPERM")) {
+              if (member.stat.includes("E")) continue;
+              currentLiveEperm.add(member.pid);
+              if (seenLiveEperm.has(member.pid)) confirmedEperm ??= memberError;
+              continue;
+            }
+            throw memberError;
+          }
         }
-        if (deadline - performance.now() <= 0) {
-          throw new CodingToolError(
-            "CODING_EXECUTION_TERMINATION_TIMEOUT",
-            `Process group ${pid} did not terminate within ${timeoutMs}ms`,
-            { cause: psError },
-          );
-        }
-        throw psError;
+        seenLiveEperm.clear();
+        for (const candidate of currentLiveEperm) seenLiveEperm.add(candidate);
+        if (confirmedEperm !== undefined) throw confirmedEperm;
       }
-      if (!stdout.split(/\s+/u).includes(String(pid))) return;
     }
     const remaining = deadline - performance.now();
     if (remaining <= 0) {
@@ -261,48 +308,47 @@ async function terminateMacosProcessGroupOnEperm(
   pid: number,
   timeoutMs: number,
   deadline: number,
-  kill: (targetPid: number, signal: NodeJS.Signals) => void,
+  kill: (targetPid: number, signal: NodeJS.Signals | 0) => void,
   runCommand: typeof runBoundedCommand,
 ): Promise<boolean> {
-  const remainingBeforePs = deadline - performance.now();
-  if (remainingBeforePs <= 0) {
-    throw new CodingToolError(
-      "CODING_EXECUTION_TERMINATION_TIMEOUT",
-      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
-    );
-  }
-  let stdout: string;
-  try {
-    stdout = await runCommand(
-      "/bin/ps",
-      ["-A", "-o", "pid=,pgid=,stat="],
-      remainingBeforePs,
-      `Process group ${pid} did not terminate within ${timeoutMs}ms`,
-    );
-  } catch (psError) {
-    if (psError instanceof CodingToolError && psError.code === "CODING_EXECUTION_TERMINATION_TIMEOUT") {
-      throw psError;
-    }
-    if (deadline - performance.now() <= 0) {
-      throw new CodingToolError(
-        "CODING_EXECUTION_TERMINATION_TIMEOUT",
-        `Process group ${pid} did not terminate within ${timeoutMs}ms`,
-        { cause: psError },
-      );
-    }
-    throw psError;
-  }
-  const members = parseProcessGroupMembers(stdout, pid);
-  if (members.length === 0) return false;
-  for (const member of members) {
-    if (member.stat.startsWith("Z")) continue;
+  const members = await probeProcessGroupMembers(pid, timeoutMs, deadline, "darwin", runCommand);
+  const liveMembers = members.filter((member) => !member.stat.startsWith("Z"));
+  if (liveMembers.length === 0) return false;
+  const unknownEperm: { member: ProcessGroupMember; error: unknown }[] = [];
+  for (const member of liveMembers) {
     try {
       kill(member.pid, "SIGKILL");
     } catch (memberError) {
       if (hasErrorCode(memberError, "ESRCH")) continue;
-      if (hasErrorCode(memberError, "EPERM") && member.stat.includes("E")) continue;
+      if (hasErrorCode(memberError, "EPERM")) {
+        if (member.stat.includes("E")) continue;
+        unknownEperm.push({ member, error: memberError });
+        continue;
+      }
       throw memberError;
     }
+  }
+  if (unknownEperm.length > 0) {
+    const refreshed = await probeProcessGroupMembers(pid, timeoutMs, deadline, "darwin", runCommand);
+    const refreshedByPid = new Map(refreshed.map((member) => [member.pid, member]));
+    const seenPids = new Set(liveMembers.map((member) => member.pid));
+    for (const member of refreshed) {
+      if (member.stat.startsWith("Z") || seenPids.has(member.pid)) continue;
+      try {
+        kill(member.pid, "SIGKILL");
+      } catch (memberError) {
+        if (hasErrorCode(memberError, "ESRCH")) continue;
+        if (hasErrorCode(memberError, "EPERM") && member.stat.includes("E")) continue;
+        // Deferred to waitForProcessGroupExit or confirmed below.
+      }
+    }
+    for (const { member, error } of unknownEperm) {
+      const current = refreshedByPid.get(member.pid);
+      if (current !== undefined && !current.stat.startsWith("Z") && !current.stat.includes("E")) {
+        throw error;
+      }
+    }
+    if (!refreshed.some((member) => !member.stat.startsWith("Z"))) return false;
   }
   return true;
 }
@@ -319,11 +365,10 @@ export async function terminateHostProcess(
   }
   const kill =
     options.kill ??
-    ((targetPid: number, signal: NodeJS.Signals) => {
+    ((targetPid: number, signal: NodeJS.Signals | 0) => {
       process.kill(targetPid, signal);
     });
   const runCommand = options.runCommand ?? runBoundedCommand;
-  const waitForExit = options.waitForExit ?? waitForProcessGroupExit;
   const deadline = performance.now() + timeoutMs;
   let shouldWait = true;
   try {
@@ -341,5 +386,57 @@ export async function terminateHostProcess(
       `Process group ${pid} did not terminate within ${timeoutMs}ms`,
     );
   }
-  await waitForExit(pid, { timeoutMs: remainingMs });
+  if (options.waitForExit !== undefined) {
+    await options.waitForExit(pid, { timeoutMs: remainingMs });
+    return;
+  }
+  await waitForProcessGroupExit(pid, {
+    timeoutMs: remainingMs,
+    platform,
+    kill,
+    runCommand,
+    signalOnPoll: "SIGKILL",
+  });
+}
+
+export async function terminateDetachedChildProcess(
+  child: Pick<ChildProcess, "pid" | "exitCode" | "signalCode">,
+  timeoutMs = DEFAULT_TERMINATION_TIMEOUT_MS,
+  options: TerminateHostProcessOptions = {},
+): Promise<void> {
+  if (child.pid === undefined) return;
+  const platform = options.platform ?? process.platform;
+  const alreadyExited = child.exitCode !== null || child.signalCode !== null;
+  if (alreadyExited) {
+    if (platform === "win32") return;
+    const kill =
+      options.kill ??
+      ((targetPid: number, signal: NodeJS.Signals | 0) => {
+        process.kill(targetPid, signal);
+      });
+    const runCommand = options.runCommand ?? runBoundedCommand;
+    const deadline = performance.now() + timeoutMs;
+    try {
+      kill(-child.pid, 0);
+    } catch (error) {
+      if (hasErrorCode(error, "ESRCH")) return;
+      if (platform !== "darwin" || !hasErrorCode(error, "EPERM")) return;
+    }
+    let members: ProcessGroupMember[];
+    try {
+      members = await probeProcessGroupMembers(child.pid, timeoutMs, deadline, platform, runCommand);
+    } catch {
+      // Cannot verify PGID ownership after direct child exited; avoid signaling a possibly recycled PID.
+      return;
+    }
+    if (members.some((member) => member.pid === child.pid)) {
+      // Direct child was already reaped by Node; a matching PID proves the OS recycled it.
+      return;
+    }
+    if (!members.some((member) => !member.stat.startsWith("Z"))) return;
+    const remainingMs = Math.max(1, deadline - performance.now());
+    await terminateHostProcess(child.pid, remainingMs, options);
+    return;
+  }
+  await terminateHostProcess(child.pid, timeoutMs, options);
 }

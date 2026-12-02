@@ -7,7 +7,7 @@ import type {
   ModelRequest,
   ModelStreamOptions,
 } from "@sortedyuan/may/core";
-import { parseRetryAfterMs } from "../http.js";
+import { normalizeBaseURL, parseRetryAfterMs } from "../http.js";
 import {
   executeRecordedRequest,
   executeRecordedOperation,
@@ -71,7 +71,7 @@ export class OpenAIResponsesModel implements Model {
     this.apiKey = options.apiKey;
     this.webSearch = validateWebSearch("openai-responses", options.webSearch);
     this.model = options.model;
-    this.baseURL = (options.baseURL ?? "https://api.openai.com/v1").replace(/\/+$/u, "");
+    this.baseURL = normalizeBaseURL(options.baseURL ?? "https://api.openai.com/v1");
     this.maxOutputTokens = options.maxOutputTokens;
     this.reasoningEffort = options.reasoningEffort;
     this.reasoningSummary = options.reasoningSummary;

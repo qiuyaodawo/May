@@ -52,6 +52,7 @@ export class SubagentRequest {
   private readonly result: Promise<RunResult>;
   private readonly outcomes: Promise<PromiseSettledResult<unknown>[]>;
   private settlement: Promise<PromiseSettledResult<void>[]> | undefined;
+  private startup: Promise<void> | undefined;
   private relay: Promise<void> | undefined;
   private cancelCommands = 0;
   private cancelling: string | undefined;
@@ -211,23 +212,41 @@ export class SubagentRequest {
     this.failure ??= new Error(this.budgetReason);
   }
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    const run = this.startOwned();
+    this.startup = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async startOwned(): Promise<void> {
     const host = this.host;
     const options = host.options;
     const configuration = options.configuration;
-    this.ledger = await SubagentRequestLedger.open(
-      host.directory(this.requestId),
-      this.requestId,
-      omitUndefined({
-        maxModelCalls: configuration.maxModelCalls,
-        maxTotalTokens: configuration.maxTotalTokens,
-        reservationTokens: configuration.reservationTokens,
-      }),
-    );
-    this.totals = await this.ledger.totals();
-    await this.checkBudget();
-    let runtime: CoordinationRuntime;
+    const checkNotCancelled = () => {
+      if (this.cancelling !== undefined) {
+        throw new RunCancelledError(this.cancelling);
+      }
+    };
+    checkNotCancelled();
+    let runtime: CoordinationRuntime | undefined;
+    let handedOffToSettle = false;
     try {
+      this.ledger = await SubagentRequestLedger.open(
+        host.directory(this.requestId),
+        this.requestId,
+        omitUndefined({
+          maxModelCalls: configuration.maxModelCalls,
+          maxTotalTokens: configuration.maxTotalTokens,
+          reservationTokens: configuration.reservationTokens,
+        }),
+      );
+      checkNotCancelled();
+      this.totals = await this.ledger.totals();
+      await this.checkBudget();
+      checkNotCancelled();
       runtime = await CoordinationRuntime.create({
         id: this.requestId,
         store: this.host.coordinationStore(this.requestId),
@@ -243,24 +262,52 @@ export class SubagentRequest {
         ],
         sessionIds: { [MAIN_TASK_ID]: options.sessionId },
       });
+      checkNotCancelled();
+      this.state = this.project(runtime.snapshot());
+      host.emit({ type: "delegation.started", state: this.state });
+      await this.save();
+      checkNotCancelled();
+      this.runtime = runtime;
+      this.relay = this.relayEvents(runtime);
+      this.own(this.relay);
+      this.settled = this.settle(runtime);
+      this.settlement = Promise.allSettled([this.settled]);
+      handedOffToSettle = true;
+      this.own(runtime.start());
+      await this.firstRun;
     } catch (error) {
-      // 协调图创建失败时释放账本，避免请求目录残留未关闭的写入者。
-      await this.ledger.close();
+      if (!handedOffToSettle) {
+        let cleanupError: unknown;
+        if (runtime !== undefined) {
+          this.runtime = undefined;
+          try {
+            await runtime.close();
+          } catch (closeError) {
+            cleanupError ??= closeError;
+          }
+        }
+        if (this.ledger !== undefined) {
+          const ledger = this.ledger;
+          this.ledger = undefined;
+          try {
+            await ledger.close();
+          } catch (ledgerError) {
+            cleanupError ??= ledgerError;
+          }
+        }
+        const failureError = asError(error);
+        this.rejectFirstRun(failureError);
+        this.rejectResult(failureError);
+        if (cleanupError !== undefined && error instanceof RunCancelledError) {
+          throw cleanupError;
+        }
+      }
       throw error;
     }
-    this.runtime = runtime;
-    this.state = this.project(runtime.snapshot());
-    host.emit({ type: "delegation.started", state: this.state });
-    await this.save();
-    this.relay = this.relayEvents(runtime);
-    this.own(this.relay);
-    this.settled = this.settle(runtime);
-    this.settlement = Promise.allSettled([this.settled]);
-    this.own(runtime.start());
-    await this.firstRun;
   }
 
   async waitForSettlement(): Promise<void> {
+    await this.startup;
     const results = await this.settlement;
     const failed = results?.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;

@@ -19,6 +19,7 @@ import type {
   MetricRecorder,
 } from "./types.js";
 import { boundedAttributes, telemetryLimits, type TelemetryLimits } from "./limits.js";
+import { registerObserverLimits } from "./observer-limits.js";
 import { SpanMetrics } from "./metrics.js";
 
 /** @experimental */
@@ -59,6 +60,8 @@ export class BasicTracer implements Tracer {
     }
     this.processor = options.processor;
     this.limits = telemetryLimits(options.limits);
+    registerObserverLimits(options.processor, this.limits);
+    if (options.observer !== undefined) registerObserverLimits(options.observer, this.limits);
     this.resourceAttributes = snapshotAttributes(options.resourceAttributes ?? {});
     this.sampler = options.sampler ?? alwaysOnSampler;
     this.clock = options.clock ?? Date.now;
@@ -199,11 +202,15 @@ class BasicTraceSpan implements TraceSpan {
 
   end(options: TraceSpanEndOptions = {}): void {
     if (this.ended) return;
+    this.ended = true;
 
     if (options.attributes !== undefined) {
-      Object.assign(this.attributes, boundedAttributes({ ...this.attributes, ...options.attributes }, this.limits));
+      try {
+        Object.assign(this.attributes, boundedAttributes({ ...this.attributes, ...options.attributes }, this.limits));
+      } catch (error) {
+        reportError(this.onError, error);
+      }
     }
-    this.ended = true;
     const endTime = this.clock();
     const status = options.status ?? (options.error === undefined ? "ok" : "error");
     const span: FinishedTraceSpan = Object.freeze({

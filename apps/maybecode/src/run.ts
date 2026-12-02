@@ -92,23 +92,31 @@ export async function runMaybeCode(
       }
     }
     const open = dependencies.open ?? (await import("./configured.js")).openConfiguredMaybeCode;
-    const runWebUI =
-      command.ui === "web" ? (dependencies.runWebUI ?? (await import("./web-ui.js")).runMaybeCodeWebUI) : undefined;
+    const webUiModule =
+      command.ui === "web" && dependencies.runWebUI === undefined ? await import("./web-ui.js") : undefined;
+    const runWebUI = command.ui === "web" ? (dependencies.runWebUI ?? webUiModule?.runMaybeCodeWebUI) : undefined;
     const runRetainedUI =
       command.ui === "retained"
         ? (dependencies.runRetainedUI ?? (await import("./ui/retained-tui.js")).runRetainedTerminalUI)
         : undefined;
-    const app = await open(
-      omitUndefined({
-        permissionMode: command.permissionMode,
-        mcpInteractions: true,
-        workspace: command.workspace,
-        configPath: command.configPath,
-        model: command.model,
-        sessionId: command.sessionId,
-        autoResume: command.autoResume,
-      }),
-    );
+    if (webUiModule !== undefined) webUiModule.captureMaybeCodeControlToken();
+    let app: MaybeCodeController;
+    try {
+      app = await open(
+        omitUndefined({
+          permissionMode: command.permissionMode,
+          mcpInteractions: true,
+          workspace: command.workspace,
+          configPath: command.configPath,
+          model: command.model,
+          sessionId: command.sessionId,
+          autoResume: command.autoResume,
+        }),
+      );
+    } catch (error) {
+      webUiModule?.clearCapturedMaybeCodeControlToken();
+      throw error;
+    }
     if (command.ui === "web") {
       await runWebUI!(app, {
         ...omitUndefined({ port: command.port, readyJson: command.readyJson }),

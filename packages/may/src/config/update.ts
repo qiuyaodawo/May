@@ -2,9 +2,9 @@ import { open, stat } from "node:fs/promises";
 import type { Stats } from "node:fs";
 import { dirname, resolve } from "node:path";
 import writeFileAtomic from "write-file-atomic";
-import { acquireFileLock, syncDirectory, withFileAccess } from "../storage/index.js";
+import { acquireFileLock, hasErrorCode, syncDirectory, withFileAccess } from "../storage/index.js";
 
-import { MayConfigFileError, MayConfigParseError, MayConfigWriteError } from "./errors.js";
+import { MayConfigFileError, MayConfigParseError, MayConfigValidationError, MayConfigWriteError } from "./errors.js";
 import { parseMayConfig } from "./parse.js";
 import { resolveMayConfigTargetPath } from "./target-path.js";
 import type { MayConfig } from "./types.js";
@@ -24,16 +24,30 @@ export async function updateDefaultMayModel(configPath: string, profile: string)
   try {
     lock = await acquireFileLock(`${targetPath}.lock`);
   } catch (error) {
-    throw new MayConfigWriteError(
-      requestedPath,
-      `configuration is being written by another process: ${targetPath}.lock`,
-      {
-        cause: error,
-      },
-    );
+    if (hasErrorCode(error, "ELOCKED")) {
+      throw new MayConfigWriteError(
+        requestedPath,
+        `configuration is being written by another process: ${targetPath}.lock`,
+        {
+          cause: error,
+        },
+      );
+    }
+    throw new MayConfigWriteError(requestedPath, undefined, { cause: error });
   }
   try {
     return await withFileAccess(targetPath, "exclusive", () => updateLocked(targetPath, requestedPath, profile));
+  } catch (error) {
+    if (
+      hasErrorCode(error, "FILE_ACCESS_REENTRANT") ||
+      error instanceof MayConfigFileError ||
+      error instanceof MayConfigParseError ||
+      error instanceof MayConfigValidationError ||
+      error instanceof MayConfigWriteError
+    ) {
+      throw error;
+    }
+    throw new MayConfigWriteError(requestedPath, undefined, { cause: error });
   } finally {
     await lock.release();
   }

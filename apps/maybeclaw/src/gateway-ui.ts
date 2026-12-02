@@ -60,6 +60,7 @@ export class GatewayUiHost implements UiHost {
       "agent.delete",
       "agent.check",
       "approval.resolve",
+      "approval.reconcile",
       "delivery.retry",
     ];
     if (persistentRules) commands.push("permission.rule.create", "permission.rule.revoke");

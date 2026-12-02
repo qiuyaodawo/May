@@ -48,7 +48,14 @@ export function assembleOpeningTools(
     }
     configuredTools.register(historyTool);
     for (const tool of options.sessionHistory.retrieval === true
-      ? createSessionHistoryRetrievalTools({ source: () => historySource()! })
+      ? createSessionHistoryRetrievalTools({
+          source: () => {
+            if (historySource() === undefined) {
+              throw new Error("Session history is unavailable before session creation");
+            }
+            return historySource()!;
+          },
+        })
       : []) {
       if (configuredTools.has(tool.name)) throw new Error(`Tool name "${tool.name}" is reserved by AgentApplication`);
       configuredTools.register(tool);

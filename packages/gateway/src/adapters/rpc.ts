@@ -86,6 +86,10 @@ export async function createGatewayRpcAdapter(agentId: string, options: GatewayR
       const previous = adapter.capabilities;
       await adapter.close();
       const reopened = await open();
+      if (closed) {
+        await reopened.close();
+        throw new Error("RPC adapter is closed");
+      }
       if (JSON.stringify(previous) !== JSON.stringify(reopened.capabilities)) {
         await reopened.close();
         throw new Error("RPC capabilities changed; update the Agent configuration before continuing");
@@ -115,8 +119,13 @@ export async function createGatewayRpcAdapter(agentId: string, options: GatewayR
     close: () =>
       (closing ??= (async () => {
         closed = true;
-        await reconnecting;
-        await adapter.close();
+        try {
+          await reconnecting;
+        } catch {
+          // Ensure the active adapter transport is closed even when reconnect failed.
+        } finally {
+          await adapter.close();
+        }
       })()),
   };
 }
@@ -374,9 +383,20 @@ class RpcAdapter implements AgentAdapter {
     this.require("cancel");
     const previous = this.cancellations.get(conversationId);
     if (previous) return previous;
-    const operation = this.request("conversation/cancel", { conversationId }).then((value) => {
-      if (object(value, "cancellation").cancelled !== true) throw new Error("RPC cancellation was not confirmed");
-    });
+    let failed = false;
+    const operation = this.request("conversation/cancel", { conversationId })
+      .then((value) => {
+        if (object(value, "cancellation").cancelled !== true) throw new Error("RPC cancellation was not confirmed");
+      })
+      .catch((error) => {
+        failed = true;
+        throw error;
+      })
+      .finally(() => {
+        if (this.cancellations.get(conversationId) === operation && (failed || !this.executions.has(conversationId))) {
+          this.cancellations.delete(conversationId);
+        }
+      });
     this.cancellations.set(conversationId, operation);
     return operation;
   }
@@ -451,9 +471,7 @@ class RpcAdapter implements AgentAdapter {
       this.transport.socket?.destroy();
       const child = this.transport.process;
       if (child && child.exitCode === null && child.signalCode === null) {
-        const exited = once(child, "exit");
-        child.kill();
-        await exited;
+        await terminateRpcChild(child, this.options.timeoutMs ?? 30_000);
       }
     })());
   }
@@ -498,6 +516,40 @@ class RpcAdapter implements AgentAdapter {
       if (timer) clearTimeout(timer);
     }
   }
+}
+async function terminateRpcChild(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<void> {
+  const waitExit = (limitMs: number): Promise<boolean> => {
+    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      const onExit = () => {
+        clearTimeout(timer);
+        child.removeListener("error", onExit);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        child.removeListener("exit", onExit);
+        child.removeListener("error", onExit);
+        resolve(false);
+      }, limitMs);
+      timer.unref();
+      child.once("exit", onExit);
+      child.once("error", onExit);
+    });
+  };
+  const graceMs = Math.min(timeoutMs, 5_000);
+  try {
+    child.kill();
+  } catch {
+    // Process may have exited between the status check and kill().
+    return;
+  }
+  if (await waitExit(graceMs)) return;
+  try {
+    child.kill("SIGKILL");
+  } catch {
+    // Ignore kill errors if the process exited concurrently.
+  }
+  await waitExit(graceMs);
 }
 async function connect(options: GatewayRpcOptions): Promise<RpcTransport> {
   const timeout = options.timeoutMs ?? 30_000;

@@ -47,6 +47,7 @@ export class SqliteSchedulerStore implements SchedulerStore {
     try {
       ownership = new DatabaseSync(ownershipPath, { timeout: 0 });
       try {
+        ownership.exec("PRAGMA locking_mode = EXCLUSIVE");
         ownership.exec("BEGIN EXCLUSIVE");
       } catch (error) {
         if (isBusy(error))
@@ -190,7 +191,10 @@ function validateOwnershipDatabase(database: DatabaseSync): void {
   ) {
     throw new Error("Unsupported scheduler ownership database");
   }
-  database.exec(`PRAGMA application_id = ${LOCK_APPLICATION_ID}; PRAGMA user_version = ${SCHEMA_VERSION}`);
+  if (applicationId === 0 && version === 0) {
+    database.exec(`PRAGMA application_id = ${LOCK_APPLICATION_ID}; PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT`);
+    database.exec("BEGIN EXCLUSIVE");
+  }
 }
 
 function initializeDatabase(database: DatabaseSync): void {

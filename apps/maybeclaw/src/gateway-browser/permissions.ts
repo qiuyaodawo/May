@@ -62,6 +62,24 @@ export function createPermissionPages({ client, state, dialogs, data }: GatewayB
             );
           }
           card.append(actions);
+        } else if (request.status === "unknown") {
+          const actions = document.createElement("div");
+          actions.className = "gateway-card-actions";
+          for (const [status, label] of [
+            ["allowed", "核对为已允许"],
+            ["denied", "核对为已拒绝"],
+            ["cancelled", "核对为已取消"],
+            ["expired", "核对为已过期"],
+          ] as const) {
+            actions.append(
+              button(label, async () => {
+                await client.command("approval.reconcile", { id: request.id, status });
+                view.dialog.close();
+                await approvals();
+              }),
+            );
+          }
+          card.append(actions);
         }
         view.insert(card);
       }

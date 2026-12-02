@@ -341,9 +341,18 @@ export class ModelCapabilityResolver {
       let found: ModelCapabilityFields | undefined;
       let foundReasoning: ReasoningEffortCapabilities | undefined;
       try {
-        found = await discovery.discoverCapabilities?.(selection, requested);
-        if (!skipReasoning && reasoningEffort === undefined)
-          foundReasoning = await discovery.discoverReasoningEffort?.(selection);
+        if (discovery instanceof ModelListCapabilityDiscovery) {
+          const combined = await discovery.discoverForResolve(
+            selection,
+            skipReasoning || reasoningEffort !== undefined,
+          );
+          found = combined.fields;
+          foundReasoning = combined.reasoningEffort;
+        } else {
+          found = await discovery.discoverCapabilities?.(selection, requested);
+          if (!skipReasoning && reasoningEffort === undefined)
+            foundReasoning = await discovery.discoverReasoningEffort?.(selection);
+        }
       } catch {
         diagnostics.push({
           discovery: discovery.name ?? `discovery-${index + 1}`,

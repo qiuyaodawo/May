@@ -8,6 +8,7 @@ import TerminalEvents from "tty-events";
 import { TerminalImageSupport } from "./image-support.js";
 import { readlineHistory } from "./readline-compat.js";
 import type { TerminalInput } from "./terminal-driver.js";
+import { sanitizeTerminalText } from "./text.js";
 
 /** @experimental */
 export interface TerminalSuggestion {
@@ -94,7 +95,13 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
     reports.on("keypress", (key) => filtered.write(key.sequence));
     reports.on("paste", (text) => filtered.write(`\x1b[200~${text}\x1b[201~`));
     reports.on("unknownSequence", (sequence) => {
-      if (!imageSupport.consume(sequence)) filtered.write(sequence);
+      let consumed = false;
+      try {
+        consumed = imageSupport.consume(sequence);
+      } catch {
+        // Ignore malformed terminal graphics probe responses.
+      }
+      if (!consumed) filtered.write(sequence);
     });
     source.on("end", endFilteredInput);
   }
@@ -325,6 +332,16 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
   };
   output.on("resize", updateImageSize);
 
+  const restoreViewOnExit = (): void => {
+    if (!viewActive) return;
+    viewActive = false;
+    try {
+      output.write("\x1b[?1049l");
+    } catch {
+      // Output stream may already be closed during process exit.
+    }
+  };
+
   return {
     imageSupport,
     colors: options.colors ?? interactive,
@@ -437,11 +454,13 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
       if (!viewActive) {
         output.write("\x1b[?1049h");
         viewActive = true;
+        process.once("exit", restoreViewOnExit);
       }
       output.write(`\x1b[2J\x1b[H${text}`);
     },
     closeView() {
       if (!viewActive) return;
+      process.removeListener("exit", restoreViewOnExit);
       output.write("\x1b[?1049l");
       viewActive = false;
       wakeInputWaiters();
@@ -496,7 +515,11 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
       activeKeyRead?.reject(new Error("Terminal closed"));
       activeKeyRead?.cleanup();
       activeKeyRead = undefined;
-      if (viewActive) output.write("\x1b[?1049l");
+      process.removeListener("exit", restoreViewOnExit);
+      if (viewActive) {
+        output.write("\x1b[?1049l");
+        viewActive = false;
+      }
       if (interactive) input.removeListener("keypress", onKeypress);
       readline.close();
       interruptListeners.clear();
@@ -566,5 +589,5 @@ function formatSuggestion(suggestion: TerminalSuggestion, columns: number | unde
 }
 
 function singleLine(value: string): string {
-  return value.replace(/\s+/gu, " ").trim();
+  return sanitizeTerminalText(value).replace(/\s+/gu, " ").trim();
 }

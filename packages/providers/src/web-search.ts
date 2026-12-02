@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Message, ModelRequest, ModelState } from "@sortedyuan/may/core";
 import type { ProviderModelSelection } from "./types.js";
 import { ProviderConfigurationError, ServerToolStateMismatchError } from "./errors.js";
+import { sanitizeBaseURL } from "./http.js";
 
 /** @experimental */
 export interface WebSearchOptions {
@@ -208,7 +209,12 @@ export function serverToolOrigin(adapter: string, model: string, baseURL: string
       ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)))
       : value,
   );
-  return { adapter, model, baseURL, toolsHash: createHash("sha256").update(serialized).digest("hex") };
+  return {
+    adapter,
+    model,
+    baseURL: sanitizeBaseURL(baseURL),
+    toolsHash: createHash("sha256").update(serialized).digest("hex"),
+  };
 }
 
 export function unfinishedServerMessage(messages: readonly Message[]) {

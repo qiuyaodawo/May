@@ -7,6 +7,67 @@ export interface GeminiGrounding {
   webSearchQueries: unknown[];
 }
 
+export function mergeGeminiGrounding(target: GeminiGrounding, incoming: unknown): void {
+  const metadata = record(incoming);
+  let chunkIndexMap: number[] | undefined;
+  if (metadata.groundingChunks !== undefined) {
+    if (!Array.isArray(metadata.groundingChunks)) throw new GeminiProtocolError("groundingChunks must be an array");
+    const existingKeys = new Map<string, number>();
+    for (const [index, chunk] of target.groundingChunks.entries()) {
+      existingKeys.set(JSON.stringify(chunk), index);
+    }
+    chunkIndexMap = [];
+    for (const chunk of metadata.groundingChunks) {
+      const key = JSON.stringify(chunk);
+      let mapped = existingKeys.get(key);
+      if (mapped === undefined) {
+        mapped = target.groundingChunks.length;
+        target.groundingChunks.push(chunk);
+        existingKeys.set(key, mapped);
+      }
+      chunkIndexMap.push(mapped);
+    }
+  }
+  if (metadata.groundingSupports !== undefined) {
+    if (!Array.isArray(metadata.groundingSupports)) throw new GeminiProtocolError("groundingSupports must be an array");
+    const existingSupports = new Set(target.groundingSupports.map((item) => JSON.stringify(item)));
+    for (const rawSupport of metadata.groundingSupports) {
+      let remapped: unknown = rawSupport;
+      if (
+        chunkIndexMap !== undefined &&
+        typeof rawSupport === "object" &&
+        rawSupport !== null &&
+        !Array.isArray(rawSupport)
+      ) {
+        const support = rawSupport as Record<string, unknown>;
+        if (Array.isArray(support.groundingChunkIndices)) {
+          remapped = {
+            ...support,
+            groundingChunkIndices: support.groundingChunkIndices.map((index) =>
+              Number.isSafeInteger(index) && (index as number) >= 0 && (index as number) < chunkIndexMap.length
+                ? chunkIndexMap[index as number]
+                : index,
+            ),
+          };
+        }
+      }
+      const key = JSON.stringify(remapped);
+      if (!existingSupports.has(key)) {
+        existingSupports.add(key);
+        target.groundingSupports.push(remapped);
+      }
+    }
+  }
+  if (metadata.webSearchQueries !== undefined) {
+    if (!Array.isArray(metadata.webSearchQueries)) throw new GeminiProtocolError("webSearchQueries must be an array");
+    for (const query of metadata.webSearchQueries) {
+      if (typeof query !== "string" || !target.webSearchQueries.includes(query)) {
+        target.webSearchQueries.push(query);
+      }
+    }
+  }
+}
+
 export function applyGeminiGrounding(
   grounding: GeminiGrounding,
   textParts: Map<number, Extract<ContentPart, { type: "text" }>>,

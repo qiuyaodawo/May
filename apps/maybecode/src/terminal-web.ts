@@ -1,9 +1,14 @@
 import { randomBytes } from "node:crypto";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import open from "open";
 import { AsyncEventQueue, isStreamingMayEvent } from "@sortedyuan/may/core";
 import type { MaybeCodeController } from "./controller.js";
 import type { MaybeCodeEvent } from "./events.js";
 import { createMaybeCodeWebHost, startMaybeCodeWebServer } from "./web-ui.js";
+
+const LOGIN_LAUNCH_CLEANUP_MS = 60_000;
 
 function eventQueue() {
   return new AsyncEventQueue<MaybeCodeEvent>({
@@ -18,6 +23,8 @@ export class MaybeCodeTerminalWeb {
   private readonly webEvents = eventQueue();
   private readonly host;
   private readonly relay: Promise<void>;
+  private readonly launchDirs = new Set<string>();
+  private readonly launchTimers = new Set<NodeJS.Timeout>();
   private failure: unknown;
   private starting: ReturnType<typeof startMaybeCodeWebServer> | undefined;
   private closing: Promise<void> | undefined;
@@ -26,6 +33,7 @@ export class MaybeCodeTerminalWeb {
   constructor(
     private readonly app: MaybeCodeController,
     private readonly exit?: () => void,
+    private readonly openTarget: (target: string) => Promise<unknown> = open,
   ) {
     this.host = createMaybeCodeWebHost(app, { events: this.webEvents, closeApplication: false, terminal: true });
     this.events = this.readTerminalEvents();
@@ -57,11 +65,26 @@ export class MaybeCodeTerminalWeb {
   async open(): Promise<string> {
     const server = await this.startServer();
     const url = server.createLoginUrl();
+    const dir = await mkdtemp(join(tmpdir(), "maybecode-web-login-"));
+    await chmod(dir, 0o700);
+    const launchPath = join(dir, "login.html");
+    const html = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=${url}"><title>MaybeCode</title>`;
+    await writeFile(launchPath, html, { flag: "wx", mode: 0o600 });
+    this.launchDirs.add(dir);
     try {
-      await open(url);
+      await this.openTarget(launchPath);
     } catch {
+      this.launchDirs.delete(dir);
+      await rm(dir, { recursive: true, force: true });
       throw new Error("无法打开默认浏览器，请检查系统浏览器设置后重新执行 /web。");
     }
+    const timer = setTimeout(() => {
+      this.launchTimers.delete(timer);
+      this.launchDirs.delete(dir);
+      void rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }, LOGIN_LAUNCH_CLEANUP_MS);
+    timer.unref();
+    this.launchTimers.add(timer);
     return server.url;
   }
 
@@ -95,9 +118,14 @@ export class MaybeCodeTerminalWeb {
   }
 
   private async closeOwnedResources(): Promise<void> {
+    for (const timer of this.launchTimers) clearTimeout(timer);
+    this.launchTimers.clear();
+    const dirs = [...this.launchDirs];
+    this.launchDirs.clear();
     const results = await Promise.allSettled([
       this.app.close(),
       this.starting ? this.starting.then((server) => server.close()) : this.host.close(),
+      ...dirs.map((dir) => rm(dir, { recursive: true, force: true })),
     ]);
     await this.relay;
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));

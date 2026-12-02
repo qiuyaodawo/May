@@ -3,6 +3,7 @@ import { placeImages } from "./component.js";
 import sliceAnsi from "slice-ansi";
 import stringWidth from "string-width";
 import type { Component, InteractiveComponent, RenderResult, RenderSize, PointerEvent } from "./component.js";
+import { sanitizeTerminalText } from "./text.js";
 import { styleText, type TextStyle } from "./theme.js";
 
 /** @experimental */
@@ -234,7 +235,7 @@ function alignmentOffset(
 }
 
 function singleLine(value: string): string {
-  return value.replace(/\s+/gu, " ").trim();
+  return sanitizeTerminalText(value).replace(/\s+/gu, " ").trim();
 }
 
 function replaceTitleStyle(line: string, title: string, titleStyle: TextStyle, borderStyle?: TextStyle): string {

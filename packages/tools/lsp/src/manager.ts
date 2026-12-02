@@ -55,6 +55,23 @@ import {
 } from "./server-session.js";
 import { hash, message, tail } from "./text.js";
 
+const SECRET_ENV_KEY_PATTERN = /(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|APIKEY)/iu;
+
+function sanitizeHostServerEnv(explicit?: Readonly<Record<string, string>>): Record<string, string> {
+  const normalize = (key: string) => (process.platform === "win32" ? key.toUpperCase() : key);
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || SECRET_ENV_KEY_PATTERN.test(key)) continue;
+    result[key] = value;
+  }
+  for (const [key, value] of Object.entries(explicit ?? {})) {
+    const existing = Object.keys(result).find((entry) => normalize(entry) === normalize(key));
+    if (existing !== undefined) delete result[existing];
+    result[key] = value;
+  }
+  return result;
+}
+
 class Manager implements LanguageServerManager {
   readonly fileFeedback: WorkspaceFileFeedback;
   private readonly servers = new Map<string, ServerState>();
@@ -261,11 +278,15 @@ class Manager implements LanguageServerManager {
       const resolved = await resolveServerCommand(server.definition, this.options.execution);
       if (this.closed) throw new Error("Language server manager is closed");
       server.resolved = resolved;
+      const env =
+        this.options.execution.isolation.mode === "host"
+          ? sanitizeHostServerEnv(server.definition.env)
+          : server.definition.env;
       const child = this.options.execution.spawn(resolved.command, resolved.args, {
         cwd: this.options.execution.workspace,
         signal: controller.signal,
         stdin: "pipe",
-        ...(server.definition.env ? { env: server.definition.env } : {}),
+        ...(env ? { env } : {}),
       });
       server.child = child;
       child.stderr!.on("data", (data: Buffer) => {
@@ -915,22 +936,52 @@ class Manager implements LanguageServerManager {
         server.lastError = message(error);
       }
       await new Promise<void>((accept) => {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          accept();
+          return;
+        }
         const timer = setTimeout(() => {
           child.removeListener("exit", exited);
+          child.removeListener("close", exited);
           accept();
         }, 2000);
+        timer.unref();
         const exited = () => {
           clearTimeout(timer);
+          child.removeListener("exit", exited);
+          child.removeListener("close", exited);
           accept();
         };
         child.once("exit", exited);
+        child.once("close", exited);
       });
     }
     if (child.exitCode === null && child.signalCode === null) {
       server.controller?.abort();
       await new Promise<void>((accept) => {
-        if (child.exitCode !== null || child.signalCode !== null) accept();
-        else child.once("exit", () => accept());
+        if (child.exitCode !== null || child.signalCode !== null) {
+          accept();
+          return;
+        }
+        const timer = setTimeout(() => {
+          child.removeListener("exit", exited);
+          child.removeListener("close", exited);
+          server.lastError = `Server ${server.definition.id} did not exit within ${this.limits.shutdownTimeoutMs}ms after abort`;
+          child.stdin?.destroy();
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          child.unref();
+          accept();
+        }, this.limits.shutdownTimeoutMs);
+        timer.unref();
+        const exited = () => {
+          clearTimeout(timer);
+          child.removeListener("exit", exited);
+          child.removeListener("close", exited);
+          accept();
+        };
+        child.once("exit", exited);
+        child.once("close", exited);
       });
     }
     server.connection?.dispose();

@@ -34,6 +34,7 @@ export interface GatewayController
       | "stop"
       | "updateAgent"
       | "resolveApproval"
+      | "reconcileApproval"
       | "retryDelivery"
       | "recoverTask"
       | "dispatchTask"

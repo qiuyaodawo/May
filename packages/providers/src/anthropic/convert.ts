@@ -32,10 +32,7 @@ export function toAnthropicRequestParts(messages: readonly Message[]): Anthropic
     }
 
     if (message.role === "user") {
-      converted.push({
-        role: "user",
-        content: toUserBlocks(message.content),
-      });
+      appendUserBlocks(converted, toUserBlocks(message.content));
       continue;
     }
 
@@ -50,13 +47,13 @@ export function toAnthropicRequestParts(messages: readonly Message[]): Anthropic
       if (message.isError !== undefined) {
         toolResult.is_error = message.isError;
       }
-      converted.push({ role: "user", content: [toolResult] });
+      appendUserBlocks(converted, [toolResult], true);
       continue;
     }
 
     const nativeContent = getAnthropicStateContent(message.modelState);
     if (nativeContent !== undefined) {
-      converted.push({ role: "assistant", content: nativeContent });
+      if (nativeContent.length > 0) converted.push({ role: "assistant", content: nativeContent });
       continue;
     }
 
@@ -72,12 +69,33 @@ export function toAnthropicRequestParts(messages: readonly Message[]): Anthropic
         input: call.input,
       });
     }
+    if (content.length === 0) continue;
     converted.push({ role: "assistant", content });
   }
 
   const result: AnthropicRequestParts = { messages: converted };
   if (system.length > 0) result.system = system.join("\n");
   return result;
+}
+
+function appendUserBlocks(
+  converted: AnthropicRequestMessage[],
+  blocks: AnthropicRequestMessage["content"],
+  prependToolResults = false,
+): void {
+  const previous = converted.at(-1);
+  if (previous?.role !== "user") {
+    converted.push({ role: "user", content: [...blocks] });
+    return;
+  }
+  if (blocks.length === 0) return;
+  if (prependToolResults) {
+    const insertAt = previous.content.findIndex((block) => block.type !== "tool_result");
+    if (insertAt === -1) previous.content.push(...blocks);
+    else previous.content.splice(insertAt, 0, ...blocks);
+    return;
+  }
+  previous.content.push(...blocks);
 }
 
 export function toAnthropicTools(tools: readonly ToolDefinition[]): AnthropicToolDefinition[] {

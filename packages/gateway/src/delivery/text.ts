@@ -6,7 +6,7 @@ export function channelTextPages(text: string, limit: number): string[] {
   for (let offset = 0; offset < text.length;) {
     let end = Math.min(text.length, offset + limit - 32);
     const last = text.charCodeAt(end - 1);
-    if (last >= 0xd800 && last <= 0xdbff) end--;
+    if (end < text.length && end > offset + 1 && last >= 0xd800 && last <= 0xdbff) end--;
     chunks.push(text.slice(offset, end));
     offset = end;
   }

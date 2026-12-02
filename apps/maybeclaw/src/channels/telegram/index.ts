@@ -9,6 +9,7 @@ import {
   checkAttachment,
   cursorId,
   deliveryServices,
+  validateChannelInput,
   type ChannelAccessSettings,
   type ChannelAdapter,
   type ChannelAttachment,
@@ -81,6 +82,7 @@ export class TelegramAdapter implements ChannelAdapter {
     settings: TelegramSettings,
     private readonly token: string,
     private readonly request: typeof fetch = fetch,
+    private readonly options: { readonly retryBaseMs?: number } = {},
   ) {
     if (!/^[0-9]+:[A-Za-z0-9_-]+$/.test(token)) throw new Error("Invalid Telegram bot token format");
     this.settings = structuredClone(settings);
@@ -98,8 +100,9 @@ export class TelegramAdapter implements ChannelAdapter {
     return this.state;
   }
   async run(receive: (input: ChannelInput) => Promise<void>, store: ChannelState, signal: AbortSignal): Promise<void> {
+    const baseBackoff = this.options.retryBaseMs ?? 1000;
     let initialized = false,
-      backoff = 1000;
+      backoff = baseBackoff;
     while (!signal.aborted) {
       try {
         if (!initialized) {
@@ -126,11 +129,18 @@ export class TelegramAdapter implements ChannelAdapter {
         )) as TelegramUpdate[];
         if (!Array.isArray(updates)) throw new Error("Invalid updates");
         this.state = "polling";
-        backoff = 1000;
+        backoff = baseBackoff;
         for (const update of updates) {
           if (!Number.isSafeInteger(update.update_id) || update.update_id < 0) throw new Error("Invalid update ID");
-          const input = telegramMemberInput(update, this.account) ?? telegramInput(update, this.account, this.username);
-          if (input && this.accepts(input)) await receive(input);
+          let input: ChannelInput | undefined;
+          let malformed = false;
+          try {
+            input = telegramMemberInput(update, this.account) ?? telegramInput(update, this.account, this.username);
+            if (input && this.accepts(input)) validateChannelInput(input);
+          } catch {
+            malformed = true;
+          }
+          if (!malformed && input && this.accepts(input)) await receive(input);
           await store.put({ kind: "cursor", id: cursorId(this.account), offset: update.update_id + 1 });
         }
       } catch (error) {

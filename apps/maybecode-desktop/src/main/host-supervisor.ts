@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DesktopWorkspaceEntry, HostRunStatus, WorkspaceRuntimeSummary } from "../shared/types.js";
+import { resolveHostSpawnSpec, terminateHostProcess } from "./host-process.js";
 
 export interface ManagedHostTarget {
   readonly workspaceId: string;
@@ -32,6 +33,7 @@ interface ManagedHostRecord {
   url?: string | undefined;
   hostId?: string | undefined;
   error?: string | undefined;
+  timeoutError?: string | undefined;
   lastTouchedAt: number;
   stopping: boolean;
   readonly exited: Promise<void>;
@@ -39,6 +41,7 @@ interface ManagedHostRecord {
 }
 
 const MAX_LOG_LINES = 200;
+const MAX_STDOUT_BUFFER_BYTES = 64 * 1024;
 
 export function defaultMaybeCodeBinary(): string {
   const envOverride = process.env.MAYBECODE_BIN?.trim();
@@ -201,21 +204,21 @@ export class HostSupervisor {
   private spawnAndRegister(workspace: DesktopWorkspaceEntry): ManagedHostRecord {
     const token = randomBytes(32).toString("base64url");
     const binary = this.options.resolveBinary ? this.options.resolveBinary() : defaultMaybeCodeBinary();
-    const isScript = binary.endsWith(".js") || binary.endsWith(".mjs") || binary.endsWith(".cjs");
     const baseArgs = ["--ui", "web", "--port", "0", "--ready-json", ...(this.options.extraArgs ?? []), workspace.path];
-    const command = isScript ? process.execPath : binary;
-    const args = isScript ? [binary, ...baseArgs] : baseArgs;
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      MAYBECODE_CONTROL_TOKEN: token,
-      ...(isScript && this.useElectronNode ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
-    };
+    const spec = resolveHostSpawnSpec({
+      binary,
+      baseArgs,
+      token,
+      useElectronNode: this.useElectronNode,
+    });
 
-    const child = spawn(command, args, {
+    const child = spawn(spec.command, spec.args, {
       cwd: workspace.path,
-      env,
+      env: spec.env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      detached: spec.detached,
+      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
 
     let resolveExit: () => void = () => undefined;
@@ -245,17 +248,23 @@ export class HostSupervisor {
       resolveReady = resolvePromise;
       rejectReady = rejectPromise;
     });
+    // Ensure early startup timeout/error rejections before caller awaits `readyPromise` never trigger unhandledRejection.
+    readyPromise.catch(() => undefined);
     record.readyPromise = readyPromise;
 
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
       const err = new Error("MaybeCode 本地宿主启动超时，请查看宿主日志或模型配置。");
+      record.timeoutError = err.message;
+      record.stopping = true;
       record.status = "error";
       record.error = err.message;
       this.notify();
-      this.stopRecord(record).catch(() => undefined);
       rejectReady(err);
+      this.withSlotLock(async () => {
+        await this.stopRecord(record);
+      }).catch(() => undefined);
     }, this.startupTimeoutMs);
 
     child.stdout?.setEncoding("utf8");
@@ -283,6 +292,10 @@ export class HostSupervisor {
         }
         newlineIndex = stdoutBuffer.indexOf("\n");
       }
+      if (stdoutBuffer.length > MAX_STDOUT_BUFFER_BYTES) {
+        appendLog(record.logs, "[out] ", stdoutBuffer.slice(0, 1000));
+        stdoutBuffer = "";
+      }
     });
 
     child.stderr?.setEncoding("utf8");
@@ -297,7 +310,7 @@ export class HostSupervisor {
         clearTimeout(timer);
         record.status = "error";
         record.error = `无法启动 MaybeCode 宿主：${error.message}`;
-        this.notify();
+        if (this.hosts.get(record.workspaceId) === record) this.notify();
         rejectReady(new Error(record.error));
       }
       resolveExit();
@@ -305,7 +318,10 @@ export class HostSupervisor {
 
     child.once("exit", (code, signal) => {
       clearTimeout(timer);
-      if (!record.stopping) {
+      if (record.timeoutError !== undefined) {
+        record.status = "error";
+        record.error = record.timeoutError;
+      } else if (!record.stopping) {
         const tail = record.logs.slice(-4).join(" | ");
         const message = tail || `MaybeCode 宿主已退出（code=${code ?? "null"}, signal=${signal ?? "none"}）。`;
         record.status = "error";
@@ -322,7 +338,9 @@ export class HostSupervisor {
           rejectReady(new Error("宿主已停止。"));
         }
       }
-      this.notify();
+      if (this.hosts.get(record.workspaceId) === record) {
+        this.notify();
+      }
       resolveExit();
     });
 
@@ -405,48 +423,12 @@ export class HostSupervisor {
   private async stopRecord(record: ManagedHostRecord): Promise<void> {
     if (record.child.exitCode !== null || record.child.signalCode !== null) {
       record.stopping = true;
-      record.status = "stopped";
+      if (record.timeoutError === undefined) {
+        record.status = "stopped";
+      }
       return;
     }
     record.stopping = true;
-    // Close stdin first so `--ready-json` hosts flush session state and exit gracefully on all platforms (including Windows).
-    try {
-      record.child.stdin?.end();
-    } catch {
-      // Stdin may already be closed.
-    }
-
-    let sigtermHandle: ReturnType<typeof setTimeout> | undefined;
-    let killHandle: ReturnType<typeof setTimeout> | undefined;
-
-    if (process.platform !== "win32") {
-      const sigtermDelay = Math.max(250, Math.floor(this.shutdownTimeoutMs / 2));
-      sigtermHandle = setTimeout(() => {
-        if (record.child.exitCode !== null || record.child.signalCode !== null) return;
-        try {
-          record.child.kill("SIGTERM");
-        } catch {
-          // Process may have exited right before SIGTERM.
-        }
-      }, sigtermDelay);
-    }
-
-    const timeout = new Promise<void>((resolvePromise) => {
-      killHandle = setTimeout(() => {
-        if (record.child.exitCode === null && record.child.signalCode === null) {
-          try {
-            record.child.kill("SIGKILL");
-          } catch {
-            // Process may have exited right before SIGKILL.
-          }
-        }
-        resolvePromise();
-      }, this.shutdownTimeoutMs);
-    });
-
-    await Promise.race([record.exited, timeout]);
-    if (sigtermHandle !== undefined) clearTimeout(sigtermHandle);
-    if (killHandle !== undefined) clearTimeout(killHandle);
-    await record.exited;
+    await terminateHostProcess(record.child, record.exited, this.shutdownTimeoutMs);
   }
 }

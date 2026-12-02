@@ -1,4 +1,4 @@
-import { omitUndefined, type Tool } from "../core/index.js";
+import { omitUndefined, type AssistantMessage, type Tool } from "../core/index.js";
 import { positiveInteger } from "../internal/positive-integer.js";
 import { utf8Bytes } from "../internal/utf8-bytes.js";
 import {
@@ -9,6 +9,7 @@ import {
   type SessionHistoryPage,
   type SessionHistoryQuery,
 } from "./index.js";
+import { isModelVisibleSessionEventType, MODEL_VISIBLE_SESSION_EVENT_TYPES } from "./model-history.js";
 
 /** @experimental */
 export const DEFAULT_SESSION_HISTORY_MAX_EVENTS = 50;
@@ -109,7 +110,7 @@ export function createSessionHistoryTool(
           type: "array",
           minItems: 1,
           uniqueItems: true,
-          items: { type: "string", enum: [...SESSION_EVENT_TYPES] },
+          items: { type: "string", enum: [...MODEL_VISIBLE_SESSION_EVENT_TYPES] },
         },
       },
       additionalProperties: false,
@@ -122,6 +123,7 @@ export function createSessionHistoryTool(
       const source = typeof options.source === "function" ? options.source() : options.source;
       const page = await source.queryHistory({
         ...input,
+        types: input.types ?? MODEL_VISIBLE_SESSION_EVENT_TYPES,
         limit: input.limit ?? maxEvents,
       });
       throwIfAborted(context.signal);
@@ -161,27 +163,39 @@ function parseTypes(value: unknown): readonly SessionEventType[] | undefined {
   if (!Array.isArray(value) || value.length === 0) {
     throw new TypeError("session_history: types must be a non-empty array");
   }
-  const allowed = new Set<string>(SESSION_EVENT_TYPES);
+  const known = new Set<string>(SESSION_EVENT_TYPES);
   const types: SessionEventType[] = [];
   for (const type of value) {
-    if (typeof type !== "string" || !allowed.has(type)) {
+    if (typeof type !== "string" || !known.has(type)) {
       throw new TypeError(`session_history: unknown event type ${String(type)}`);
     }
-    if (!types.includes(type as SessionEventType)) {
-      types.push(type as SessionEventType);
+    if (!isModelVisibleSessionEventType(type)) {
+      throw new TypeError(`session_history: event type ${type} is not model-visible`);
+    }
+    if (!types.includes(type)) {
+      types.push(type);
     }
   }
   return types;
 }
 
 function boundPage(page: SessionHistoryPage, maxOutputBytes: number, maxEventBytes: number): SessionHistoryToolOutput {
+  const visibleEvents = page.events.filter((event) => isModelVisibleSessionEventType(event.type));
+  const visiblePage: SessionHistoryPage =
+    visibleEvents.length === page.events.length
+      ? page
+      : omitUndefined({
+          events: visibleEvents,
+          hasMore: page.hasMore,
+          nextSeq: page.nextSeq ?? page.events[page.events.length - 1]?.seq,
+        });
   const entries: SessionHistoryEntry[] = [];
   let outputTruncated = false;
   let cursorSeq: number | undefined;
 
-  for (const [index, event] of page.events.entries()) {
+  for (const [index, event] of visiblePage.events.entries()) {
     const entry = projectEvent(event, maxEventBytes);
-    const candidate = createOutput(page, [...entries, entry], index + 1, false);
+    const candidate = createOutput(visiblePage, [...entries, entry], index + 1, false);
     if (utf8Bytes(JSON.stringify(candidate)) > maxOutputBytes) {
       const minimal: SessionHistoryEntry = {
         seq: event.seq,
@@ -189,11 +203,11 @@ function boundPage(page: SessionHistoryPage, maxOutputBytes: number, maxEventByt
         type: event.type,
         truncated: true,
       };
-      const minimalOutput = createOutput(page, [...entries, minimal], index + 1, true);
+      const minimalOutput = createOutput(visiblePage, [...entries, minimal], index + 1, true);
       if (utf8Bytes(JSON.stringify(minimalOutput)) <= maxOutputBytes) {
         entries.push(minimal);
       } else if (entries.length === 0) {
-        const skippedOutput = createOutput(page, entries, entries.length, true, event.seq);
+        const skippedOutput = createOutput(visiblePage, entries, entries.length, true, event.seq);
         if (utf8Bytes(JSON.stringify(skippedOutput)) <= maxOutputBytes) {
           cursorSeq = event.seq;
         }
@@ -204,7 +218,7 @@ function boundPage(page: SessionHistoryPage, maxOutputBytes: number, maxEventByt
     entries.push(entry);
   }
 
-  const output = createOutput(page, entries, entries.length, outputTruncated, cursorSeq);
+  const output = createOutput(visiblePage, entries, entries.length, outputTruncated, cursorSeq);
   if (utf8Bytes(JSON.stringify(output)) > maxOutputBytes) {
     throw new Error("session_history output exceeded its configured byte limit");
   }
@@ -229,10 +243,19 @@ function createOutput(
   };
 }
 
-/** Omit replacement views to avoid recursively returning compacted history.
+/** Omit replacement views and host-only internals before returning history to a model.
  * @experimental
  */
 export function sessionHistoryEventContent(event: SessionEvent): unknown {
+  if (!isModelVisibleSessionEventType(event.type)) {
+    return {
+      type: event.type,
+      sessionId: event.sessionId,
+      seq: event.seq,
+      timestamp: event.timestamp,
+      omitted: true,
+    };
+  }
   if (event.type === "tool.completed") {
     const { output, ...details } = event;
     return { ...details, content: sessionToolResultContent(event) };
@@ -244,7 +267,28 @@ export function sessionHistoryEventContent(event: SessionEvent): unknown {
       replacementMessageCount: messages.length,
     };
   }
+  if (event.type === "assistant.completed") {
+    return {
+      ...event,
+      message: stripAssistantModelState(event.message),
+    };
+  }
+  if (event.type === "run.completed" || event.type === "run.yielded") {
+    return {
+      ...event,
+      result: {
+        ...event.result,
+        message: stripAssistantModelState(event.result.message),
+      },
+    };
+  }
   return event;
+}
+
+function stripAssistantModelState(message: AssistantMessage): AssistantMessage {
+  if (message.modelState === undefined) return message;
+  const { modelState: _modelState, ...rest } = message;
+  return rest;
 }
 
 function projectEvent(event: SessionEvent, maxEventBytes: number): SessionHistoryEntry {

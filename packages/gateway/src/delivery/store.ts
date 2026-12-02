@@ -79,7 +79,7 @@ export class ChannelStore {
   private size = 0;
   private closing: Promise<void> | undefined;
   private constructor(
-    private file: FileHandle,
+    private file: FileHandle | undefined,
     private readonly path: string,
   ) {}
   static async inspect(path: string): Promise<ChannelRecord[]> {
@@ -142,8 +142,12 @@ export class ChannelStore {
   put(record: ChannelRecord): Promise<void> {
     if (this.closing) return Promise.reject(new Error("Channel store is closed"));
     const copy = structuredClone(record);
-    const operation = this.tail.then(async () => {
+    try {
       validateRecord(copy);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const operation = this.tail.then(async () => {
       const line = JSON.stringify(copy) + "\n",
         length = Buffer.byteLength(line);
       if (this.size + length > 32 * 1024 * 1024) {
@@ -152,19 +156,21 @@ export class ChannelStore {
         const checkpoint = [...records.values()].map((value) => JSON.stringify(value) + "\n").join("");
         if (Buffer.byteLength(checkpoint) > 32 * 1024 * 1024)
           throw new Error("Channel state limit reached; archive stopped host data");
-        await this.file.close();
-        this.file = await replaceJournalFile(this.path, checkpoint);
-        this.size = Buffer.byteLength(checkpoint);
+        await this.replaceJournal(checkpoint);
       } else {
         await withFileAccess(this.path, "exclusive", async () => {
-          await this.file.writeFile(line);
-          await this.file.sync();
+          const file = await this.ensureFile();
+          await file.writeFile(line);
+          await file.sync();
         });
         this.size += length;
       }
       this.records.set(copy.id, copy);
     });
-    this.tail = operation;
+    this.tail = operation.then(
+      () => undefined,
+      () => undefined,
+    );
     return operation;
   }
   remove(ids: readonly string[]): Promise<void> {
@@ -175,12 +181,13 @@ export class ChannelStore {
       for (const id of ids) remaining.delete(id);
       if (remaining.size === this.records.size) return;
       const checkpoint = [...remaining.values()].map((record) => JSON.stringify(record) + "\n").join("");
-      await this.file.close();
-      this.file = await replaceJournalFile(this.path, checkpoint);
-      this.size = Buffer.byteLength(checkpoint);
+      await this.replaceJournal(checkpoint);
       this.records = remaining;
     });
-    this.tail = operation;
+    this.tail = operation.then(
+      () => undefined,
+      () => undefined,
+    );
     return operation;
   }
   close(): Promise<void> {
@@ -188,9 +195,24 @@ export class ChannelStore {
       try {
         await this.tail;
       } finally {
-        await this.file.close();
+        const handle = this.file;
+        this.file = undefined;
+        if (handle !== undefined) await handle.close();
       }
     })());
+  }
+  private async ensureFile(): Promise<FileHandle> {
+    if (this.file === undefined) {
+      this.file = await open(this.path, "a+", 0o600);
+    }
+    return this.file;
+  }
+  private async replaceJournal(checkpoint: string): Promise<void> {
+    const handle = this.file;
+    this.file = undefined;
+    if (handle !== undefined) await handle.close();
+    this.file = await replaceJournalFile(this.path, checkpoint);
+    this.size = Buffer.byteLength(checkpoint);
   }
 }
 /** @experimental */

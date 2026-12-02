@@ -33,7 +33,8 @@ Web 服务资源在使用时加载。
   TypeScript 源文件及 `test/` 下的测试文件执行 ESLint 检查（包含带类型信息的异步/穷尽检查、禁止逃生舱口规则与存量基线 `scripts/eslint-ban-hacks-baseline.json`）。
   ESLint 使用 TypeScript 5.9；`tsc -b` 使用 TypeScript 7。CI 在 Ubuntu 和 Node.js 24 上执行 lint。
 - `pnpm boundaries:check`：通过 `scripts/check-boundaries.mjs` 校验 5 层包依赖矩阵、公开 `exports` 出口、包内跨子目录封装和运行时循环依赖（存量测试越界与类型环冻结在只减不增的 `scripts/boundaries-baseline.json`）。
-- `pnpm baselines:check`：校验 `scripts/boundaries-baseline.json` 与 `scripts/eslint-ban-hacks-baseline.json` 的完整性；在 PR CI 中额外对比目标分支基线，拒绝新增任何存量豁免条目。
+- `pnpm baselines:check`：校验 `scripts/boundaries-baseline.json`、`scripts/eslint-ban-hacks-baseline.json` 与 `scripts/file-size-baseline.json` 的完整性；在 PR CI 中额外对比目标分支基线，拒绝新增任何存量豁免条目。
+- `pnpm file-size:check`：通过 `node scripts/check-file-size.mjs --all` 对所有受跟踪文件执行 20,000 字节上限与存量基线检查，CI 在 Linux 和 Node.js 24 上运行这项检查。
 - `pnpm format`：使用 Prettier（`printWidth: 120`）格式化仓库；`pnpm format:check` 只报告
   未格式化的文件，不修改文件。CI 在 Linux 和 Node.js 24 上运行这项检查。
 - `pnpm install` 会注册 Husky 的 `pre-commit` 钩子，钩子对暂存的文件运行
@@ -83,8 +84,9 @@ Web 服务资源在使用时加载。
 24，以及 Windows、macOS 的 Node.js 24。
 
 每种环境安装固定版本依赖、构建并执行一遍离线测试。手动启动时，Windows 使用
-路径别名测试。Linux 的 Node.js 24 另外检查文档、WebUI 资源同步、MCP Apps 浏览器
-隔离、基础示例，以及 May、MaybeClaw 和 Eval CLI 帮助。浏览器检查安装无头 Chromium。
+路径别名测试。Linux 的 Node.js 24 另外检查文档、文件大小、WebUI 资源同步、MCP Apps
+浏览器隔离、MaybeCode / MaybeClaw / MaybeCode Desktop 浏览器测试、示例导入冒烟与基础示例，
+以及 May、MaybeClaw 和 Eval CLI 帮助。浏览器检查安装无头 Chromium。
 
 独立的 Linux 和 Windows 任务使用 `.node-version`，检查打包后的 MaybeCode、插件
 宿主和评估 package。工作目录 package 使用本地 tarball；外部依赖使用 pnpm 存储

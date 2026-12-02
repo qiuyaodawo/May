@@ -274,11 +274,30 @@ export async function startMaybeCodeWebUI(app: MaybeCodeController, options: { t
   return startMaybeCodeWebServer(createMaybeCodeWebHost(app), options);
 }
 
+let capturedControlToken: string | undefined;
+
+/** Read MAYBECODE_CONTROL_TOKEN into memory and scrub it from process.env before child processes spawn. */
+export function captureMaybeCodeControlToken(): string {
+  const envToken = process.env.MAYBECODE_CONTROL_TOKEN;
+  if (envToken !== undefined) {
+    delete process.env.MAYBECODE_CONTROL_TOKEN;
+    if (envToken) capturedControlToken = envToken;
+  }
+  return capturedControlToken ?? "";
+}
+
+export function clearCapturedMaybeCodeControlToken(): void {
+  capturedControlToken = undefined;
+}
+
 export async function runMaybeCodeWebUI(
   app: MaybeCodeController,
   options: { port?: number; readyJson?: boolean; write: (text: string) => void },
 ): Promise<void> {
-  const token = process.env.MAYBECODE_CONTROL_TOKEN ?? "";
+  const envToken = process.env.MAYBECODE_CONTROL_TOKEN;
+  if (envToken !== undefined) delete process.env.MAYBECODE_CONTROL_TOKEN;
+  const token = envToken || capturedControlToken || "";
+  capturedControlToken = undefined;
   if (!token) {
     await app.close();
     throw new Error("Set MAYBECODE_CONTROL_TOKEN (32..256 printable ASCII characters) before starting --ui web.");

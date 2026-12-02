@@ -70,7 +70,10 @@ async function storageOptions(t) {
     model: new OpenAIResponsesModel({
       apiKey: "unused-local-storage-test",
       model: "gpt-4.1",
-      baseURL: "invalid-url",
+      baseURL: "https://example.invalid/v1",
+      fetch: async () => {
+        throw new TypeError("Offline test rejected request URL");
+      },
     }),
     modelInfo: { provider: "openai", model: "gpt-4.1" },
     store: new FileSessionStore(join(workspace, ".sessions")),

@@ -93,6 +93,7 @@ export class PermissionToolExecutor implements ToolExecutor {
       const rules = await this.matchingRules(check, outcome, definitionKey);
       this.checkExecution(check);
       await this.rejectDenied(check, outcome, rules);
+      let pendingSessionGrant: { readonly grantKey: string; readonly definitionKey: string } | undefined;
       if (outcome.decision === "ask") {
         const allowedRule = outcome.requireApproval ? undefined : rules.find((rule) => rule.decision === "allow");
         const granted =
@@ -108,6 +109,12 @@ export class PermissionToolExecutor implements ToolExecutor {
             throw new PermissionDeniedError(execution.tool.name);
           }
           await this.recheckApproval(check, outcome, definitionKey, approval);
+          if (approval.decision === "allow-session" && outcome.grantKey !== undefined) {
+            pendingSessionGrant = {
+              grantKey: outcome.grantKey,
+              definitionKey: sessionDefinitionKey(outcome, definitionKey),
+            };
+          }
         }
       }
 
@@ -115,6 +122,11 @@ export class PermissionToolExecutor implements ToolExecutor {
       throwIfAborted(execution.context.signal);
       if (permissionDefinitionKey(execution.tool) !== definitionKey) {
         throw new PermissionDeniedError(check.tool.name);
+      }
+      if (pendingSessionGrant !== undefined) {
+        const definitions = this.sessionGrants.get(pendingSessionGrant.grantKey) ?? new Set<string>();
+        definitions.add(pendingSessionGrant.definitionKey);
+        this.sessionGrants.set(pendingSessionGrant.grantKey, definitions);
       }
     } catch (error) {
       if (
@@ -194,8 +206,7 @@ export class PermissionToolExecutor implements ToolExecutor {
 
     const pending = this.pending.get(requestId);
     if (pending === undefined || pending.resolving) return false;
-    const sessionGrantKey = decision === "allow-session" ? pending.request.grantKey : undefined;
-    if (decision === "allow-session" && sessionGrantKey === undefined) {
+    if (decision === "allow-session" && pending.request.grantKey === undefined) {
       throw new TypeError(`Approval request "${requestId}" does not define a session grant key`);
     }
     if (decision === "allow-persistent") {
@@ -212,7 +223,7 @@ export class PermissionToolExecutor implements ToolExecutor {
     }
 
     pending.resolving = true;
-    return this.resolvePending(requestId, decision, sessionGrantKey, pending, options);
+    return this.resolvePending(requestId, decision, pending, options);
   }
 
   async createRule(check: PermissionCheck, options: CreatePermissionRuleOptions): Promise<PersistentPermissionRule> {
@@ -377,14 +388,13 @@ export class PermissionToolExecutor implements ToolExecutor {
   private async resolvePending(
     requestId: string,
     decision: ApprovalDecision,
-    sessionGrantKey: string | undefined,
     pending: PendingApproval,
     options: ApprovalResolveOptions | undefined,
   ): Promise<boolean> {
     try {
       this.checkExecution(pending.request);
       let ruleId: string | undefined;
-      if (decision === "allow-persistent") {
+      if (decision === "allow-session" || decision === "allow-persistent") {
         const current = normalizeDecision(await this.policy(pending.request));
         this.checkExecution(pending.request);
         if (current.decision === "deny" || current.requireApproval || !sameScope(current, pending.outcome)) {
@@ -393,26 +403,23 @@ export class PermissionToolExecutor implements ToolExecutor {
         const rules = await this.matchingRules(pending.request, current, pending.definitionKey);
         this.checkExecution(pending.request);
         await this.rejectDenied(pending.request, current, rules);
-        const rule = makeRule(pending.request, current, pending.definitionKey, {
-          ...options!,
-          decision: "allow",
-        });
-        await this.requireRuleStore().create(rule);
-        this.checkExecution(pending.request);
-        await this.emit({ type: "rule.created", rule });
-        this.checkExecution(pending.request);
-        ruleId = rule.id;
+        if (decision === "allow-persistent") {
+          const rule = makeRule(pending.request, current, pending.definitionKey, {
+            ...options!,
+            decision: "allow",
+          });
+          await this.requireRuleStore().create(rule);
+          this.checkExecution(pending.request);
+          await this.emit({ type: "rule.created", rule });
+          this.checkExecution(pending.request);
+          ruleId = rule.id;
+        }
       }
       await this.emit({ type: "approval.resolved", requestId, decision });
       this.checkExecution(pending.request);
       if (this.pending.get(requestId) !== pending) return false;
       this.pending.delete(requestId);
       pending.removeAbortListener();
-      if (sessionGrantKey !== undefined) {
-        const definitions = this.sessionGrants.get(sessionGrantKey) ?? new Set<string>();
-        definitions.add(sessionDefinitionKey(pending.outcome, pending.definitionKey));
-        this.sessionGrants.set(sessionGrantKey, definitions);
-      }
       pending.resolve(omitUndefined({ decision, ruleId }));
       return true;
     } catch (error) {
@@ -525,6 +532,9 @@ export class PermissionToolExecutor implements ToolExecutor {
     this.checkExecution(check);
     await this.rejectDenied(check, current, rules);
     if (current.decision === "ask" && !sameScope(approved, current)) {
+      throw new PermissionDeniedError(check.tool.name);
+    }
+    if (approval.decision === "allow-session" && (current.requireApproval || !sameScope(approved, current))) {
       throw new PermissionDeniedError(check.tool.name);
     }
     if (approval.decision === "allow-persistent") {

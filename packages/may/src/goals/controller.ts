@@ -3,6 +3,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ContextFactory } from "../context/index.js";
 import {
   omitUndefined,
+  resolveUsageTotals,
   type Model,
   type ModelRequest,
   type ModelStreamOptions,
@@ -127,15 +128,16 @@ export class GoalController {
   interrupt(reason = "Paused by user"): boolean {
     if (!this.controller) return false;
     this.requestedStop ??= "paused";
-    this.controller.abort(reason);
+    this.controller.abort(normalizeGoalReason(reason, "Paused by user"));
     return true;
   }
 
   async pause(reason = "Paused by user"): Promise<GoalState> {
     this.assertOpen();
-    if (this.interrupt(reason)) await this.execution;
+    const normalized = goalText(reason, "reason");
+    if (this.interrupt(normalized)) await this.execution;
     else if (["blocked", "failed"].includes(this.requireGoal().status))
-      await this.change((state) => ({ ...state, status: "paused", reason }));
+      await this.change((state) => ({ ...state, status: "paused", reason: normalized }));
     return this.getGoal()!;
   }
 
@@ -329,11 +331,18 @@ export class GoalController {
           signal.throwIfAborted();
           for await (const event of model.stream(prepared.request, prepared.options)) {
             if (event.type === "retrying") {
-              await goal.change((state) => ({
-                ...state,
-                calls: [...state.calls, { id: `${id}:retry:${event.attempt}`, status: "unknown" }],
-                usage: { ...state.usage, usageComplete: false },
-              }));
+              await goal.change((state) => {
+                if (state.calls.length >= 10_000) throw new GoalLimitError("Goal model call limit reached (10000)");
+                const baseRetryId = `${id}:retry:${event.attempt}`;
+                const retryId = state.calls.some((call) => call.id === baseRetryId)
+                  ? `${baseRetryId}:${randomUUID()}`
+                  : baseRetryId;
+                return {
+                  ...state,
+                  calls: [...state.calls, { id: retryId, status: "unknown" }],
+                  usage: { ...state.usage, usageComplete: false },
+                };
+              });
               if (goal.state!.budget.maxTotalTokens !== undefined)
                 throw new Error(
                   "A retried model request has unknown usage; inspect and reconcile it before continuing a token budget",
@@ -520,7 +529,7 @@ export class GoalController {
       await this.change((state) => ({
         ...state,
         status,
-        reason: String(error instanceof Error ? error.message : error).slice(0, 32_768) || "Goal execution failed",
+        reason: normalizeGoalReason(error, "Goal execution failed"),
       }));
     } finally {
       clearTimeout(timer);
@@ -642,15 +651,20 @@ function modelGoal(state: GoalState | undefined): Omit<GoalState, "calls" | "run
   return summary;
 }
 
+function normalizeGoalReason(value: unknown, fallback: string): string {
+  const raw = typeof value === "string" ? value : value instanceof Error ? value.message : String(value);
+  const trimmed = raw.trim();
+  if (trimmed === "") return fallback;
+  const bounded = trimmed.slice(0, 32_768).trim();
+  return bounded === "" ? fallback : bounded;
+}
+
 function totalTokens(usage: Usage | undefined): number | undefined {
-  const valid = (value: number | undefined): value is number =>
-    value !== undefined && Number.isSafeInteger(value) && value >= 0;
-  if (valid(usage?.totalTokens)) return usage.totalTokens;
-  if (
-    valid(usage?.inputTokens) &&
-    valid(usage?.outputTokens) &&
-    Number.isSafeInteger(usage.inputTokens + usage.outputTokens)
-  )
-    return usage.inputTokens + usage.outputTokens;
-  return undefined;
+  if (usage === undefined) return undefined;
+  try {
+    const totals = resolveUsageTotals(usage);
+    return totals.complete ? totals.totalTokens : undefined;
+  } catch {
+    return undefined;
+  }
 }

@@ -60,6 +60,46 @@ export function parseRetryAfterMs(value: string | null): number | undefined {
   return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined;
 }
 
+export function normalizeBaseURL(value: string, field = "baseURL"): string {
+  const trimmed = value.replace(/\/+$/u, "");
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch (error) {
+    throw new TypeError(`${field} must be a valid HTTP(S) URL`, { cause: error });
+  }
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    trimmed.includes("?") ||
+    trimmed.includes("#")
+  ) {
+    throw new TypeError(`${field} must be an HTTP(S) URL without credentials, query, or fragment`);
+  }
+  return trimmed;
+}
+
+export function sanitizeBaseURL(value: string): string {
+  try {
+    const url = new URL(value);
+    const pathname = url.pathname.replace(/\/+$/u, "");
+    return `${url.origin}${pathname}`;
+  } catch {
+    return value.replace(/\/+$/u, "");
+  }
+}
+
+export async function cancelResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Ignore cancellation failures when discarding non-2xx response bodies.
+  }
+}
+
 function throwIfAborted(signal: AbortSignal): void {
   if (!signal.aborted) return;
   if (signal.reason instanceof Error) throw signal.reason;

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { EventDispatcher, WSClient } from "@larksuiteoapi/node-sdk";
 import { imagePng, type ImageData } from "@sortedyuan/media";
 import { definePlugin, defineService, type PluginDefinition } from "@sortedyuan/may/plugin";
@@ -53,6 +54,28 @@ export function createFeishuChannelPlugin(options: {
     },
   });
 }
+const FEISHU_PERMANENT_AUTH_CODES = new Set([10003, 10004, 10012, 10014]);
+
+class FeishuRequestError extends Error {
+  constructor(
+    message: string,
+    readonly permanent: boolean,
+  ) {
+    super(message);
+  }
+}
+
+type FeishuWsClient = Pick<WSClient, "start" | "close" | "getConnectionStatus">;
+
+export interface FeishuAdapterOptions {
+  readonly retryBaseMs?: number;
+  readonly createWsClient?: (config: {
+    appId: string;
+    appSecret: string;
+    logger: Record<"trace" | "debug" | "info" | "warn" | "error", () => void>;
+  }) => FeishuWsClient;
+}
+
 export class FeishuAdapter implements ChannelAdapter {
   readonly capabilities: ChannelCapabilities = {
     groups: true,
@@ -75,13 +98,14 @@ export class FeishuAdapter implements ChannelAdapter {
   readonly allowUsers: readonly string[];
   readonly allowGroups: readonly string[];
   private botOpenId: string | undefined;
-  private ws: WSClient | undefined;
+  private ws: FeishuWsClient | undefined;
   private state = "starting";
   private readonly settings: FeishuSettings;
   constructor(
     settings: FeishuSettings,
     private readonly secret: string,
     private readonly request: typeof fetch = fetch,
+    private readonly options: FeishuAdapterOptions = {},
   ) {
     if (!/^cli_[0-9a-fA-F]{16}$/.test(settings.appId) || !secret.trim())
       throw new Error("Invalid Feishu app credentials");
@@ -100,78 +124,116 @@ export class FeishuAdapter implements ChannelAdapter {
     return this.state === "listening" ? (this.ws?.getConnectionStatus().state ?? "starting") : this.state;
   }
   async run(receive: (input: ChannelInput) => Promise<void>, store: ChannelState, signal: AbortSignal): Promise<void> {
-    if (signal.aborted) return;
-    const token = await this.authenticate(signal);
-    const identity = (await this.get("/bot/v3/info", signal, token)) as { code?: number; bot?: { open_id?: string } };
-    if (identity.code !== 0 || !identity.bot?.open_id) throw new Error("Feishu bot identity is unavailable");
-    this.botOpenId = identity.bot.open_id;
-    if (signal.aborted) return;
-    const quiet = () => {};
-    const logger = { trace: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet };
-    const ws = new WSClient({ appId: this.settings.appId, appSecret: this.secret, logger });
-    this.ws = ws;
-    const close = () => ws.close({ force: true });
-    signal.addEventListener("abort", close, { once: true });
-    try {
-      if (signal.aborted) return;
-      await ws.start({
-        eventDispatcher: new EventDispatcher({ logger }).register({
-          "im.message.receive_v1": async (data) => {
-            if (signal.aborted) throw new Error("Host stopping");
-            const input = feishuInput(data, this.account, this.botOpenId);
-            if (input && this.accepts(input)) {
-              if (input.replyTo)
-                input.replyToBot = store
-                  .values()
-                  .some(
-                    (value) =>
-                      value.kind === "delivery" &&
-                      value.account === this.account &&
-                      value.conversation === input.conversation &&
-                      value.messageId === input.replyTo,
-                  );
-              await receive(input);
-            }
-          },
-          "im.message.recalled_v1": async (data) => {
-            if (signal.aborted) throw new Error("Host stopping");
-            const original = store
-              .values()
-              .find(
-                (value) =>
-                  value.kind === "inbox" &&
-                  value.input.account === this.account &&
-                  value.input.conversation === data.chat_id &&
-                  value.input.messageId === data.message_id,
-              );
-            if (original?.kind === "inbox" && this.accepts(original.input))
-              await receive(feishuRecallInput(data, original.input));
-          },
-          "im.chat.member.user.added_v1": async (data) => {
-            if (signal.aborted) throw new Error("Host stopping");
-            for (const input of feishuMemberInputs(data, this.account, true))
-              if (this.accepts(input)) await receive(input);
-          },
-          "im.chat.member.user.deleted_v1": async (data) => {
-            if (signal.aborted) throw new Error("Host stopping");
-            for (const input of feishuMemberInputs(data, this.account, false))
-              if (this.accepts(input)) await receive(input);
-          },
-          "im.chat.member.user.withdrawn_v1": async (data) => {
-            if (signal.aborted) throw new Error("Host stopping");
-            for (const input of feishuMemberInputs(data, this.account, false))
-              if (this.accepts(input)) await receive(input);
-          },
-        }),
-      });
-      this.state = "listening";
-      if (!signal.aborted)
-        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
-    } finally {
-      signal.removeEventListener("abort", close);
-      close();
-      this.state = "stopped";
+    const baseBackoff = this.options.retryBaseMs ?? 1000;
+    let backoff = baseBackoff;
+    while (!signal.aborted) {
+      let ws: FeishuWsClient | undefined;
+      let closeWs: (() => void) | undefined;
+      const cleanupWs = () => {
+        if (closeWs) {
+          signal.removeEventListener("abort", closeWs);
+          const fn = closeWs;
+          closeWs = undefined;
+          fn();
+        }
+        if (ws && this.ws === ws) this.ws = undefined;
+        ws = undefined;
+      };
+      try {
+        const token = await this.authenticate(signal);
+        const identity = (await this.get("/bot/v3/info", signal, token)) as {
+          code?: number;
+          bot?: { open_id?: string };
+        };
+        if (identity.code !== 0 || !identity.bot?.open_id) {
+          throw new FeishuRequestError(
+            "Feishu bot identity is unavailable",
+            typeof identity.code === "number" && FEISHU_PERMANENT_AUTH_CODES.has(identity.code),
+          );
+        }
+        this.botOpenId = identity.bot.open_id;
+        if (signal.aborted) break;
+        const quiet = () => {};
+        const logger = { trace: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet };
+        const clientConfig = { appId: this.settings.appId, appSecret: this.secret, logger };
+        ws = this.options.createWsClient ? this.options.createWsClient(clientConfig) : new WSClient(clientConfig);
+        this.ws = ws;
+        closeWs = () => ws?.close({ force: true });
+        signal.addEventListener("abort", closeWs, { once: true });
+        if (signal.aborted) break;
+        await ws.start({
+          eventDispatcher: new EventDispatcher({ logger }).register({
+            "im.message.receive_v1": async (data) => {
+              if (signal.aborted) throw new Error("Host stopping");
+              const input = feishuInput(data, this.account, this.botOpenId);
+              if (input && this.accepts(input)) {
+                if (input.replyTo)
+                  input.replyToBot = store
+                    .values()
+                    .some(
+                      (value) =>
+                        value.kind === "delivery" &&
+                        value.account === this.account &&
+                        value.conversation === input.conversation &&
+                        value.messageId === input.replyTo,
+                    );
+                await receive(input);
+              }
+            },
+            "im.message.recalled_v1": async (data) => {
+              if (signal.aborted) throw new Error("Host stopping");
+              const original = store
+                .values()
+                .find(
+                  (value) =>
+                    value.kind === "inbox" &&
+                    value.input.account === this.account &&
+                    value.input.conversation === data.chat_id &&
+                    value.input.messageId === data.message_id,
+                );
+              if (original?.kind === "inbox" && this.accepts(original.input))
+                await receive(feishuRecallInput(data, original.input));
+            },
+            "im.chat.member.user.added_v1": async (data) => {
+              if (signal.aborted) throw new Error("Host stopping");
+              for (const input of feishuMemberInputs(data, this.account, true))
+                if (this.accepts(input)) await receive(input);
+            },
+            "im.chat.member.user.deleted_v1": async (data) => {
+              if (signal.aborted) throw new Error("Host stopping");
+              for (const input of feishuMemberInputs(data, this.account, false))
+                if (this.accepts(input)) await receive(input);
+            },
+            "im.chat.member.user.withdrawn_v1": async (data) => {
+              if (signal.aborted) throw new Error("Host stopping");
+              for (const input of feishuMemberInputs(data, this.account, false))
+                if (this.accepts(input)) await receive(input);
+            },
+          }),
+        });
+        this.state = "listening";
+        backoff = baseBackoff;
+        if (!signal.aborted)
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      } catch (error) {
+        cleanupWs();
+        if (signal.aborted) break;
+        if (error instanceof FeishuRequestError && error.permanent) {
+          this.state = "credential-error";
+          return;
+        }
+        this.state = "retrying";
+        try {
+          await delay(backoff, undefined, { signal });
+        } catch (delayError) {
+          if (!signal.aborted) throw delayError;
+        }
+        backoff = Math.min(backoff * 2, 60_000);
+      } finally {
+        cleanupWs();
+      }
     }
+    this.state = "stopped";
   }
   async send(delivery: DeliveryRecord, signal: AbortSignal, image?: ImageData): Promise<ChannelDeliveryReceipt> {
     const token = await this.authenticate(signal);
@@ -233,7 +295,12 @@ export class FeishuAdapter implements ChannelAdapter {
       { app_id: this.settings.appId, app_secret: this.secret },
       signal,
     )) as { code?: number; tenant_access_token?: string };
-    if (auth.code !== 0 || !auth.tenant_access_token) throw new Error("Feishu authentication failed");
+    if (auth.code !== 0 || !auth.tenant_access_token) {
+      throw new FeishuRequestError(
+        "Feishu authentication failed",
+        typeof auth.code === "number" && FEISHU_PERMANENT_AUTH_CODES.has(auth.code),
+      );
+    }
     return auth.tenant_access_token;
   }
   private async get(path: string, signal: AbortSignal, token: string): Promise<unknown> {
@@ -242,7 +309,14 @@ export class FeishuAdapter implements ChannelAdapter {
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       redirect: "error",
     });
-    if (!response.ok) throw new Error("Feishu request was not confirmed");
+    if (!response.ok) {
+      throw new FeishuRequestError(
+        response.status === 401 || response.status === 403
+          ? "Feishu authentication failed"
+          : "Feishu request was not confirmed",
+        response.status === 401 || response.status === 403,
+      );
+    }
     return boundedJson(response);
   }
   private async post(path: string, body: object, signal: AbortSignal, token?: string): Promise<unknown> {
@@ -256,7 +330,14 @@ export class FeishuAdapter implements ChannelAdapter {
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       redirect: "error",
     });
-    if (!response.ok) throw new Error("Feishu request was not confirmed");
+    if (!response.ok) {
+      throw new FeishuRequestError(
+        response.status === 401 || response.status === 403
+          ? "Feishu authentication failed"
+          : "Feishu request was not confirmed",
+        response.status === 401 || response.status === 403,
+      );
+    }
     return boundedJson(response);
   }
 }

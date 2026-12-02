@@ -1,6 +1,6 @@
 import { executeRecordedRequest, requestEndpoint } from "@sortedyuan/may/core";
 import type { Message, Model, ModelEvent, ModelRequest, ModelStreamOptions } from "@sortedyuan/may/core";
-import { parseRetryAfterMs } from "../http.js";
+import { normalizeBaseURL, parseRetryAfterMs } from "../http.js";
 import { toAnthropicRequestParts, toAnthropicThinking, toAnthropicTools } from "./convert.js";
 import { AnthropicApiError } from "./errors.js";
 import type { AnthropicMessagesRequest, AnthropicReasoningEffort, AnthropicThinkingConfig } from "./protocol.js";
@@ -100,7 +100,7 @@ export class AnthropicModel implements Model {
         ? options.promptCaching
         : { ...options.promptCaching };
     this.model = options.model;
-    this.baseURL = (options.baseURL ?? "https://api.anthropic.com").replace(/\/+$/, "");
+    this.baseURL = normalizeBaseURL(options.baseURL ?? "https://api.anthropic.com");
     this.apiVersion = options.apiVersion ?? "2023-06-01";
     this.maxTokens = maxTokens;
     this.thinking = cloneThinking(options.thinking);

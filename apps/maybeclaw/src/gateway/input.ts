@@ -35,6 +35,7 @@ export interface GatewayInputOwner extends Pick<
   | "status"
   | "messages"
   | "resolveApproval"
+  | "reconcileApproval"
   | "isAdmin"
   | "stop"
 > {
@@ -231,6 +232,9 @@ export async function processInput(
   if (["/status", "/result", "/cancel"].includes(words[0] ?? "") && words[1]) {
     selected ??= this.store.get<GatewayTask>("tasks", words[1])?.sessionId;
   }
+  if (words[0] === "/approval" && words[1] === "reconcile" && words[2]) {
+    selected ??= this.store.get<GatewayApproval>("approvals", words[2])?.sessionId;
+  }
   const reply = input.entry && input.replyTo ? this.repository.platformMessage(input.entry, input.replyTo) : undefined;
   selected ??=
     reply?.sessionId ??
@@ -271,6 +275,15 @@ export async function processInput(
             : "allow",
     );
     return { text: "审批已处理。", sessionId: session.id };
+  }
+  if (command === "/approval") {
+    if (words[1] !== "reconcile" || !words[2] || !words[3])
+      throw new Error("用法：/approval reconcile <ID> <allowed|denied|expired|cancelled>");
+    const status = words[3];
+    if (status !== "allowed" && status !== "denied" && status !== "expired" && status !== "cancelled")
+      throw new Error("审批核对状态必须为 allowed、denied、expired 或 cancelled。");
+    const updated = this.reconcileApproval(words[2], actor, status);
+    return { text: `审批 ${updated.id} 已核对为 ${updated.status}。`, sessionId: session.id };
   }
   if (command === "/status" || command === "/result") {
     const tasks = this.store

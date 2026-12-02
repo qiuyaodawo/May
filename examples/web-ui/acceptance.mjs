@@ -1,24 +1,38 @@
 // Repository-only browser acceptance fixture. Uses real app hosts, never real providers.
-import { mkdtemp, mkdir, realpath, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
-import { MaybeCodeWorkspace, startMaybeCodeWebUI } from "../../apps/maybecode/dist/index.js";
-import {
-  MaybeClaw,
-  MaybeClawHost,
-  startControlServer,
-  DEFAULT_TASK_BUDGET,
-  digest,
-} from "../../apps/maybeclaw/dist/index.js";
+import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
+import { startUiServer } from "@sortedyuan/ui-client/server";
+import { webUiAssets } from "@sortedyuan/web-ui/assets";
+import { openConfiguredMaybeCode } from "../../apps/maybecode/dist/index.js";
+import { AgentGateway, GatewayHost, gatewaySettings, startGatewayServer } from "../../apps/maybeclaw/dist/index.js";
 
 const root = await realpath(await mkdtemp(join(tmpdir(), "may-browser-acceptance-")));
 const workspace = join(root, "workspace");
 await mkdir(workspace);
 await writeFile(join(workspace, "fixture.txt"), "before acceptance\n");
 const token = "public-browser-acceptance-token-not-a-secret";
+const codeConfigPath = join(root, "maybecode-config.json");
+const clawConfigPath = join(root, "maybeclaw-config.json");
+await writeFile(
+  codeConfigPath,
+  JSON.stringify(
+    {
+      defaultModel: "fixture-a",
+      providers: {
+        fixture: { adapter: "openai-responses", apiKey: "fixture-unused-key" },
+      },
+      models: {
+        "fixture-a": { provider: "fixture", model: "offline-fixture-a" },
+        "fixture-b": { provider: "fixture", model: "offline-fixture-b" },
+      },
+    },
+    null,
+    2,
+  ),
+);
 const completed = (text, toolCalls) => ({
   type: "response.completed",
   message: { role: "assistant", content: [{ type: "text", text }], ...(toolCalls ? { toolCalls } : {}) },
@@ -70,44 +84,87 @@ const model = {
     yield completed(text);
   },
 };
-const modelInfo = (profile) => ({ profile, provider: "fixture", adapter: "fixture", model: `offline-${profile}` });
+async function ensureClawConfig() {
+  try {
+    await access(clawConfigPath);
+  } catch {
+    await writeFile(
+      clawConfigPath,
+      JSON.stringify(
+        {
+          providers: {},
+          models: {},
+          apps: {
+            maybeclaw: {
+              version: 2,
+              server: { auth: { password: token } },
+              agents: [{ id: "fixture", adapter: "may", readDirectory: workspace, requestRecording: "off" }],
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+  }
+  return JSON.parse(await readFile(clawConfigPath, "utf8"));
+}
 async function start() {
-  const app = await MaybeCodeWorkspace.open({
-    workspace,
-    model,
-    modelInfo: modelInfo("fixture-a"),
-    modelProfiles: ["fixture-a", "fixture-b"].map((name) => ({
-      name,
-      ...modelInfo(name),
-      isDefault: name === "fixture-a",
-    })),
-    createModelConfiguration: (profile) => ({ model, modelInfo: modelInfo(profile) }),
-    store: new FileSessionStore(join(root, "sessions")),
-    catalog: new FileSessionCatalog(join(root, "catalog.jsonl")),
-    autoResume: true,
-    requestRecording: "off",
-  });
-  const code = await startMaybeCodeWebUI(app, { token, port: 3942 });
-  const claw = new MaybeClaw({ directory: join(root, "claw"), loadModel: () => model });
-  const spec = {
-    configPath: join(root, "fixture-config.json"),
-    modelProfile: "fixture",
-    modelFingerprint: digest("fixture"),
-    runBudget: DEFAULT_TASK_BUDGET,
-    readDirectory: workspace,
-  };
-  const host = await MaybeClawHost.start({ claw, selectSpec: async () => spec, startPaused: true });
-  const tasks = await startControlServer({ host, token, port: 3943 });
-  console.log(
-    JSON.stringify({
-      code: code.url,
-      claw: tasks.url,
-      root,
-      token,
-      note: "Disposable local fixture; no real model, channels, or user workspace.",
-    }),
+  const app = await openConfiguredMaybeCode(
+    {
+      workspace,
+      configPath: codeConfigPath,
+      dataDirectory: join(root, "code-data"),
+      autoResume: true,
+      git: false,
+      mcp: false,
+      observability: false,
+      skills: false,
+      skillDirectories: [],
+      retry: false,
+    },
+    { createModel: () => model },
   );
-  return { close: () => Promise.all([code.close(), tasks.close()]) };
+  const codeHost = new ApplicationUiHost(app, {
+    product: { id: "maybecode", title: "MaybeCode", resourceKind: "session", subtitle: "", suggestions: [] },
+  });
+  const codeAssets = new Map(await webUiAssets("MaybeCode", "session"));
+  const code = await startUiServer({
+    host: codeHost,
+    assets: codeAssets,
+    token,
+    port: 3942,
+    close: () => codeHost.close(),
+  });
+  try {
+    const clawConfig = await ensureClawConfig();
+    const gateway = new AgentGateway({
+      directory: join(root, "claw"),
+      configPath: clawConfigPath,
+      settings: gatewaySettings(clawConfig),
+    });
+    const host = await GatewayHost.start({ gateway, adapters: [], startPaused: true });
+    const tasks = await startGatewayServer({
+      gateway,
+      port: 3943,
+      status: () => host.status(),
+      close: () => host.close(),
+    });
+    console.log(
+      JSON.stringify({
+        code: code.url,
+        claw: tasks.url,
+        root,
+        token,
+        note: "Disposable local fixture; use token for MaybeCode and as the admin password for MaybeClaw.",
+      }),
+    );
+    return { close: () => Promise.all([code.close(), tasks.close()]) };
+  } catch (error) {
+    await code.close();
+    throw error;
+  }
 }
 let servers = await start();
 let commands = Promise.resolve();

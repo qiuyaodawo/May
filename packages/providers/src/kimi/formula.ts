@@ -1,4 +1,5 @@
 import { ToolUsageError, type JsonSchema, type Tool, type Usage } from "@sortedyuan/may/core";
+import { cancelResponseBody } from "../http.js";
 
 /** @experimental */
 export interface KimiFormulaToolsOptions {
@@ -57,7 +58,10 @@ export async function createKimiFormulaTools(options: KimiFormulaToolsOptions): 
   const fetchImplementation = options.fetch ?? globalThis.fetch;
   const headers = { authorization: `Bearer ${options.apiKey}`, "content-type": "application/json" };
   const response = await fetchImplementation(`${endpoint}/tools`, { headers, signal: AbortSignal.timeout(timeout) });
-  if (!response.ok) throw new KimiFormulaError("Kimi Formula tools request failed", response.status);
+  if (!response.ok) {
+    await cancelResponseBody(response);
+    throw new KimiFormulaError("Kimi Formula tools request failed", response.status);
+  }
   const definitions: unknown = record(await response.json(), "tools response").tools;
   if (!Array.isArray(definitions)) throw new KimiFormulaError("Kimi Formula tools must be an array");
   const names = new Set<string>();
@@ -96,7 +100,10 @@ export async function createKimiFormulaTools(options: KimiFormulaToolsOptions): 
             signal,
             body: JSON.stringify({ name, arguments: context.rawInput }),
           });
-          if (!result.ok) throw new KimiFormulaError("Kimi Formula execution request failed", result.status);
+          if (!result.ok) {
+            await cancelResponseBody(result);
+            throw new KimiFormulaError("Kimi Formula execution request failed", result.status);
+          }
           fiber = record(await result.json(), "fiber");
         } catch (cause) {
           if (cause instanceof KimiFormulaError) throw cause;

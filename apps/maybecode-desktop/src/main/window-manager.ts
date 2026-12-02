@@ -2,6 +2,7 @@ import { BrowserWindow, Menu, Tray, app, nativeImage, nativeTheme, screen, shell
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DesktopWindowBounds } from "../shared/types.js";
+import { createTrayIconPng } from "./tray-icon.js";
 import type { WorkspaceRegistry } from "./workspace-registry.js";
 
 export interface DesktopWindowManager {
@@ -17,6 +18,14 @@ function isExternalHttpUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function isSameAssetOrigin(rawUrl: string, assetOrigin: string): boolean {
+  try {
+    return new URL(rawUrl).origin === assetOrigin;
   } catch {
     return false;
   }
@@ -54,12 +63,22 @@ function clampBoundsToScreen(bounds: DesktopWindowBounds): DesktopWindowBounds {
 }
 
 function createTrayIcon(): Electron.NativeImage {
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
-    '<rect width="16" height="16" rx="4" fill="#4f46e5"/>' +
-    '<text x="8" y="12" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#ffffff">M</text>' +
-    "</svg>";
-  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`);
+  const isDarwin = process.platform === "darwin";
+  const image = nativeImage.createFromBuffer(createTrayIconPng({ size: 16, template: isDarwin }), {
+    width: 16,
+    height: 16,
+    scaleFactor: 1,
+  });
+  image.addRepresentation({
+    scaleFactor: 2,
+    width: 32,
+    height: 32,
+    buffer: createTrayIconPng({ size: 32, template: isDarwin }),
+  });
+  if (isDarwin) {
+    image.setTemplateImage(true);
+  }
+  return image;
 }
 
 export function createDesktopWindowManager(options: {
@@ -72,15 +91,30 @@ export function createDesktopWindowManager(options: {
   let tray: Tray | null = null;
   let quitting = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingFocusWorkspaceId: string | null = null;
+  let pendingFocusWindow: BrowserWindow | null = null;
+  let pendingFocusListener: (() => void) | null = null;
+
+  const clearPendingFocus = () => {
+    if (pendingFocusWindow && pendingFocusListener && !pendingFocusWindow.isDestroyed()) {
+      pendingFocusWindow.webContents.removeListener("did-finish-load", pendingFocusListener);
+    }
+    pendingFocusWorkspaceId = null;
+    pendingFocusWindow = null;
+    pendingFocusListener = null;
+  };
 
   const scheduleBoundsSave = (win: BrowserWindow) => {
-    if (win.isDestroyed()) return;
+    if (win.isDestroyed() || win.isMinimized()) return;
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || win.isMinimized()) return;
       const maximized = win.isMaximized();
       const raw = maximized ? win.getNormalBounds() : win.getBounds();
+      if (!Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 480 || raw.height < 420) {
+        return;
+      }
       options.registry
         .saveWindowBounds({
           x: raw.x,
@@ -158,13 +192,16 @@ export function createDesktopWindowManager(options: {
         return { action: "deny" };
       });
 
-      win.webContents.on("will-navigate", (event, url) => {
-        if (url === options.assetOrigin || url.startsWith(`${options.assetOrigin}/`)) return;
+      const guardNavigation = (event: Electron.Event, url: string) => {
+        if (isSameAssetOrigin(url, options.assetOrigin)) return;
         event.preventDefault();
         if (isExternalHttpUrl(url)) {
           shell.openExternal(url).catch(() => undefined);
         }
-      });
+      };
+
+      win.webContents.on("will-navigate", guardNavigation);
+      win.webContents.on("will-redirect", guardNavigation);
 
       win.on("resize", () => scheduleBoundsSave(win));
       win.on("move", () => scheduleBoundsSave(win));
@@ -172,7 +209,9 @@ export function createDesktopWindowManager(options: {
       win.on("unmaximize", () => scheduleBoundsSave(win));
 
       win.on("close", (event) => {
-        scheduleBoundsSave(win);
+        if (!win.isMinimized()) {
+          scheduleBoundsSave(win);
+        }
         if (!quitting && options.registry.getPreferences().closeToTray) {
           event.preventDefault();
           ensureTray();
@@ -185,6 +224,7 @@ export function createDesktopWindowManager(options: {
           clearTimeout(saveTimer);
           saveTimer = undefined;
         }
+        clearPendingFocus();
         if (mainWindow === win) mainWindow = null;
       });
 
@@ -198,9 +238,22 @@ export function createDesktopWindowManager(options: {
 
     focusWorkspace(workspaceId: string) {
       const win = manager.createOrFocus();
+      if (win.webContents.isDestroyed()) return;
+      clearPendingFocus();
       if (!win.webContents.isLoading()) {
         win.webContents.send("desktop:focus-workspace", workspaceId);
+        return;
       }
+      pendingFocusWorkspaceId = workspaceId;
+      pendingFocusWindow = win;
+      pendingFocusListener = () => {
+        const targetId = pendingFocusWorkspaceId;
+        clearPendingFocus();
+        if (targetId && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+          win.webContents.send("desktop:focus-workspace", targetId);
+        }
+      };
+      win.webContents.once("did-finish-load", pendingFocusListener);
     },
 
     broadcastRuntimeStates(states: unknown) {

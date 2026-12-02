@@ -40,7 +40,7 @@ import type {
 import type { AutoCompactionMode as MaybeCodeAutoCompactionMode } from "@sortedyuan/may/history-memory";
 import type { MaybeCodeRun } from "./delegation.js";
 import { delegationInstructions } from "./subagent-instructions.js";
-import type { SharedWorkspaceFileGuard } from "./subagent-files.js";
+import { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import type { SubagentRequestLedger } from "./subagent-budget.js";
 import type { MaybeCodeSubagentConfiguration, MaybeCodeSubagentRole, SubagentToolName } from "./subagents.js";
 import { createChildAgent } from "./subagent-child-agent.js";
@@ -135,10 +135,17 @@ export class SubagentHost {
   private readonly approvals = new Map<string, string>();
   /** @internal 持久请求索引，最新的排在前面。 */
   requests: MaybeCodeDelegationRequest[] = [];
+  private readonly fileGuard: SharedWorkspaceFileGuard;
   private closed = false;
 
   constructor(options: SubagentHostOptions) {
     this.options = options;
+    this.fileGuard =
+      options.fileGuard ??
+      new SharedWorkspaceFileGuard(
+        options.workspace,
+        omitUndefined({ execution: options.execution, fetch: options.fetch }),
+      );
     this.events = this.queue;
   }
 
@@ -420,6 +427,7 @@ export class SubagentHost {
     for (const role of this.options.configuration.roles) {
       agents[role.name] = createChildAgent(role, {
         options: this.options,
+        fileGuard: this.fileGuard,
         activeRequest: () => this.active,
         roleModel: (target) => this.roleModel(target),
         depthOf: (task) => this.depthOf(task),

@@ -36,6 +36,8 @@ type PointerListener = (event: PointerEvent) => void;
 const BRACKETED_PASTE_START = Buffer.from("\x1b[200~");
 const BRACKETED_PASTE_END = Buffer.from("\x1b[201~");
 const ESCAPE_PREFIX_TIMEOUT_MS = 25;
+const MAX_PASTE_BYTES = 4 * 1024 * 1024;
+const PASTE_IDLE_TIMEOUT_MS = 1_500;
 
 /** @experimental */
 export class NodeTerminalDriver implements TerminalWriter {
@@ -93,7 +95,13 @@ export class NodeTerminalDriver implements TerminalWriter {
     this.pointerDecoder = new TerminalEvents(this.pointerInput, this.output as Writable, { timeout: 30 });
     this.pointerDecoder.on("keypress", (key) => this.decodedInput.write(key.sequence));
     this.pointerDecoder.on("unknownSequence", (sequence) => {
-      if (!this.imageSupport.consume(sequence)) this.decodedInput.write(sequence);
+      let consumed = false;
+      try {
+        consumed = this.imageSupport.consume(sequence);
+      } catch {
+        // Ignore malformed terminal graphics probe responses.
+      }
+      if (!consumed) this.decodedInput.write(sequence);
     });
     this.pointerDecoder.on("wheel", (event) => {
       if (!this.alternateScreen) return;
@@ -115,6 +123,7 @@ export class NodeTerminalDriver implements TerminalWriter {
     this.write("\x1b[?2004h");
     this.bracketedPaste = true;
     this.started = true;
+    process.once("exit", this.handleProcessExit);
     this.imageSupport.query();
   }
 
@@ -150,6 +159,7 @@ export class NodeTerminalDriver implements TerminalWriter {
   }
 
   close(): void {
+    process.removeListener("exit", this.handleProcessExit);
     if (this.bracketedPaste) {
       this.write("\x1b[?2004l");
       this.bracketedPaste = false;
@@ -167,6 +177,37 @@ export class NodeTerminalDriver implements TerminalWriter {
     if (this.inputWasPaused) this.input.pause();
     this.input.unref?.();
     this.started = false;
+  }
+
+  private readonly handleProcessExit = (): void => {
+    this.restoreTerminalSync();
+  };
+
+  private restoreTerminalSync(): void {
+    if (this.bracketedPaste) {
+      this.bracketedPaste = false;
+      try {
+        this.write("\x1b[?2004l");
+      } catch {
+        // Output stream may already be closed during process exit.
+      }
+    }
+    if (this.alternateScreen) {
+      this.alternateScreen = false;
+      try {
+        this.write("\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[0m\x1b[?25h\x1b[?1049l");
+      } catch {
+        // Output stream may already be closed during process exit.
+      }
+    }
+    if (this.started) {
+      this.started = false;
+      try {
+        this.input.setRawMode?.(this.previousRawMode);
+      } catch {
+        // Input stream may no longer support raw mode during process exit.
+      }
+    }
   }
 
   private readonly handleKeypress = (value: string | undefined, key: NodeKey = {}): void => {
@@ -228,6 +269,7 @@ class BracketedPasteDecoder {
   private pending = Buffer.alloc(0);
   private paste = false;
   private prefixTimer: NodeJS.Timeout | undefined;
+  private pasteTimer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly onInput: (value: Buffer) => void,
@@ -236,13 +278,23 @@ class BracketedPasteDecoder {
 
   push(value: Buffer | string): void {
     this.clearPrefixTimer();
+    this.clearPasteTimer();
     const incoming = Buffer.from(value);
+    if (this.paste && incoming.length === 1 && incoming[0] === 0x03) {
+      const buffered = this.pending;
+      this.pending = Buffer.alloc(0);
+      this.paste = false;
+      if (buffered.length > 0) this.onPaste(buffered.toString("utf8"));
+      this.onInput(incoming);
+      return;
+    }
     this.pending = this.pending.length === 0 ? incoming : Buffer.concat([this.pending, incoming]);
     this.process();
   }
 
   reset(): void {
     this.clearPrefixTimer();
+    this.clearPasteTimer();
     this.pending = Buffer.alloc(0);
     this.paste = false;
   }
@@ -258,7 +310,17 @@ class BracketedPasteDecoder {
         continue;
       }
 
-      if (this.paste) return;
+      if (this.paste) {
+        if (this.pending.length >= MAX_PASTE_BYTES) {
+          const buffered = this.pending.subarray(0, MAX_PASTE_BYTES);
+          this.pending = Buffer.alloc(0);
+          this.paste = false;
+          this.onPaste(buffered.toString("utf8"));
+          return;
+        }
+        this.schedulePasteTimeout();
+        return;
+      }
       const retained = markerPrefixLength(this.pending, marker);
       const inputEnd = this.pending.length - retained;
       if (inputEnd > 0) this.onInput(this.pending.subarray(0, inputEnd));
@@ -266,6 +328,7 @@ class BracketedPasteDecoder {
       if (this.pending.length > 0) this.schedulePrefixFlush();
       return;
     }
+    if (this.paste) this.schedulePasteTimeout();
   }
 
   private emit(value: Buffer): void {
@@ -284,9 +347,27 @@ class BracketedPasteDecoder {
     this.prefixTimer.unref?.();
   }
 
+  private schedulePasteTimeout(): void {
+    this.clearPasteTimer();
+    this.pasteTimer = setTimeout(() => {
+      this.pasteTimer = undefined;
+      if (!this.paste) return;
+      const pending = this.pending;
+      this.pending = Buffer.alloc(0);
+      this.paste = false;
+      if (pending.length > 0) this.onPaste(pending.toString("utf8"));
+    }, PASTE_IDLE_TIMEOUT_MS);
+    this.pasteTimer.unref?.();
+  }
+
   private clearPrefixTimer(): void {
     if (this.prefixTimer !== undefined) clearTimeout(this.prefixTimer);
     this.prefixTimer = undefined;
+  }
+
+  private clearPasteTimer(): void {
+    if (this.pasteTimer !== undefined) clearTimeout(this.pasteTimer);
+    this.pasteTimer = undefined;
   }
 }
 

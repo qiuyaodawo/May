@@ -104,7 +104,7 @@ export class BatchSpanProcessor implements SpanProcessor {
   private exporting: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
-  private shutdownStarted = false;
+  private shutdownPromise: Promise<void> | undefined;
   private dropped = 0;
   private failures = 0;
   private timeouts = 0;
@@ -164,28 +164,30 @@ export class BatchSpanProcessor implements SpanProcessor {
 
   async forceFlush(): Promise<void> {
     this.cancelTimer();
+    const initialTimeouts = this.timeouts;
     while (this.queue.length > 0 || this.exporting !== undefined) {
       if (this.exporting === undefined) this.startExport();
       await this.exporting;
+      if (this.timeouts > initialTimeouts) break;
     }
   }
 
-  async shutdown(): Promise<void> {
-    if (this.shutdownStarted) return;
-    this.shutdownStarted = true;
-    this.closed = true;
-    await this.forceFlush();
-    try {
-      await boundedOperation(
-        Promise.resolve().then(() => this.exporter.shutdown?.()),
-        this.exportTimeoutMs,
-      );
-    } catch (error) {
-      this.failures += 1;
-      if (error instanceof ExportTimeoutError) this.timeouts += 1;
-      this.metric({ name: "may.telemetry.export_failures", kind: "counter", value: 1 });
-      reportError(this.onError, error);
-    }
+  shutdown(): Promise<void> {
+    return (this.shutdownPromise ??= (async () => {
+      this.closed = true;
+      await this.forceFlush();
+      try {
+        await boundedOperation(
+          Promise.resolve().then(() => this.exporter.shutdown?.()),
+          this.exportTimeoutMs,
+        );
+      } catch (error) {
+        this.failures += 1;
+        if (error instanceof ExportTimeoutError) this.timeouts += 1;
+        this.metric({ name: "may.telemetry.export_failures", kind: "counter", value: 1 });
+        reportError(this.onError, error);
+      }
+    })());
   }
 
   private schedule(): void {
@@ -208,6 +210,7 @@ export class BatchSpanProcessor implements SpanProcessor {
     this.queueMetric();
     if (batch.length === 0) return;
     this.exporting = Promise.resolve().then(async () => {
+      let timedOut = false;
       try {
         await boundedOperation(
           Promise.resolve().then(() => this.exporter.export(batch)),
@@ -217,17 +220,22 @@ export class BatchSpanProcessor implements SpanProcessor {
         this.failures += 1;
         this.metric({ name: "may.telemetry.export_failures", kind: "counter", value: 1 });
         if (error instanceof ExportTimeoutError) {
+          timedOut = true;
           this.timeouts += 1;
-          this.closed = true;
-          this.drop(this.queue.length);
-          this.queue.length = 0;
+          this.drop(batch.length);
           this.cancelTimer();
-          this.queueMetric();
+          if (this.closed && this.queue.length > 0) {
+            this.drop(this.queue.length);
+            this.queue.length = 0;
+            this.queueMetric();
+          }
         }
         reportError(this.onError, error);
       } finally {
         this.exporting = undefined;
-        if (this.queue.length >= this.maxExportBatchSize) {
+        if (timedOut) {
+          if (this.queue.length > 0 && !this.closed) this.schedule();
+        } else if (this.queue.length >= this.maxExportBatchSize) {
           this.startExport();
         } else if (this.queue.length > 0 && !this.closed) {
           this.schedule();

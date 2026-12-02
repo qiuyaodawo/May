@@ -95,6 +95,8 @@ export function createTranscriptReader(
     signature: string;
     node: HTMLElement;
     contextKey: string;
+    forkButton?: { readonly button: HTMLButtonElement; readonly available: boolean };
+    changesButton?: HTMLButtonElement;
   }
   const nodes = new Map<string, BlockNodeEntry>();
   const groups = new Map<
@@ -233,7 +235,9 @@ export function createTranscriptReader(
       list.push(block);
       grouped.set(key, list);
     }
-    const contextKey = `${state.connection}:${state.busy}:${state.selecting}:${snapshot?.commands?.length ?? 0}:${(snapshot?.commands ?? []).join(",")}:${JSON.stringify([snapshot?.forkPoints, snapshot?.checkpoints])}`;
+    const hasChangesView = snapshot?.commands.includes("changes.view") ?? false;
+    const hasSessionFork = snapshot?.commands.includes("session.fork") ?? false;
+    const actionsDisabled = state.connection !== "connected" || state.busy || state.selecting;
     const activeIds = new Set<string>();
     let groupIndex = 0;
     for (const [key, list] of grouped) {
@@ -276,7 +280,12 @@ export function createTranscriptReader(
         activeIds.add(block.id);
         let entry = nodes.get(block.id);
         const signature = currentSignatures.get(block.id) ?? JSON.stringify(block);
-        if (!entry || entry.contextKey !== contextKey || entry.signature !== signature) {
+        const point =
+          block.kind === "assistant" && block.runId
+            ? snapshot?.forkPoints?.find((item) => item.sessionId === snapshot.selectedId && item.blockId === block.id)
+            : undefined;
+        const blockContextKey = block.kind === "assistant" ? JSON.stringify(point ?? null) : "";
+        if (!entry || entry.contextKey !== blockContextKey || entry.signature !== signature) {
           // 保持简明内容，详细数据展示在检查器中
           const { presentation: _presentation, ...withoutPresentation } = block;
           const compact: UiBlock =
@@ -295,12 +304,8 @@ export function createTranscriptReader(
             command: client.command.bind(client),
             readMedia: client.readMedia.bind(client),
           });
-          const point =
-            block.kind === "assistant" && block.runId
-              ? snapshot?.forkPoints?.find(
-                  (item) => item.sessionId === snapshot.selectedId && item.blockId === block.id,
-                )
-              : undefined;
+          let forkButton: { readonly button: HTMLButtonElement; readonly available: boolean } | undefined;
+          let changesButton: HTMLButtonElement | undefined;
           if (point && versions) {
             const footer = element("div", "reply-version-actions");
             if (point.branch || point.commit)
@@ -312,19 +317,12 @@ export function createTranscriptReader(
                 ),
               );
             const fork = button("创建分支", () => versions.fork(point), "text-button");
-            fork.disabled =
-              !point.available ||
-              state.connection !== "connected" ||
-              state.busy ||
-              state.selecting ||
-              !snapshot?.commands.includes("session.fork");
             fork.title = point.reason ?? "从这次完整回复继续";
+            forkButton = { button: fork, available: point.available };
             footer.append(fork);
-            if (snapshot?.commands.includes("changes.view")) {
-              const changes = button("本轮文件变化", () => versions.changes(point.runId), "text-button");
-              changes.disabled = state.busy || state.selecting || state.connection !== "connected";
-              footer.append(changes);
-            }
+            const changes = button("本轮文件变化", () => versions.changes(point.runId), "text-button");
+            changesButton = changes;
+            footer.append(changes);
             node.append(footer);
           }
           if (block.kind === "tool") {
@@ -348,8 +346,21 @@ export function createTranscriptReader(
             else node.append(action);
           }
           if (entry) entry.node.replaceWith(node);
-          entry = { signature, node, contextKey };
+          entry = {
+            signature,
+            node,
+            contextKey: blockContextKey,
+            ...(forkButton ? { forkButton } : {}),
+            ...(changesButton ? { changesButton } : {}),
+          };
           nodes.set(block.id, entry);
+        }
+        if (entry.forkButton) {
+          entry.forkButton.button.disabled = !entry.forkButton.available || actionsDisabled || !hasSessionFork;
+        }
+        if (entry.changesButton) {
+          entry.changesButton.hidden = !hasChangesView;
+          entry.changesButton.disabled = actionsDisabled;
         }
         if (block.kind === "tool")
           entry.node.querySelector("details")!.open = toolOpen.get(block.id) ?? defaultExpanded;

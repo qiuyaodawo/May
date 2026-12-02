@@ -69,7 +69,7 @@ export function bundleFrom(snapshot: WorkspacePatchSnapshot): TeamPatchBundle {
   const conflicts: TeamPatchConflict[] = [];
   const aliases = new Map<string, string>();
   for (const [path, candidates] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-    const alias = process.platform === "win32" ? path.toLowerCase() : path;
+    const alias = process.platform === "win32" || process.platform === "darwin" ? path.toLowerCase() : path;
     if (aliases.has(alias) && aliases.get(alias) !== path) throw new Error("Patch contains filesystem path aliases");
     aliases.set(alias, path);
     if (candidates.length === 1) files.push(candidates[0]!);

@@ -12,9 +12,10 @@ Real applications require a private control token entered into the connection di
 ## Real-host browser acceptance fixture
 
 After `pnpm build`, run `node examples/web-ui/acceptance.mjs` from the repository root.
-It starts real MaybeCode and MaybeClaw hosts at ports 3942 and 3943, backed by a
+It starts real MaybeCode and MaybeClaw v2 hosts at ports 3942 and 3943, backed by a
 scripted model and newly created temporary data. It never loads your model config,
-task queue, channels or workspace. Enter the printed public fixture token manually.
+task queue, channels or workspace. Enter the printed public fixture token in MaybeCode's
+connection dialog and as the administrator password in MaybeClaw's login dialog.
 
 - `审批`: MaybeCode requests permission to write the temporary `fixture.txt`.
 - `读取`: reads that fixture; `慢速` / `长文`: streaming and scroll checks.
@@ -33,7 +34,8 @@ through the real provider adapter. It can incur charges. It creates synthetic
 files and separate session/task stores, loads no MCP or Skills, and starts no
 message channels. The shared ceiling is 12 model requests, with a 2,048-token
 output limit per request and a 120-second limit per run; retries are not enabled.
-Enter `public-live-acceptance-token-disposable-only` in the local connection dialog.
+Enter `public-live-acceptance-token-disposable-only` in MaybeCode's connection dialog
+and as the administrator password in MaybeClaw's login dialog.
 This public token is only for the short-lived acceptance host; stop it after use.
 
 Inspect `acceptance-audit.json` under the printed temporary directory for request

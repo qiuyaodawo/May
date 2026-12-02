@@ -109,7 +109,7 @@ export function nodeEvalCommand(command: NodeEvalCommand): EvalCommand {
     throw new TypeError("Node evaluation script must be an absolute path");
   if (typeof command.cwd !== "string" || !isAbsolute(command.cwd) || command.cwd.includes("\0"))
     throw new TypeError("Node evaluation cwd must be an absolute path");
-  if (Object.keys(command.env ?? {}).some((key) => /^NODE_(OPTIONS|PATH)$/iu.test(key)))
+  if (Object.keys(command.env ?? {}).some((key) => /^(?:NODE_|LD_|DYLD_|OPENSSL_)/iu.test(key)))
     throw new TypeError("Node evaluation environment cannot override Node runtime options");
   return {
     executable: process.execPath,

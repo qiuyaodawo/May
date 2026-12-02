@@ -456,6 +456,7 @@ export class May implements AgentRuntime {
     let pendingTools:
       | {
           closed?: boolean;
+          appendAttempted?: boolean;
           readonly step: number;
           readonly calls: readonly ToolCall[];
           readonly outcomes: Array<ToolExecutionOutcome | undefined>;
@@ -754,11 +755,13 @@ export class May implements AgentRuntime {
             "may.context.message_count": outcomes.length,
           },
           signal,
-          () =>
-            this.context.append(
+          () => {
+            if (pendingTools !== undefined) pendingTools.appendAttempted = true;
+            return this.context.append(
               outcomes.map((outcome) => outcome.message),
               { runId, step },
-            ),
+            );
+          },
         );
         emitToolOutcomes(step, outcomes, emit);
         for (const outcome of outcomes) {
@@ -818,22 +821,20 @@ export class May implements AgentRuntime {
             emit({ type: "run.failed", error: serializeError(failure) });
             throw failure;
           }
+          if (pendingTools.appendAttempted === true) {
+            this.unsafeToReuse = true;
+            const failure = new RunCheckpointError(error);
+            emit({ type: "run.failed", error: serializeError(failure) });
+            throw failure;
+          }
           const outcomes = pendingTools.calls.map(
             (call, index) =>
               pendingTools!.outcomes[index] ??
               createSkippedToolOutcome(call, new FatalToolExecutionError(String(error))),
           );
           try {
-            const snapshot = await this.context.snapshot();
-            const assistantIndex = snapshot.messages.map((message) => message.role).lastIndexOf("assistant");
-            const existing = new Set(
-              snapshot.messages
-                .slice(assistantIndex + 1)
-                .filter((message) => message.role === "tool")
-                .map((message) => message.toolCallId),
-            );
             await this.context.append(
-              outcomes.filter((outcome) => !existing.has(outcome.call.id)).map((outcome) => outcome.message),
+              outcomes.map((outcome) => outcome.message),
               { runId, step: pendingTools.step },
             );
             emitToolOutcomes(pendingTools.step, outcomes, emit);
@@ -866,6 +867,13 @@ export class May implements AgentRuntime {
         const reason = toReason(signal.reason);
 
         if (pendingTools !== undefined) {
+          if (pendingTools.appendAttempted === true) {
+            this.unsafeToReuse = true;
+            pendingTools = undefined;
+            const failure = new RunCheckpointError(error);
+            emit({ type: "run.failed", error: serializeError(failure) });
+            throw failure;
+          }
           const settledOutcomes = pendingTools.outcomes.filter(
             (outcome): outcome is ToolExecutionOutcome => outcome !== undefined,
           );
@@ -878,6 +886,7 @@ export class May implements AgentRuntime {
               { runId, step: pendingTools.step },
             );
           } catch (contextError) {
+            this.unsafeToReuse = true;
             emitToolOutcomes(pendingTools.step, cancellationOutcomes, emit);
             pendingTools = undefined;
             emit({ type: "run.failed", error: serializeError(contextError) });

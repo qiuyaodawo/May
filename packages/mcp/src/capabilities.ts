@@ -194,83 +194,99 @@ export class McpCapabilities {
     this.require("resources");
     if (this.catalog?.capabilities.resources?.subscribe !== true)
       this.invalid("resource subscriptions are not supported", "MCP_CAPABILITY_UNSUPPORTED");
+    let created: Watch | undefined;
     // Serialize legacy per-URI refcounts, but never tool execution or UI responses.
-    return this.watchChanges.run(() =>
-      this.run("resources/subscribe", options, async (request) => {
-        if (this.closed || this.watchCount >= 64)
-          this.invalid("resource subscription limit reached or connection closed");
-        const modern = this.client.getProtocolEra() === "modern";
-        const existing = this.watches.get(uri);
-        let remote = this.remoteWatches.get(uri);
-        if (modern && existing === undefined) {
-          // A caller owns its handle, not other handles sharing the remote URI stream.
-          // Relay cancellation only during acknowledgement, then detach it.
-          const opening = new AbortController();
-          const abortOpening = () => opening.abort(request.signal?.reason);
-          if (request.signal?.aborted) abortOpening();
-          request.signal?.addEventListener("abort", abortOpening, { once: true });
+    return this.watchChanges
+      .run(() =>
+        this.run("resources/subscribe", options, async (request) => {
+          if (this.closed || this.watchCount >= 64)
+            this.invalid("resource subscription limit reached or connection closed");
+          const modern = this.client.getProtocolEra() === "modern";
+          const existing = this.watches.get(uri);
+          let remote = this.remoteWatches.get(uri);
+          if (modern && existing === undefined) {
+            // A caller owns its handle, not other handles sharing the remote URI stream.
+            // Relay cancellation only during acknowledgement, then detach it.
+            const opening = new AbortController();
+            const abortOpening = () => opening.abort(request.signal?.reason);
+            if (request.signal?.aborted) abortOpening();
+            request.signal?.addEventListener("abort", abortOpening, { once: true });
+            try {
+              remote = await this.client.listen(
+                { resourceSubscriptions: [uri] },
+                { ...request, signal: opening.signal },
+              );
+            } finally {
+              request.signal?.removeEventListener("abort", abortOpening);
+            }
+          }
+          if (remote !== undefined && !remote.honoredFilter.resourceSubscriptions?.includes(uri)) {
+            await remote.close();
+            this.invalid("server did not accept resource subscription", "MCP_CAPABILITY_UNSUPPORTED");
+          }
+          if (!modern && existing === undefined) await this.client.subscribeResource({ uri }, request);
+          const queue = new AsyncEventQueue<{ type: "updated"; serverId: string; uri: string }>({
+            maxBufferedValues: 32,
+            isDroppable: () => true,
+          });
+          let resolveClosed!: (reason: "local" | "remote" | "connection-closed") => void;
+          const closed = new Promise<"local" | "remote" | "connection-closed">((resolve) => {
+            resolveClosed = resolve;
+          });
+          let ended = false;
+          let closePromise: Promise<void> | undefined;
+          const abort = () => {
+            this.own(watch.close());
+          };
+          const watch: Watch = {
+            push: () => {
+              if (!ended) queue.push({ type: "updated", serverId: this.server.id, uri });
+            },
+            finish: (reason) => {
+              if (ended) return;
+              ended = true;
+              options.signal?.removeEventListener("abort", abort);
+              this.watches.get(uri)?.delete(watch);
+              if (this.watches.get(uri)?.size === 0) this.watches.delete(uri);
+              this.watchCount--;
+              queue.close();
+              resolveClosed(reason);
+            },
+            close: () => {
+              closePromise ??= this.endWatch(uri, watch);
+              return closePromise;
+            },
+          };
+          const watchers = existing ?? new Set<Watch>();
+          watchers.add(watch);
+          this.watches.set(uri, watchers);
+          this.watchCount++;
+          created = watch;
+          options.signal?.addEventListener("abort", abort, { once: true });
+          if (remote !== undefined && existing === undefined) {
+            this.remoteWatches.set(uri, remote);
+            this.own(
+              remote.closed.then(() => {
+                if (this.remoteWatches.get(uri) !== remote) return;
+                this.remoteWatches.delete(uri);
+                for (const watcher of [...(this.watches.get(uri) ?? [])]) watcher.finish("remote");
+              }),
+            );
+          }
+          if (options.signal?.aborted || this.closed) this.own(watch.close());
+          return { serverId: this.server.id, uri, events: queue, closed, close: watch.close };
+        }),
+      )
+      .catch(async (error: unknown) => {
+        if (created !== undefined) {
           try {
-            remote = await this.client.listen({ resourceSubscriptions: [uri] }, { ...request, signal: opening.signal });
-          } finally {
-            request.signal?.removeEventListener("abort", abortOpening);
+            await created.close();
+          } catch {
+            // Preserve the original subscribe error after best-effort rollback.
           }
         }
-        if (remote !== undefined && !remote.honoredFilter.resourceSubscriptions?.includes(uri)) {
-          await remote.close();
-          this.invalid("server did not accept resource subscription", "MCP_CAPABILITY_UNSUPPORTED");
-        }
-        if (!modern && existing === undefined) await this.client.subscribeResource({ uri }, request);
-        const queue = new AsyncEventQueue<{ type: "updated"; serverId: string; uri: string }>({
-          maxBufferedValues: 32,
-          isDroppable: () => true,
-        });
-        let resolveClosed!: (reason: "local" | "remote" | "connection-closed") => void;
-        const closed = new Promise<"local" | "remote" | "connection-closed">((resolve) => {
-          resolveClosed = resolve;
-        });
-        let ended = false;
-        let closePromise: Promise<void> | undefined;
-        const abort = () => {
-          this.own(watch.close());
-        };
-        const watch: Watch = {
-          push: () => {
-            if (!ended) queue.push({ type: "updated", serverId: this.server.id, uri });
-          },
-          finish: (reason) => {
-            if (ended) return;
-            ended = true;
-            options.signal?.removeEventListener("abort", abort);
-            this.watches.get(uri)?.delete(watch);
-            if (this.watches.get(uri)?.size === 0) this.watches.delete(uri);
-            this.watchCount--;
-            queue.close();
-            resolveClosed(reason);
-          },
-          close: () => {
-            closePromise ??= this.endWatch(uri, watch);
-            return closePromise;
-          },
-        };
-        const watchers = existing ?? new Set<Watch>();
-        watchers.add(watch);
-        this.watches.set(uri, watchers);
-        this.watchCount++;
-        options.signal?.addEventListener("abort", abort, { once: true });
-        if (remote !== undefined && existing === undefined) {
-          this.remoteWatches.set(uri, remote);
-          this.own(
-            remote.closed.then(() => {
-              if (this.remoteWatches.get(uri) !== remote) return;
-              this.remoteWatches.delete(uri);
-              for (const watcher of [...(this.watches.get(uri) ?? [])]) watcher.finish("remote");
-            }),
-          );
-        }
-        if (options.signal?.aborted || this.closed) this.own(watch.close());
-        return { serverId: this.server.id, uri, events: queue, closed, close: watch.close };
-      }),
-    );
+        throw error;
+      });
   }
 
   close(): Promise<void> {

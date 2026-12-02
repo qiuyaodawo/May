@@ -60,15 +60,18 @@ jobs:
           else
             pnpm baselines:check
           fi
+      - name: Check file size limit
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
+        run: pnpm file-size:check
       - name: Check formatting
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
         run: pnpm format:check
       - name: Check bilingual documentation structure and section confirmations
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
         run: pnpm docs:check
-      - name: Test documentation, baseline, leak guard, and package dependency checks
+      - name: Test documentation, baseline, leak guard, examples, and package dependency checks
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
-        run: node scripts/run-node-tests.mjs scripts/document-pair.test.mjs scripts/package-consumer-deps.test.mjs scripts/check-baseline-growth.test.mjs scripts/test-leak-guard.test.mjs
+        run: node scripts/run-node-tests.mjs scripts/document-pair.test.mjs scripts/package-consumer-deps.test.mjs scripts/check-baseline-growth.test.mjs scripts/test-leak-guard.test.mjs scripts/examples-smoke.test.mjs
       - name: Install Chromium for browser tests
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
         run: pnpm --filter @sortedyuan/web-ui exec playwright install --with-deps chromium
@@ -78,6 +81,17 @@ jobs:
       - name: Run MCP Apps browser isolation tests
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
         run: pnpm --filter @sortedyuan/mcp test:browser
+      - name: Run MaybeCode browser tests
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
+        run: pnpm --filter @sortedyuan/maybecode test:browser
+      - name: Run MaybeClaw browser tests
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
+        run: pnpm --filter @sortedyuan/maybeclaw test:browser
+      - name: Run MaybeCode Desktop browser tests
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 }}
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" pnpm --filter @sortedyuan/maybecode-desktop test:browser
       - name: Run offline tests
         if: ${{ github.event_name != 'workflow_dispatch' || matrix.os != 'windows-latest' }}
         run: pnpm test

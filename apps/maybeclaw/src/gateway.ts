@@ -351,6 +351,7 @@ export class AgentGateway {
       status: this.status.bind(this),
       messages: this.messages.bind(this),
       resolveApproval: this.resolveApproval.bind(this),
+      reconcileApproval: this.reconcileApproval.bind(this),
       isAdmin: this.isAdmin.bind(this),
       stop: this.stop.bind(this),
       requireAdmin: this.requireAdmin.bind(this),
@@ -509,6 +510,9 @@ export class AgentGateway {
   async resolveApproval(id: string, actor: GatewayActor, decision: ApprovalDecision): Promise<void> {
     return approvals.resolveApproval.call(this.approvalOwner(), id, actor, decision);
   }
+  reconcileApproval(id: string, actor: GatewayActor, status: approvals.ApprovalReconcileStatus): GatewayApproval {
+    return approvals.reconcileApproval.call(this.approvalOwner(), id, actor, status);
+  }
   private cancelApprovals(taskId: string): void {
     approvals.cancelApprovals.call(this.approvalOwner(), taskId);
   }
@@ -525,6 +529,7 @@ export class AgentGateway {
       session: this.session.bind(this),
       canAccess: this.canAccess.bind(this),
       changed: this.changed.bind(this),
+      requireOperator: this.requireOperator.bind(this),
       requireAdmin: this.requireAdmin.bind(this),
       authorizeAgent: this.authorizeAgent.bind(this),
       binding: this.binding.bind(this),

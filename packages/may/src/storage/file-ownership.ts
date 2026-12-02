@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { lstat, open, readFile, type FileHandle } from "node:fs/promises";
 import { dirname } from "node:path";
 import { hostname } from "node:os";
@@ -26,7 +26,17 @@ export async function acquireFileLock(path: string): Promise<FileLock> {
   const file = await open(path, constants.O_CREAT | constants.O_RDWR | noFollow, 0o600);
   let locked = false;
   try {
-    if (!(await file.stat()).isFile()) throw new Error(`Lock path is not a regular file: ${path}`);
+    const info = await file.stat({ bigint: true });
+    const current = await lstat(path, { bigint: true });
+    if (
+      !info.isFile() ||
+      !current.isFile() ||
+      current.isSymbolicLink() ||
+      info.dev !== current.dev ||
+      info.ino !== current.ino
+    ) {
+      throw new Error(`Lock path must be an unchanged regular file without symbolic links: ${path}`);
+    }
     locked = tryLock(file.fd, 0, 0, { shared: false });
     if (!locked) {
       throw Object.assign(new Error(`Lock is held by another owner: ${path}${await describeOwner(path)}`), {
@@ -82,7 +92,17 @@ export function acquireFileLockSync(path: string): FileLockSync {
   const file = openSync(path, constants.O_CREAT | constants.O_RDWR | noFollow, 0o600);
   let locked = false;
   try {
-    if (!fstatSync(file).isFile()) throw new Error(`Lock path is not a regular file: ${path}`);
+    const info = fstatSync(file, { bigint: true });
+    const current = lstatSync(path, { bigint: true });
+    if (
+      !info.isFile() ||
+      !current.isFile() ||
+      current.isSymbolicLink() ||
+      info.dev !== current.dev ||
+      info.ino !== current.ino
+    ) {
+      throw new Error(`Lock path must be an unchanged regular file without symbolic links: ${path}`);
+    }
     locked = tryLock(file, 0, 0, { shared: false });
     if (!locked) {
       throw Object.assign(new Error(`Lock is held by another owner: ${path}${describeOwnerSync(path)}`), {

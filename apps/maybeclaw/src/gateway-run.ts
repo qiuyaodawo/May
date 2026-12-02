@@ -8,6 +8,7 @@ import { omitUndefined } from "@sortedyuan/may/core";
 import type { Server } from "node:http";
 import { inspectGatewaySetup, startGatewaySetup } from "./gateway-setup.js";
 import { parse, uiCommand, type Command } from "./gateway-command-line.js";
+import { formatLiteralTaskInput } from "./gateway-input.js";
 import { remote } from "./gateway-remote.js";
 import { AgentGateway } from "./gateway.js";
 import { GatewayHost } from "./gateway-host.js";
@@ -62,6 +63,7 @@ async function runGatewayService(
       channels: host.status().channels,
     });
   }
+  const openTarget = deps.openUrl ?? open;
   try {
     if ((await inspectGatewaySetup(path)).needsSetup) {
       setup = await startGatewaySetup({ path, ...omitUndefined({ port: command.port }), activate });
@@ -70,11 +72,11 @@ async function runGatewayService(
         initializationFile: setup.launchPath,
         message: "请在本机浏览器打开初始化文件，设置管理员密码。",
       });
-      if (launch.openBrowser && !command.noOpen && !signal.aborted) await open(setup.url);
+      if (launch.openBrowser && !command.noOpen && !signal.aborted) await openTarget(setup.launchPath);
       if (!signal.aborted) await Promise.race([setup.completed, aborted]);
     } else {
       await activate();
-      if (launch.openBrowser && !command.noOpen && !signal.aborted) await open(server!.url);
+      if (launch.openBrowser && !command.noOpen && !signal.aborted) await openTarget(server!.url);
     }
     if (!signal.aborted) await aborted;
     return 0;
@@ -158,7 +160,7 @@ export async function runGatewayCommand(
       }
       if (command.object === "task" && command.action === "submit") {
         const receipt = await gateway.handle(
-          command.agents[0] ? `@${command.agents[0]} -- ${command.value}` : command.value!,
+          formatLiteralTaskInput(command.value ?? "", command.agents[0]),
           controlActor,
           { requestId: `cli:${command.requestId ?? randomUUID()}`, sessionId: command.session! },
         );

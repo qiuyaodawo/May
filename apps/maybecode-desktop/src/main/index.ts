@@ -45,16 +45,21 @@ if (!singleInstance) {
     if (cleanupStarted) return;
     cleanupStarted = true;
     event.preventDefault();
-    Promise.resolve()
-      .then(async () => {
-        windowManager?.destroyTray();
-        await monitor?.stopAll();
-        attachManager?.clear();
-        await supervisor?.stopAll();
-        await assetServer?.close();
-      })
+    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    const shutdownWork = Promise.resolve().then(async () => {
+      windowManager?.destroyTray();
+      await monitor?.stopAll();
+      attachManager?.clear();
+      await supervisor?.stopAll();
+      await assetServer?.close();
+    });
+    const deadline = new Promise<void>((resolveDeadline) => {
+      deadlineTimer = setTimeout(resolveDeadline, 8_000);
+    });
+    Promise.race([shutdownWork, deadline])
       .catch(() => undefined)
       .finally(() => {
+        if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
         app.exit(0);
       });
   });

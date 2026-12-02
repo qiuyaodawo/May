@@ -35,7 +35,8 @@ implementation when selected; image codecs and Web server assets load when used.
   `src/` and test files under `test/` in every workspace package and app (including typed async/exhaustiveness checks, anti-pattern rules, and the shrinking baseline `scripts/eslint-ban-hacks-baseline.json`).
   ESLint uses TypeScript 5.9; `tsc -b` uses TypeScript 7. CI runs lint on Ubuntu with Node.js 24.
 - `pnpm boundaries:check` runs `scripts/check-boundaries.mjs` to enforce the 5-layer workspace dependency matrix, public `exports` boundaries, intra-package submodule encapsulation, and zero runtime value cycles (freezing legacy test escapes and type-only cycles in the shrinking `scripts/boundaries-baseline.json`).
-- `pnpm baselines:check` validates the integrity of `scripts/boundaries-baseline.json` and `scripts/eslint-ban-hacks-baseline.json`; PR CI additionally diffs against the base commit so neither baseline can grow.
+- `pnpm baselines:check` validates the integrity of `scripts/boundaries-baseline.json`, `scripts/eslint-ban-hacks-baseline.json`, and `scripts/file-size-baseline.json`; PR CI additionally diffs against the base commit so none of these baselines can grow.
+- `pnpm file-size:check` runs `node scripts/check-file-size.mjs --all` across all tracked files to enforce the 20,000-byte limit and baseline hygiene; CI runs this check on Linux with Node.js 24.
 - `pnpm format` formats the repository with Prettier (`printWidth: 120`), and
   `pnpm format:check` reports unformatted files without changing them; CI runs the
   check on Linux with Node.js 24.
@@ -95,8 +96,9 @@ Node.js 22 and 24, and Windows and macOS with Node.js 24.
 
 Each environment installs locked dependencies, builds, and runs the offline suite
 once. Manual dispatch uses the path-alias suite in the Windows job. Linux on
-Node.js 24 additionally checks documentation, Web UI resource synchronization,
-MCP Apps browser isolation, the basic example, and May, MaybeClaw, and Eval CLI
+Node.js 24 additionally checks documentation, file sizes, Web UI resource synchronization,
+MCP Apps browser isolation, MaybeCode / MaybeClaw / MaybeCode Desktop browser suites,
+example import smoke checks and the basic example, and May, MaybeClaw, and Eval CLI
 help. Browser checks install headless Chromium.
 
 Separate Linux and Windows jobs use `.node-version` and check the packed MaybeCode,

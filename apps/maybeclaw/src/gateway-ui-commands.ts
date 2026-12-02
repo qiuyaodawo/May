@@ -138,6 +138,15 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
     await host.gateway.resolveApproval(command.args.id!, controlActor, command.args.decision as ApprovalDecision);
     return {};
   }
+  if (command.name === "approval.reconcile") {
+    commandArgs(command, ["id", "status"]);
+    const status = command.args.status;
+    if (status !== "allowed" && status !== "denied" && status !== "expired" && status !== "cancelled")
+      throw new UiError(400, "审批核对状态无效。");
+    const id = command.args.id ?? "";
+    const approval = host.gateway.reconcileApproval(id, controlActor, status);
+    return { output: { title: "审批核对", text: `审批 ${approval.id} 已核对为 ${approval.status}。` } };
+  }
   if (command.name === "permission.rule.revoke") {
     commandArgs(command, ["id"]);
     const revoked = await host.gateway.revokePermissionRule(command.args.id!, controlActor);

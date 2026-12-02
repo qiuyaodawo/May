@@ -181,6 +181,14 @@ export async function startDesktopAssetServer(options: DesktopAssetServerOptions
   };
 }
 
+const PROXY_ALLOWED_RESPONSE_HEADERS = new Set<string>([
+  "content-type",
+  "content-length",
+  "content-disposition",
+  "x-accel-buffering",
+  "x-may-ui-status",
+]);
+
 function proxyToHost(
   req: IncomingMessage,
   res: ServerResponse,
@@ -196,6 +204,18 @@ function proxyToHost(
   if (typeof req.headers["content-type"] === "string") headers["content-type"] = req.headers["content-type"];
   if (typeof req.headers.accept === "string") headers.accept = req.headers.accept;
 
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    activeProxies.delete(abort);
+  };
+  const abort = () => {
+    cleanup();
+    if (!upstream.destroyed) upstream.destroy();
+    if (!res.destroyed) res.destroy();
+  };
+
   const upstream = httpRequest(
     {
       protocol: upstreamUrl.protocol,
@@ -206,16 +226,37 @@ function proxyToHost(
       headers,
     },
     (upstreamRes) => {
-      const responseHeaders: Record<string, string | string[]> = {
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-        "referrer-policy": "no-referrer",
-      };
+      const responseHeaders: Record<string, string | string[]> = {};
       for (const [key, value] of Object.entries(upstreamRes.headers)) {
         if (value === undefined) continue;
-        if (key === "content-security-policy" || key === "set-cookie") continue;
-        responseHeaders[key] = value;
+        const lower = key.toLowerCase();
+        if (!PROXY_ALLOWED_RESPONSE_HEADERS.has(lower)) continue;
+        responseHeaders[lower] = value;
       }
+      responseHeaders["cache-control"] = "no-store";
+      responseHeaders["x-content-type-options"] = "nosniff";
+      responseHeaders["referrer-policy"] = "no-referrer";
+
+      let upstreamEnded = false;
+      const handleUpstreamAbort = () => {
+        cleanup();
+        if (!upstreamRes.destroyed) upstreamRes.destroy();
+        if (!res.writableEnded && !res.destroyed) res.destroy();
+      };
+      upstreamRes.once("end", () => {
+        upstreamEnded = true;
+        cleanup();
+      });
+      upstreamRes.once("aborted", handleUpstreamAbort);
+      upstreamRes.once("error", handleUpstreamAbort);
+      upstreamRes.once("close", () => {
+        if (!upstreamEnded && !upstreamRes.complete) {
+          handleUpstreamAbort();
+        } else {
+          cleanup();
+        }
+      });
+
       res.writeHead(upstreamRes.statusCode ?? 502, responseHeaders);
       const contentType = upstreamRes.headers["content-type"] ?? "";
       if (contentType.includes("text/event-stream")) res.flushHeaders();
@@ -223,13 +264,6 @@ function proxyToHost(
     },
   );
 
-  const cleanup = () => {
-    activeProxies.delete(abort);
-  };
-  const abort = () => {
-    upstream.destroy();
-    if (!res.destroyed) res.destroy();
-  };
   activeProxies.add(abort);
 
   upstream.once("error", () => {
@@ -240,6 +274,18 @@ function proxyToHost(
     } else if (!res.destroyed) {
       res.destroy();
     }
+  });
+  req.once("aborted", () => {
+    cleanup();
+    if (!upstream.destroyed) upstream.destroy();
+  });
+  req.once("error", () => {
+    cleanup();
+    if (!upstream.destroyed) upstream.destroy();
+  });
+  res.once("error", () => {
+    cleanup();
+    if (!upstream.destroyed) upstream.destroy();
   });
   res.once("close", () => {
     cleanup();

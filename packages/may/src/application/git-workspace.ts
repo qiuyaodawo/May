@@ -6,6 +6,7 @@ import { simpleGit, type SimpleGit, type StatusResult } from "simple-git";
 import { createPatch, diffLines } from "diff";
 import writeFileAtomic from "write-file-atomic";
 import { omitUndefined } from "../core/index.js";
+import { canonicalizePath } from "../internal/canonical-path.js";
 import { acquireFileLock, hasErrorCode, withFileAccess, type FileLock } from "../storage/index.js";
 
 /** @experimental */
@@ -209,6 +210,8 @@ export class ProjectGitWorkspace {
     workspace: string,
     repository: string | undefined,
     commonDirectory: string,
+    directory: string,
+    worktreesRoot: string,
   ) {
     this.options = options;
     this.commonDirectory = commonDirectory;
@@ -217,14 +220,14 @@ export class ProjectGitWorkspace {
     this.autoCommit = options.autoCommit !== false;
     this.readOnly = options.readOnly === true;
     this.projectIdentity = digest(commonDirectory);
-    this.git = simpleGit({
+    this.git = createGit({
       baseDir: repository ?? workspace,
       maxConcurrentProcesses: 1,
       trimmed: true,
       config: ["core.quotepath=false"],
       allowEnvironment: ["GIT_CEILING_DIRECTORIES"],
     });
-    this.reader = simpleGit({
+    this.reader = createGit({
       baseDir: repository ?? workspace,
       binary: ["git", "--no-optional-locks"],
       maxConcurrentProcesses: 1,
@@ -232,8 +235,8 @@ export class ProjectGitWorkspace {
       config: ["core.quotepath=false"],
       allowEnvironment: ["GIT_CEILING_DIRECTORIES"],
     });
-    this.directory = join(resolve(options.dataRoot ?? join(homedir(), ".may", "git-workspaces")), this.projectId);
-    this.worktreesRoot = resolve(options.worktreesRoot ?? join(homedir(), ".may", "worktrees"));
+    this.directory = directory;
+    this.worktreesRoot = worktreesRoot;
     if (
       repository !== undefined &&
       (isWithin(repository, this.directory) || isWithin(repository, this.worktreesRoot))
@@ -245,7 +248,7 @@ export class ProjectGitWorkspace {
   static async open(options: ProjectGitWorkspaceOptions): Promise<ProjectGitWorkspace> {
     const workspace = await realpath(resolve(options.workspace));
     if (!(await lstat(workspace)).isDirectory()) throw new Error("Git workspace must be a directory");
-    const git = simpleGit({
+    const git = createGit({
       baseDir: workspace,
       maxConcurrentProcesses: 1,
       allowEnvironment: ["GIT_CEILING_DIRECTORIES"],
@@ -262,7 +265,16 @@ export class ProjectGitWorkspace {
     const identity = managed ? await repositoryIdentity(git, workspace) : undefined;
     const repository = identity?.repository;
     const commonDirectory = identity?.commonDirectory ?? workspace;
-    const value = new ProjectGitWorkspace(options, workspace, repository, commonDirectory);
+    const dataRoot = await canonicalizePath(
+      resolve(options.dataRoot ?? join(homedir(), ".may", "git-workspaces")),
+      "Git checkpoint storage",
+    );
+    const directory = join(dataRoot, digest(commonDirectory));
+    const worktreesRoot = await canonicalizePath(
+      resolve(options.worktreesRoot ?? join(homedir(), ".may", "worktrees")),
+      "Git worktrees storage",
+    );
+    const value = new ProjectGitWorkspace(options, workspace, repository, commonDirectory, directory, worktreesRoot);
     if (!value.readOnly && !options.deferInitialization) await mkdir(value.directory, { recursive: true });
     return value;
   }
@@ -673,7 +685,7 @@ export class ProjectGitWorkspace {
       await this.writeRecord("worktrees", id, record);
       try {
         await this.git.raw(["worktree", "add", "--no-guess-remote", "-b", branch, path, commit]);
-        const created = simpleGit({ baseDir: path, maxConcurrentProcesses: 1 });
+        const created = createGit({ baseDir: path, maxConcurrentProcesses: 1 });
         if (
           (await created.revparse(["--verify", "HEAD"])).trim() !== commit ||
           (await created.status()).current !== branch
@@ -730,7 +742,7 @@ export class ProjectGitWorkspace {
       const record = await this.worktree(id);
       const target = resolve(record.path);
       const expected = resolve(this.worktreesRoot, this.projectId, id);
-      if (target !== expected || !isWithin(resolve(this.worktreesRoot, this.projectId), target))
+      if (!samePath(target, expected) || !isWithin(resolve(this.worktreesRoot, this.projectId), target))
         throw new Error("Worktree path is outside its managed directory");
       if (record.status !== "ready" && record.status !== "failed")
         throw new Error("Only a ready or failed registered worktree can be deleted");
@@ -747,9 +759,9 @@ export class ProjectGitWorkspace {
       if ((await lstat(target)).isSymbolicLink()) throw new Error("Worktree path has been replaced by a symbolic link");
       const actualTarget = await realpath(target);
       const actualParent = await realpath(resolve(this.worktreesRoot, this.projectId));
-      if (!isWithin(actualParent, actualTarget) || actualTarget === actualParent)
+      if (!isWithin(actualParent, actualTarget) || samePath(actualTarget, actualParent))
         throw new Error("Resolved worktree path is outside its managed directory");
-      const git = simpleGit({ baseDir: target, maxConcurrentProcesses: 1 });
+      const git = createGit({ baseDir: target, maxConcurrentProcesses: 1 });
       if ((await realpath((await git.revparse(["--show-toplevel"])).trim())) !== actualTarget)
         throw new Error("Registered worktree identity has changed");
       const actualCommon = await realpath(resolve(target, (await git.revparse(["--git-common-dir"])).trim()));
@@ -762,7 +774,7 @@ export class ProjectGitWorkspace {
       if (sourceWorkspace !== record.sourceWorkspace || !isWithin(record.repository, sourceWorkspace)) {
         throw new GitWorkspaceConflictError("Registered source workspace identity has changed");
       }
-      const source = simpleGit({ baseDir: sourceWorkspace, maxConcurrentProcesses: 1 });
+      const source = createGit({ baseDir: sourceWorkspace, maxConcurrentProcesses: 1 });
       const sourceRoot = await realpath((await source.revparse(["--show-toplevel"])).trim());
       const sourceCommon = await realpath(
         resolve(sourceWorkspace, (await source.revparse(["--git-common-dir"])).trim()),
@@ -919,9 +931,12 @@ export class ProjectGitWorkspace {
     )
       return true;
     if (/\.(?:pem|p12|pfx|key)$/iu.test(name)) return true;
+    const fold = process.platform === "win32" || process.platform === "darwin";
+    const candidate = fold ? normalized.toLowerCase() : normalized;
     return (this.options.excludedPaths ?? []).some((value) => {
       const excluded = this.relativeFile(value).replaceAll("\\", "/").replace(/\/$/u, "");
-      return normalized === excluded || normalized.startsWith(`${excluded}/`);
+      const target = fold ? excluded.toLowerCase() : excluded;
+      return candidate === target || candidate.startsWith(`${target}/`);
     });
   }
 
@@ -1027,24 +1042,25 @@ export class ProjectGitWorkspace {
   private relativeFile(value: string): string {
     const absolute = isAbsolute(value) ? resolve(value) : resolve(this.repository ?? this.workspace, value);
     const root = this.repository ?? this.workspace;
-    if (!isWithin(root, absolute) || absolute === root)
+    if (!isWithin(root, absolute) || samePath(absolute, root))
       throw new Error("Git file path must remain inside the repository");
     return relative(root, absolute).replaceAll("\\", "/");
   }
 
   private async assertFileParents(path: string): Promise<void> {
     const absolute = resolve(this.repository!, path);
-    if (path === ".git" || path.startsWith(".git/") || path.includes("/.git/"))
-      throw new Error("Git metadata cannot be restored");
+    if (isGitMetadataPath(path)) throw new Error("Git metadata cannot be restored");
     let parent = resolve(absolute, "..");
-    while (parent !== this.repository) {
+    while (this.repository !== undefined && !samePath(parent, this.repository)) {
       if (!isWithin(this.repository!, parent)) throw new Error("File parent is outside the repository");
       if (await exists(parent)) {
         const value = await lstat(parent);
         if (value.isSymbolicLink() || !value.isDirectory())
           throw new Error("File restoration parent is not a regular directory");
       }
-      parent = resolve(parent, "..");
+      const next = resolve(parent, "..");
+      if (samePath(next, parent)) throw new Error("File parent is outside the repository");
+      parent = next;
     }
   }
 
@@ -1160,8 +1176,55 @@ function diffStatus(value: unknown): GitDiffFile["status"] {
       return "unknown";
   }
 }
+const SECRET_ENV_PATTERN = /(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|APIKEY)/iu;
+const GUARDED_GIT_ENV_KEYS = new Set(["editor", "pager", "prefix", "ssh_askpass", "visual"]);
+
+function sanitizedGitEnv(allowEnvironment: readonly string[] = []): Record<string, string> {
+  const allowed = new Set(allowEnvironment.map((name) => name.toLowerCase().trim()));
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (SECRET_ENV_PATTERN.test(key)) continue;
+    const normalized = key.toLowerCase().trim();
+    if (!allowed.has(normalized) && (normalized.startsWith("git_") || GUARDED_GIT_ENV_KEYS.has(normalized))) {
+      continue;
+    }
+    env[key] = value;
+  }
+  return env;
+}
+
+function createGit(options: Parameters<typeof simpleGit>[0]): SimpleGit {
+  const allowEnvironment =
+    typeof options === "object" && options !== null && "allowEnvironment" in options
+      ? options.allowEnvironment
+      : undefined;
+  return simpleGit(options).env(sanitizedGitEnv(allowEnvironment));
+}
+
+function isGitMetadataPath(path: string): boolean {
+  return path.split(/[\\/]/u).some((segment) => {
+    const lower = segment.toLowerCase();
+    if (lower === ".git") return true;
+    if (process.platform === "win32") {
+      if (/^\.git[. ]+$/u.test(lower)) return true;
+      if (/^git~[0-9]+$/u.test(lower)) return true;
+    }
+    return false;
+  });
+}
+
+function pathKey(value: string): string {
+  const resolved = resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function samePath(left: string, right: string): boolean {
+  return pathKey(left) === pathKey(right);
+}
+
 function isWithin(root: string, path: string): boolean {
-  const value = relative(root, path);
+  const value = relative(pathKey(root), pathKey(path));
   return value === "" || (!value.startsWith(`..${sep}`) && value !== ".." && !isAbsolute(value));
 }
 function errorMessage(error: unknown): string {

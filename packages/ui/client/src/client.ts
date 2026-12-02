@@ -306,14 +306,28 @@ export class UiClient {
         await this.refresh();
         backoff = 500;
         const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
         try {
           while (!signal.aborted) {
             const part = await reader.read();
             if (part.done) break;
-            await this.refresh();
+            buffer += decoder.decode(part.value, { stream: true });
+            const parsed = consumeSseFrames(buffer);
+            buffer = parsed.rest;
+            let needsRefresh = shouldRefreshFromFrames(parsed.frames, this.value.snapshot?.revision);
+            if (buffer.length > MAX_SSE_BUFFER_BYTES) {
+              buffer = "";
+              needsRefresh = true;
+            }
+            if (needsRefresh) {
+              await this.refresh();
+            }
           }
         } finally {
-          await reader.cancel().catch(() => {});
+          await reader.cancel().catch(() => {
+            /* Stream may already be closed. */
+          });
           reader.releaseLock();
         }
       } catch (error) {
@@ -340,4 +354,51 @@ export class UiClient {
 }
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "连接失败。";
+}
+
+const MAX_SSE_BUFFER_BYTES = 64 * 1024;
+
+function consumeSseFrames(buffer: string): { readonly frames: readonly string[]; readonly rest: string } {
+  const normalized = buffer.replace(/\r\n/gu, "\n");
+  const parts = normalized.split("\n\n");
+  const rest = parts.pop() ?? "";
+  return { frames: parts, rest };
+}
+
+function shouldRefreshFromFrames(frames: readonly string[], currentRevision: number | undefined): boolean {
+  let refresh = false;
+  for (const frame of frames) {
+    const dataLines: string[] = [];
+    let hasEvent = false;
+    for (const rawLine of frame.split("\n")) {
+      if (!rawLine || rawLine.startsWith(":")) continue;
+      if (rawLine.startsWith("event:")) {
+        hasEvent = true;
+      } else if (rawLine.startsWith("data:")) {
+        hasEvent = true;
+        dataLines.push(rawLine.slice(5).trimStart());
+      }
+    }
+    if (!hasEvent) continue;
+    if (currentRevision === undefined || dataLines.length === 0) {
+      refresh = true;
+      continue;
+    }
+    try {
+      const payload: unknown = JSON.parse(dataLines.join("\n"));
+      if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+        const revision = (payload as Record<string, unknown>).revision;
+        if (typeof revision === "number") {
+          if (revision > currentRevision) refresh = true;
+        } else {
+          refresh = true;
+        }
+      } else {
+        refresh = true;
+      }
+    } catch {
+      refresh = true;
+    }
+  }
+  return refresh;
 }

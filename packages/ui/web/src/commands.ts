@@ -201,19 +201,30 @@ export function createCommandUI(client: UiClient, composer: HTMLTextAreaElement,
       button("取消", () => respond("cancel")),
     );
     if (item.mode === "url") {
-      const url = new URL(item.url!);
-      if (url.protocol !== "https:" || url.username || url.password) throw new Error("MCP URL 无效。");
-      panel.append(element("p", "", `外部网站：${url.host}\n${url.href}`));
-      const consent = button("同意访问此网站", () => {
-        consent.remove();
-        const link = element("a", "button", "打开外部网站");
-        link.href = url.href;
-        link.target = "_blank";
-        link.rel = "noreferrer noopener";
-        actions.append(link);
-        actions.append(button("已完成网站操作，重试请求", () => respond("accept")));
-      });
-      actions.append(consent);
+      let safeUrl: URL | undefined;
+      try {
+        const rawUrl = item.url;
+        if (typeof rawUrl !== "string" || !rawUrl.trim()) throw new Error("MCP URL 无效。");
+        const parsed = new URL(item.url!);
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("MCP URL 无效。");
+        safeUrl = parsed;
+      } catch {
+        error(panel, new Error("MCP URL 无效，仅允许不含凭据的 HTTPS 地址。请拒绝或取消该请求。"));
+      }
+      if (safeUrl) {
+        const verifiedUrl = safeUrl;
+        panel.append(element("p", "", `外部网站：${verifiedUrl.host}\n${verifiedUrl.href}`));
+        const consent = button("同意访问此网站", () => {
+          consent.remove();
+          const link = element("a", "button", "打开外部网站");
+          link.href = verifiedUrl.href;
+          link.target = "_blank";
+          link.rel = "noreferrer noopener";
+          actions.append(link);
+          actions.append(button("已完成网站操作，重试请求", () => respond("accept")));
+        });
+        actions.append(consent);
+      }
     } else {
       let reviewed: string | undefined;
       const accept = button("确认发送", () => {

@@ -25,10 +25,16 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
   const store = options.store;
   const opened = new Map<string, { app: AgentApplication; context?: AgentAdapterContext; relay: Promise<void> }>();
   const opening = new Map<string, Promise<AgentApplication>>();
+  const releasing = new Map<string, Promise<void>>();
   let closed = false,
     closing: Promise<void> | undefined;
   const historyOf = (id: string) => (store.inspect ? store.inspect(id) : store.read(id));
   async function open(id: string): Promise<AgentApplication> {
+    for (;;) {
+      const activeRelease = releasing.get(id);
+      if (activeRelease === undefined) break;
+      await activeRelease.catch(() => undefined);
+    }
     if (closed) throw new Error("Agent adapter is closed");
     if (opened.has(id)) return opened.get(id)!.app;
     const pending = opening.get(id);
@@ -49,9 +55,17 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
       };
       opened.set(id, record);
       record.relay = (async () => {
-        for await (const event of app.events) record.context?.report(event);
+        for await (const event of app.events) {
+          try {
+            record.context?.report(event);
+          } catch {
+            app.cancel("Agent event persistence failed");
+          }
+        }
       })();
-      void record.relay.catch(() => app.cancel("Agent event persistence failed"));
+      record.relay.catch(() => {
+        app.cancel("Agent event persistence failed");
+      });
       return app;
     })();
     opening.set(id, work);
@@ -187,14 +201,26 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
       return (await opened.get(id)?.app.resolveApproval(requestId, decision, persistentOptions)) ?? false;
     },
     async release(id) {
+      const existingRelease = releasing.get(id);
+      if (existingRelease) return existingRelease;
       const pending = opening.get(id);
       if (pending) await pending;
+      const concurrentRelease = releasing.get(id);
+      if (concurrentRelease) return concurrentRelease;
       const item = opened.get(id);
       if (!item) return;
       if (item.context || item.app.isRunning) throw new Error("活动 Agent 对话不能释放。");
-      await item.app.close();
-      await item.relay;
       opened.delete(id);
+      const closingItem = (async () => {
+        try {
+          await item.app.close();
+          await item.relay;
+        } finally {
+          releasing.delete(id);
+        }
+      })();
+      releasing.set(id, closingItem);
+      return closingItem;
     },
     async deleteConversation(id) {
       if (!store.delete) throw new Error("Session storage does not support deletion");
@@ -215,13 +241,15 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
       closed = true;
       return (closing = (async () => {
         await Promise.allSettled(opening.values());
-        const results = await Promise.allSettled(
-          [...opened.values()].map(async (item) => {
+        const items = [...opened.values()];
+        opened.clear();
+        const results = await Promise.allSettled([
+          ...releasing.values(),
+          ...items.map(async (item) => {
             await item.app.close();
             await item.relay;
           }),
-        );
-        opened.clear();
+        ]);
         const errors = results
           .filter((result): result is PromiseRejectedResult => result.status === "rejected")
           .map((result) => result.reason);

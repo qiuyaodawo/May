@@ -46,7 +46,11 @@ export class TerminalImageSupport {
       } else if (collected === "" && flag === "t" && params[0] === 6 && params.length === 3) {
         this.consumed = true;
         const [, height, width] = params;
-        if (!width || !height || width > 256 || height > 512) throw new RangeError("Invalid terminal cell pixel size");
+        if (!width || !height || width > 256 || height > 512) {
+          this.measured = undefined;
+          this.changed();
+          return;
+        }
         this.measured = { width, height };
         this.changed();
       }

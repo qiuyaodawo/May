@@ -32,11 +32,13 @@ export class InMemorySessionCatalog implements SessionCatalog {
   }
 
   async record(summary: SessionSummary): Promise<void> {
-    const current = this.sessions.get(summary.id);
-    this.sessions.set(summary.id, mergeSummary(current, summary));
+    const valid = validateSummary(summary);
+    const current = this.sessions.get(valid.id);
+    this.sessions.set(valid.id, mergeSummary(current, valid));
   }
 
   async rename(sessionId: string, workspace: string, title: string): Promise<boolean> {
+    validateTitle(title);
     const current = this.sessions.get(sessionId);
     if (current === undefined || !sameWorkspace(current.workspace, workspace)) {
       return false;
@@ -97,13 +99,15 @@ export class FileSessionCatalog implements SessionCatalog {
     return sortSessions((await this.readNow()).filter((item) => sameWorkspace(item.workspace, workspace)));
   }
 
-  record(summary: SessionSummary): Promise<void> {
+  async record(summary: SessionSummary): Promise<void> {
+    const valid = validateSummary(summary);
     return this.enqueue(async () => {
-      await this.appendOperation({ type: "record", summary: { ...summary } });
+      await this.appendOperation({ type: "record", summary: valid });
     });
   }
 
-  rename(sessionId: string, workspace: string, title: string): Promise<boolean> {
+  async rename(sessionId: string, workspace: string, title: string): Promise<boolean> {
+    validateTitle(title);
     return this.enqueue(async () => {
       const exists = (await this.readNow()).some(
         (item) => item.id === sessionId && sameWorkspace(item.workspace, workspace),
@@ -270,7 +274,7 @@ function isCatalogOperation(value: unknown): value is CatalogOperation {
   ) {
     return false;
   }
-  return value.type === "remove" || ("title" in value && typeof value.title === "string" && value.title !== "");
+  return value.type === "remove" || ("title" in value && typeof value.title === "string" && value.title.trim() !== "");
 }
 
 /** @experimental */
@@ -300,6 +304,31 @@ function sameWorkspace(left: string, right: string): boolean {
 function normalizeWorkspace(workspace: string): string {
   const path = resolve(workspace);
   return process.platform === "win32" ? path.toLowerCase() : path;
+}
+
+function validateSummary(summary: SessionSummary): SessionSummary {
+  if (typeof summary !== "object" || summary === null) {
+    throw new TypeError("Invalid May session summary");
+  }
+  const normalized = omitUndefined({
+    id: summary.id,
+    workspace: summary.workspace,
+    createdAt: summary.createdAt,
+    lastUsedAt: summary.lastUsedAt,
+    title: summary.title,
+    preview: summary.preview,
+    turnCount: summary.turnCount,
+  });
+  if (!isSessionSummary(normalized)) {
+    throw new TypeError("Invalid May session summary");
+  }
+  return normalized;
+}
+
+function validateTitle(title: string): void {
+  if (typeof title !== "string" || title.trim() === "") {
+    throw new TypeError("Session title must be a non-empty string");
+  }
 }
 
 function isSessionSummary(value: unknown): value is SessionSummary {

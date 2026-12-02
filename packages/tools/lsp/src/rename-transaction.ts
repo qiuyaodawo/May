@@ -5,12 +5,13 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { z } from "zod";
 import {
   atomicWriteText,
+  CodingToolError,
   workspaceFileKey,
   type WorkspacePath,
   type WorkspaceFileFeedbackTicket,
   type WorkspaceFileGuard,
 } from "@sortedyuan/coding-tools";
-import { writeFileDurable } from "@sortedyuan/may/storage";
+import { hasErrorCode, writeFileDurable } from "@sortedyuan/may/storage";
 import type { FileDiagnostics, RenamePlan, RenameOutput, SymbolPosition } from "./types.js";
 import { LspProtocolError, LspRenameConflictError, LspRenameWriteError } from "./errors.js";
 import { hash, message } from "./text.js";
@@ -138,16 +139,29 @@ export class RenameTransactions {
     if ((await readdir(dirname(this.journal))).includes(this.journal.split(/[\\/]/u).at(-1)!)) {
       const journal = journalSchema.parse(JSON.parse(await readFile(this.journal, "utf8")));
       const recovered: string[] = [];
+      const skipped: string[] = [];
       for (const file of journal.files) {
-        const path = await this.files.path(file.path);
-        const content = await this.files.read(path, new AbortController().signal);
-        if (hash(content) === file.updatedHash) {
-          await atomicWriteText(path.absolute, file.original, new AbortController().signal);
-          recovered.push(path.relative);
+        try {
+          const path = await this.files.path(file.path);
+          const content = await this.files.read(path, new AbortController().signal);
+          if (hash(content) === file.updatedHash) {
+            await atomicWriteText(path.absolute, file.original, new AbortController().signal);
+            recovered.push(path.relative);
+          }
+        } catch (error) {
+          if (
+            (error instanceof CodingToolError && error.code === "CODING_TOOL_PATH_NOT_FOUND") ||
+            hasErrorCode(error, "ENOENT")
+          ) {
+            skipped.push(file.path);
+            continue;
+          }
+          throw error;
         }
       }
-      await rm(this.journal);
-      return `Recovered rename transaction: ${recovered.join(", ")}`;
+      await rm(this.journal, { force: true });
+      const base = `Recovered rename transaction: ${recovered.join(", ")}`;
+      return skipped.length > 0 ? `${base} (skipped missing: ${skipped.join(", ")})` : base;
     }
     return undefined;
   }

@@ -143,10 +143,11 @@ export function convertGeminiUsage(metadata: GeminiUsageMetadata): Usage {
   return usage;
 }
 
-function tokenCount(value: number | undefined, field: string): number | undefined {
-  if (value !== undefined && (!Number.isSafeInteger(value) || value < 0))
+function tokenCount(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isSafeInteger(value) || (value as number) < 0)
     throw new GeminiProtocolError(`${field} must be a non-negative safe integer`);
-  return value;
+  return value as number;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

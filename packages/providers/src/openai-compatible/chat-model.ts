@@ -16,6 +16,7 @@ import {
   OpenAICompatibleProtocolError,
 } from "./errors.js";
 import { parseRetryAfterMs } from "./http.js";
+import { normalizeBaseURL } from "../http.js";
 import type { OpenAICompatibleMessage, OpenAICompatibleToolDefinition } from "./protocol.js";
 import { streamOpenAICompatibleResponse } from "./stream.js";
 import { assertServerToolOrigin, serverToolOrigin, validateWebSearch, type WebSearchOptions } from "../web-search.js";
@@ -95,7 +96,7 @@ export class OpenAICompatibleChatModel implements Model {
     this.apiKey = options.apiKey;
     this.webSearch = validateWebSearch(dialect.adapter, options.webSearch);
     this.model = options.model;
-    this.baseURL = (options.baseURL ?? dialect.defaultBaseURL).replace(/\/+$/, "");
+    this.baseURL = normalizeBaseURL(options.baseURL ?? dialect.defaultBaseURL);
     this.maxOutputTokens = options.maxOutputTokens;
     this.reasoningEffort = options.reasoningEffort;
     this.fetchImplementation = options.fetch ?? globalThis.fetch;

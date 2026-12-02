@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { isAbsolute } from "node:path";
-import treeKill from "tree-kill";
+import { getEvalProcessDrainTimeoutMs, terminateEvalChildProcess } from "./process-termination.js";
 
 /** @experimental */
 export interface EvalCommand {
@@ -57,72 +57,156 @@ export function startEvalProcess(command: EvalCommand, signal: AbortSignal): Eva
     stdio: ["ignore", "pipe", "pipe"],
   });
   let finished = false;
-  let stdout = Buffer.alloc(0);
-  let stderr = Buffer.alloc(0);
   let truncated = false;
   let cancelPromise: Promise<boolean> | undefined;
-  function append(current: Buffer, chunk: Buffer) {
-    const remaining = Math.max(0, limit - current.length);
-    if (chunk.length > remaining) truncated = true;
-    return Buffer.concat([current, chunk.subarray(0, remaining)]);
+  let cancelConfirmed = true;
+  let drainTimer: ReturnType<typeof setTimeout> | undefined;
+  let drainTimedOut = false;
+  function createCollector() {
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    return {
+      append(chunk: Buffer) {
+        const remaining = limit - bytes;
+        if (remaining <= 0) {
+          if (chunk.length > 0) truncated = true;
+          return;
+        }
+        if (chunk.length > remaining) {
+          truncated = true;
+          chunks.push(chunk.subarray(0, remaining));
+          bytes += remaining;
+        } else {
+          chunks.push(chunk);
+          bytes += chunk.length;
+        }
+      },
+      text() {
+        return Buffer.concat(chunks).toString("utf8");
+      },
+    };
   }
+  const stdout = createCollector();
+  const stderr = createCollector();
   child.stdout.on("data", (chunk: Buffer) => {
-    stdout = append(stdout, chunk);
+    stdout.append(chunk);
   });
   child.stderr.on("data", (chunk: Buffer) => {
-    stderr = append(stderr, chunk);
+    stderr.append(chunk);
   });
-  const cancel = () => {
-    if (finished) return Promise.resolve(true);
-    if (cancelPromise) return cancelPromise;
-    cancelPromise = new Promise<boolean>((accept) => {
-      if (child.pid === undefined) {
-        accept(false);
-        return;
-      }
-      treeKill(child.pid, "SIGKILL", (error) => {
-        accept(error === undefined);
+  let settleOutcome: ((outcome: CommandOutcome) => void) | undefined;
+  let rejectOutcome: ((error: unknown) => void) | undefined;
+  const finishWith = (outcome: CommandOutcome) => {
+    if (finished) return;
+    finished = true;
+    if (drainTimer !== undefined) {
+      clearTimeout(drainTimer);
+      drainTimer = undefined;
+    }
+    signal.removeEventListener("abort", abort);
+    settleOutcome?.(outcome);
+  };
+  const armDrainTimer = () => {
+    if (finished || drainTimer !== undefined) return;
+    const drainMs = Math.max(1, Math.ceil(getEvalProcessDrainTimeoutMs()));
+    drainTimer = setTimeout(() => {
+      if (finished) return;
+      drainTimedOut = true;
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.unref();
+      finishWith({
+        exitCode: child.exitCode,
+        signal: child.signalCode,
+        stdout: stdout.text(),
+        stderr: stderr.text(),
+        truncated,
+        processId: child.pid ?? 0,
+        processTerminationConfirmed: false,
       });
-    });
+    }, drainMs);
+    drainTimer.unref();
+  };
+  const cancel = (): Promise<boolean> => {
+    if (finished) return Promise.resolve(cancelConfirmed && !drainTimedOut);
+    if (cancelPromise !== undefined) return cancelPromise;
+    cancelPromise = terminateEvalChildProcess(child)
+      .catch(() => false)
+      .then((confirmed) => {
+        cancelConfirmed = confirmed;
+        if (!finished) armDrainTimer();
+        return confirmed;
+      });
     return cancelPromise;
   };
   const abort = () => {
-    cancelPromise = cancel();
+    cancel().then(
+      () => undefined,
+      () => undefined,
+    );
   };
   signal.addEventListener("abort", abort, { once: true });
   if (signal.aborted) abort();
   const result = new Promise<CommandOutcome>((accept, reject) => {
+    settleOutcome = accept;
+    rejectOutcome = reject;
     child.once("error", (error) => {
+      if (finished) return;
       finished = true;
+      if (drainTimer !== undefined) {
+        clearTimeout(drainTimer);
+        drainTimer = undefined;
+      }
       signal.removeEventListener("abort", abort);
-      reject(error);
+      rejectOutcome?.(error);
     });
     child.once("close", (exitCode, exitSignal) => {
-      finished = true;
-      signal.removeEventListener("abort", abort);
-      if (child.pid === undefined) {
-        reject(new Error("Evaluation process has no identity"));
-        return;
-      }
-      accept({
-        exitCode,
-        signal: exitSignal,
-        stdout: stdout.toString("utf8"),
-        stderr: stderr.toString("utf8"),
-        truncated,
-        processId: child.pid,
-        processTerminationConfirmed: true,
-      });
+      if (finished) return;
+      const complete = (confirmed: boolean) => {
+        if (finished) return;
+        cancelConfirmed = confirmed;
+        if (child.pid === undefined) {
+          finished = true;
+          if (drainTimer !== undefined) {
+            clearTimeout(drainTimer);
+            drainTimer = undefined;
+          }
+          signal.removeEventListener("abort", abort);
+          reject(new Error("Evaluation process has no identity"));
+          return;
+        }
+        finishWith({
+          exitCode,
+          signal: exitSignal,
+          stdout: stdout.text(),
+          stderr: stderr.text(),
+          truncated,
+          processId: child.pid,
+          processTerminationConfirmed: confirmed && !drainTimedOut,
+        });
+      };
+      const pendingCancel =
+        cancelPromise ??
+        (child.pid === undefined
+          ? Promise.resolve(false)
+          : (cancelPromise = terminateEvalChildProcess(child)
+              .catch(() => false)
+              .then((confirmed) => {
+                cancelConfirmed = confirmed;
+                return confirmed;
+              })));
+      pendingCancel.then(
+        (confirmed) => complete(confirmed),
+        () => complete(false),
+      );
     });
-  }).finally(async () => {
-    await cancelPromise;
   });
   return {
     result,
     async cancel() {
-      await cancel();
-      await result;
-      return finished;
+      const confirmed = await cancel();
+      const outcome = await result.catch(() => undefined);
+      return confirmed && outcome !== undefined && outcome.processTerminationConfirmed;
     },
   };
 }

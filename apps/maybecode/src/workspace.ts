@@ -79,6 +79,7 @@ export interface MaybeCodeWorkspaceOptions extends Omit<MaybeCodeApplicationOpti
   readonly configureWorkspace?: (
     workspace: string,
   ) => Partial<MaybeCodeApplicationOptions> | Promise<Partial<MaybeCodeApplicationOptions>>;
+  readonly releaseWorkspace?: (workspace: string) => void | Promise<void>;
   readonly permissionMode?: MaybeCodePermissionMode;
   readonly delegationNotifications?: boolean;
   readonly catalog: SessionCatalog;
@@ -360,6 +361,8 @@ export class MaybeCodeWorkspace implements MaybeCodeController {
         throw new Error("Delete or move associated Sessions before deleting this worktree");
       await git.attachWorktreeSession(id, sessionId, false);
     }
+    await this.state.options.releaseWorkspace?.(tree.workspace);
+    this.state.git.delete(tree.workspace);
     await git.deleteWorktree(id);
   }
 

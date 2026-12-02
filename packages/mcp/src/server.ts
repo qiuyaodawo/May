@@ -219,13 +219,14 @@ export function createMayMcpServer(options: MayMcpServerOptions) {
         signal.throwIfAborted();
         const input = freezeToolInput(parsedInput);
         const operationId = randomUUID();
+        const scope = {
+          workspaceId,
+          principalId: trusted.id,
+          sessionId: `mcp-export:${digest(JSON.stringify([workspaceId, trusted.id]))}`,
+        };
         const context: ToolExecutionContext = {
           signal,
-          scope: {
-            workspaceId,
-            principalId: trusted.id,
-            sessionId: `mcp-export:${digest(JSON.stringify([workspaceId, trusted.id]))}`,
-          },
+          scope,
           runId: operationId,
           toolCallId: operationId,
           idempotencyKey: operationId,
@@ -245,8 +246,17 @@ export function createMayMcpServer(options: MayMcpServerOptions) {
             ]),
           ),
           execute: async (value, current) => {
-            await check(signal, "tools/call", entry.tool.name);
-            return entry.tool.execute(value, { ...current, ...context });
+            const effectiveSignal = current.signal === signal ? signal : AbortSignal.any([signal, current.signal]);
+            await check(effectiveSignal, "tools/call", entry.tool.name);
+            return entry.tool.execute(value, {
+              ...context,
+              ...current,
+              signal: effectiveSignal,
+              scope,
+              runId: operationId,
+              toolCallId: operationId,
+              idempotencyKey: operationId,
+            });
           },
         };
         try {

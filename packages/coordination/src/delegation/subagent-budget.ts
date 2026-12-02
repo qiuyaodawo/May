@@ -77,17 +77,19 @@ export class SubagentRequestLedger {
     const reservation = { totalTokens: this.reservationTokens };
     const callId = attemptCallId(options, 1);
     this.active += 1;
+    let reserved = false;
+    // 当前 attempt 已经有确定结论：已结账或已记为 unknown。
+    let concluded = false;
+    let current = callId;
     try {
       await this.budget.reserveCall(callId, reservation);
-      // 当前 attempt 已经有确定结论：已结账或已记为 unknown。
-      let concluded = false;
-      let current = callId;
+      reserved = true;
       try {
         for await (const event of events) {
           if (event.type === "retrying") {
             if (concluded) throw new Error("Model requested a retry after a completed response");
-            await this.budget.markCallUnknown(current);
             concluded = true;
+            await this.budget.markCallUnknown(current);
             // 预留失败时不改写 current，未创建的 attempt 不会被记入账本。
             const next = attemptCallId(options, event.attempt);
             try {
@@ -105,7 +107,10 @@ export class SubagentRequestLedger {
           }
           yield event;
         }
-        if (!concluded) await this.budget.markCallUnknown(current);
+        if (!concluded) {
+          concluded = true;
+          await this.budget.markCallUnknown(current);
+        }
       } catch (error) {
         if (error instanceof ModelResponseValidationError) {
           let cost = error.cost;
@@ -132,6 +137,7 @@ export class SubagentRequestLedger {
             }
           }
           if (!concluded) {
+            concluded = true;
             try {
               await this.budget.markCallUnknown(current);
             } catch (accountingError) {
@@ -140,11 +146,21 @@ export class SubagentRequestLedger {
           }
           throw failure;
         }
-        if (!concluded) await this.budget.markCallUnknown(current);
+        if (!concluded) {
+          concluded = true;
+          await this.budget.markCallUnknown(current);
+        }
         throw error;
       }
     } finally {
-      this.active -= 1;
+      try {
+        if (reserved && !concluded) {
+          concluded = true;
+          await this.budget.markCallUnknown(current);
+        }
+      } finally {
+        this.active -= 1;
+      }
     }
   }
 

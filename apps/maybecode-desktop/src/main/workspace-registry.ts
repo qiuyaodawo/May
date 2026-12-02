@@ -44,6 +44,31 @@ function clampMaxHosts(value: unknown): number {
   return Math.min(8, Math.max(1, Math.round(value)));
 }
 
+function normalizeWindowBounds(raw: unknown): DesktopWindowBounds | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const b = raw as Record<string, unknown>;
+  if (
+    typeof b.width !== "number" ||
+    !Number.isFinite(b.width) ||
+    b.width < 480 ||
+    typeof b.height !== "number" ||
+    !Number.isFinite(b.height) ||
+    b.height < 420 ||
+    (b.x !== undefined && (typeof b.x !== "number" || !Number.isFinite(b.x))) ||
+    (b.y !== undefined && (typeof b.y !== "number" || !Number.isFinite(b.y))) ||
+    (b.maximized !== undefined && typeof b.maximized !== "boolean")
+  ) {
+    return undefined;
+  }
+  return {
+    width: Math.round(b.width),
+    height: Math.round(b.height),
+    ...(typeof b.x === "number" ? { x: Math.round(b.x) } : {}),
+    ...(typeof b.y === "number" ? { y: Math.round(b.y) } : {}),
+    ...(b.maximized === true ? { maximized: true } : {}),
+  };
+}
+
 function parseUiState(raw: unknown): Record<string, string> {
   if (raw === undefined) return {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -132,33 +157,7 @@ function parseState(raw: unknown): PersistedDesktopState {
     ...(maybecodeBin === undefined ? {} : { maybecodeBin }),
   };
 
-  let windowBounds: DesktopWindowBounds | undefined;
-  if (record.windowBounds !== undefined) {
-    if (!record.windowBounds || typeof record.windowBounds !== "object" || Array.isArray(record.windowBounds)) {
-      throw new Error("配置字段 windowBounds 必须为对象。");
-    }
-    const b = record.windowBounds as Record<string, unknown>;
-    if (
-      typeof b.width !== "number" ||
-      !Number.isFinite(b.width) ||
-      b.width < 480 ||
-      typeof b.height !== "number" ||
-      !Number.isFinite(b.height) ||
-      b.height < 420 ||
-      (b.x !== undefined && (typeof b.x !== "number" || !Number.isFinite(b.x))) ||
-      (b.y !== undefined && (typeof b.y !== "number" || !Number.isFinite(b.y))) ||
-      (b.maximized !== undefined && typeof b.maximized !== "boolean")
-    ) {
-      throw new Error("配置字段 windowBounds 格式无效。");
-    }
-    windowBounds = {
-      width: Math.round(b.width),
-      height: Math.round(b.height),
-      ...(typeof b.x === "number" ? { x: Math.round(b.x) } : {}),
-      ...(typeof b.y === "number" ? { y: Math.round(b.y) } : {}),
-      ...(b.maximized === true ? { maximized: true } : {}),
-    };
-  }
+  const windowBounds = normalizeWindowBounds(record.windowBounds);
 
   const uiState = parseUiState(record.uiState);
   return {
@@ -357,7 +356,9 @@ export class WorkspaceRegistry {
   }
 
   async saveWindowBounds(bounds: DesktopWindowBounds): Promise<void> {
-    this.state = { ...this.state, windowBounds: { ...bounds } };
+    const normalized = normalizeWindowBounds(bounds);
+    if (!normalized) return;
+    this.state = { ...this.state, windowBounds: normalized };
     await this.persist();
   }
 }

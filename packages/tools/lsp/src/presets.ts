@@ -1,11 +1,16 @@
 import { createRequire } from "node:module";
-import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import which from "which";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import type { CodingExecutionEnvironment } from "@sortedyuan/coding-tools";
 import type { LanguageServerDefinition } from "./types.js";
 import { LspServerNotFoundError } from "./errors.js";
+
+function isPathInside(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
 
 /** @experimental */
 export const LANGUAGE_SERVER_PRESETS = {
@@ -49,11 +54,29 @@ export function serverDefinition(input: LanguageServerDefinition): LanguageServe
   return { ...definition, command: definition.command, languages: definition.languages, args: definition.args ?? [] };
 }
 
-async function npmScript(manifest: string, command: string): Promise<string> {
+async function npmScript(manifest: string, command: string): Promise<{ script: string; realScript: string }> {
   const value = JSON.parse(await readFile(manifest, "utf8")) as { bin?: string | Record<string, string> };
   const bin = typeof value.bin === "string" ? value.bin : value.bin?.[command];
   if (!bin) throw new LspServerNotFoundError(`No bin ${command} in ${manifest}`);
-  return resolve(dirname(manifest), bin);
+  const manifestDir = dirname(manifest);
+  const candidate = resolve(manifestDir, bin);
+  if (!isPathInside(manifestDir, candidate)) {
+    throw new LspServerNotFoundError(`Bin ${command} escapes package root in ${manifest}`);
+  }
+  const packageRoot = await realpath(manifestDir);
+  let realScript: string;
+  try {
+    realScript = await realpath(candidate);
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT")) {
+      throw new LspServerNotFoundError(`Bin ${command} target not found for ${manifest}`, { cause: error });
+    }
+    throw error;
+  }
+  if (!isPathInside(packageRoot, realScript)) {
+    throw new LspServerNotFoundError(`Bin ${command} escapes package root in ${manifest}`);
+  }
+  return { script: candidate, realScript };
 }
 
 export async function resolveServerCommand(
@@ -66,19 +89,35 @@ export async function resolveServerCommand(
   const searched: string[] = [];
   if (packageName) {
     const manifestName = `${packageName}/package.json`;
-    searched.push(join(execution.workspace, "node_modules", manifestName));
-    let manifest: string | undefined;
-    try {
-      manifest = createRequire(join(execution.workspace, "package.json")).resolve(manifestName);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
-    }
-    if (manifest) {
-      const script = await npmScript(manifest, definition.command);
-      return {
-        command: execution.isolation.mode === "host" ? process.execPath : "node",
-        args: [execution.isolation.mode === "host" ? script : execution.toEnvironmentPath(script), ...definition.args],
-      };
+    const workspaceReal = await realpath(execution.workspace);
+    const resolveStartDir = execution.isolation.mode === "host" ? dirname(workspaceReal) : workspaceReal;
+    const canProbeAncestors = execution.isolation.mode !== "host" || resolveStartDir !== workspaceReal;
+    if (canProbeAncestors) {
+      searched.push(join(resolveStartDir, "node_modules", manifestName));
+      let manifest: string | undefined;
+      try {
+        manifest = createRequire(join(resolveStartDir, "package.json")).resolve(manifestName);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") throw error;
+      }
+      if (manifest) {
+        const manifestReal = await realpath(manifest);
+        const insideWorkspace = isPathInside(workspaceReal, manifestReal);
+        if (execution.isolation.mode === "host") {
+          if (!insideWorkspace) {
+            const { script } = await npmScript(manifestReal, definition.command);
+            return { command: process.execPath, args: [script, ...definition.args] };
+          }
+        } else if (insideWorkspace) {
+          const { realScript } = await npmScript(manifestReal, definition.command);
+          if (isPathInside(workspaceReal, realScript)) {
+            return {
+              command: "node",
+              args: [execution.toEnvironmentPath(realScript), ...definition.args],
+            };
+          }
+        }
+      }
     }
   }
   if (execution.isolation.mode === "container") {
@@ -107,9 +146,10 @@ export async function resolveServerCommand(
         const manifest = join(dirname(command), "node_modules", packageName, "package.json");
         searched.push(manifest);
         try {
+          const { script } = await npmScript(manifest, definition.command);
           return {
             command: process.execPath,
-            args: [await npmScript(manifest, definition.command), ...definition.args],
+            args: [script, ...definition.args],
           };
         } catch (error) {
           if (!hasErrorCode(error, "ENOENT")) throw error;

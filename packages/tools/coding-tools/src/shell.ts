@@ -1,10 +1,14 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { omitUndefined, type Tool, type ToolProgressUpdate } from "@sortedyuan/may/core";
 import { CodingToolError } from "./errors.js";
 import type { CodingExecutionEnvironment } from "./execution.js";
-import { getHostProcessCloseTimeoutMs, onHostChildAbandoned } from "./process-termination.js";
+import {
+  getHostProcessCloseTimeoutMs,
+  onHostChildAbandoned,
+  terminateDetachedChildProcess,
+} from "./process-termination.js";
 import { optionalPositiveInteger, requireObject, requirePositiveIntegerOption, requireString } from "./input.js";
 import { resolveExistingWorkspacePath } from "./workspace-path.js";
 
@@ -244,8 +248,8 @@ function executeCommand(
     const stop = () => {
       if (options.execution !== undefined) {
         executionAbort.abort();
-        if (options.execution.isolation.mode === "host") {
-          drainTimer ??= setTimeout(() => {
+        if (drainTimer === undefined) {
+          drainTimer = setTimeout(() => {
             childStdout.destroy();
             childStderr.destroy();
             fail(
@@ -255,22 +259,38 @@ function executeCommand(
               ),
             );
           }, getHostProcessCloseTimeoutMs() + 500);
+          drainTimer.unref();
         }
         return;
       }
-      terminateProcessTree(child);
-      drainTimer ??= setTimeout(() => {
-        child.kill("SIGKILL");
-        childStdout.destroy();
-        childStderr.destroy();
-        child.unref();
-        fail(
-          new CodingToolError(
-            cancelled ? "CODING_TOOL_CANCELLED" : "CODING_TOOL_COMMAND_TIMEOUT",
-            "shell: command stopped; process-tree termination could not be confirmed",
-          ),
+      const terminationBudgetMs = getHostProcessCloseTimeoutMs();
+      terminateDetachedChildProcess(child, terminationBudgetMs).catch(() => {
+        // Fallback cleanup and timeout rejection are handled by drainTimer.
+      });
+      if (drainTimer === undefined) {
+        drainTimer = setTimeout(
+          () => {
+            if (child.exitCode === null && child.signalCode === null) {
+              try {
+                child.kill("SIGKILL");
+              } catch {
+                // Child may have already exited before fallback SIGKILL.
+              }
+            }
+            childStdout.destroy();
+            childStderr.destroy();
+            child.unref();
+            fail(
+              new CodingToolError(
+                cancelled ? "CODING_TOOL_CANCELLED" : "CODING_TOOL_COMMAND_TIMEOUT",
+                "shell: command stopped; process-tree termination could not be confirmed",
+              ),
+            );
+          },
+          Math.min(1000, terminationBudgetMs),
         );
-      }, 1000);
+        drainTimer.unref();
+      }
     };
 
     childStdout.setEncoding("utf8");
@@ -308,7 +328,7 @@ function executeCommand(
       reject(error);
     };
 
-    if (options.execution?.isolation.mode === "host") {
+    if (options.execution !== undefined) {
       unsubscribeAbandoned = onHostChildAbandoned(child, (error) => {
         childStdout.destroy();
         childStderr.destroy();
@@ -414,26 +434,6 @@ function validateShellProfile(profile: ShellProfile): ShellProfile {
     throw new TypeError("Shell profile executable cannot be empty");
   }
   return profile;
-}
-
-function terminateProcessTree(child: ChildProcess): void {
-  if (child.pid === undefined) {
-    child.kill("SIGKILL");
-    return;
-  }
-  if (process.platform === "win32") {
-    const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-    killer.once("error", () => child.kill("SIGKILL"));
-    killer.once("exit", (code) => {
-      if (code !== 0) child.kill("SIGKILL");
-    });
-    return;
-  }
-  try {
-    process.kill(-child.pid, "SIGKILL");
-  } catch {
-    child.kill("SIGKILL");
-  }
 }
 
 interface OutputCollector {
