@@ -105,6 +105,7 @@ test("RPC adapter clears failed cancel promises so retries succeed and closes cl
   const sockets = new Set();
   const peers = new Set();
   const server = createServer((socket) => {
+    socket.setNoDelay(true);
     connections += 1;
     const connectionIndex = connections;
     sockets.add(socket);
@@ -142,21 +143,22 @@ test("RPC adapter clears failed cancel promises so retries succeed and closes cl
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
+  let adapter;
   t.after(async () => {
     releaseReconnect.resolve();
+    await adapter?.close().catch(() => undefined);
     for (const peer of peers) peer.dispose();
     for (const socket of sockets) socket.destroy();
     await new Promise((resolve) => server.close(resolve));
   });
 
   const port = server.address().port;
-  const adapter = await createGatewayRpcAdapter("rpc-cancel", {
+  adapter = await createGatewayRpcAdapter("rpc-cancel", {
     transport: "socket",
     host: "127.0.0.1",
     port,
-    timeoutMs: 80,
+    timeoutMs: 250,
   });
-  t.after(() => adapter.close());
 
   await assert.rejects(adapter.cancel("conv-1"), RpcOutcomeUnknownError);
   await adapter.cancel("conv-1");

@@ -425,7 +425,6 @@ async function waitForRecordClose(
           onTimeout(timeoutError);
           resolveTimeout();
         }, limitMs);
-        timer.unref();
       }),
     ]);
   } finally {

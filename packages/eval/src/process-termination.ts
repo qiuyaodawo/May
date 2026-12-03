@@ -70,7 +70,6 @@ export function runBoundedPs(command: string, args: readonly string[], timeoutMs
         rejectOutput(new Error(`Command ${command} timed out after ${limitMs}ms`));
       });
     }, limitMs);
-    timer.unref();
     child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });
@@ -122,7 +121,6 @@ async function terminateWindowsChild(
     const timer = setTimeout(() => {
       finish(false);
     }, limitMs);
-    timer.unref();
     try {
       killWindowsTree(pid, (error) => {
         if (error === undefined || error === null) {

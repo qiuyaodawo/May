@@ -470,8 +470,13 @@ class RpcAdapter implements AgentAdapter {
       this.transport.connection.dispose();
       this.transport.socket?.destroy();
       const child = this.transport.process;
-      if (child && child.exitCode === null && child.signalCode === null) {
-        await terminateRpcChild(child, this.options.timeoutMs ?? 30_000);
+      if (child) {
+        if (child.exitCode === null && child.signalCode === null) {
+          await terminateRpcChild(child, this.options.timeoutMs ?? 30_000);
+        }
+        child.stdin.destroy();
+        child.stdout.destroy();
+        child.stderr.destroy();
       }
     })());
   }
@@ -531,7 +536,6 @@ async function terminateRpcChild(child: ChildProcessWithoutNullStreams, timeoutM
         child.removeListener("error", onExit);
         resolve(false);
       }, limitMs);
-      timer.unref();
       child.once("exit", onExit);
       child.once("error", onExit);
     });
@@ -571,6 +575,7 @@ async function connect(options: GatewayRpcOptions): Promise<RpcTransport> {
   const socket = options.path
     ? createConnection(options.path)
     : createConnection({ host: options.host ?? "127.0.0.1", port: options.port! });
+  if (!options.path) socket.setNoDelay(true);
   const timer = setTimeout(() => socket.destroy(new Error("RPC socket connection timed out")), timeout);
   try {
     await once(socket, "connect");

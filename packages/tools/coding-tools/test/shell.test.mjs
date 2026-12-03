@@ -76,10 +76,27 @@ test("shell preview keeps grapheme boundaries and stores raw stdout", async (t) 
 
 test("shell minimizes Git status and rejects destructive commands before launch", async (t) => {
   const cwd = await createWorkspace(t);
-  const tool = createShellTool({ cwd, outputMinimizer: true, guardDestructiveGit: true });
+  const tool = createShellTool({
+    cwd,
+    outputMinimizer: true,
+    guardDestructiveGit: true,
+    envDenylist: ["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE"],
+    env: {
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
+      LC_ALL: "C",
+      LANG: "C",
+    },
+  });
   assert.equal((await executeTool(tool, { command: "git init" })).exitCode, 0);
+  assert.equal((await executeTool(tool, { command: "git config advice.statusHints true" })).exitCode, 0);
   await writeFile(join(cwd, "sample.txt"), "keep\n");
   const status = await executeTool(tool, { command: "git status" });
+  assert.equal(status.exitCode, 0, status.stderr);
+  assert.ok(
+    status.outputPath,
+    `expected minimized git status to retain raw output; stdout=${JSON.stringify(status.stdout)}`,
+  );
   const raw = await readFile(join(status.outputPath, "stdout"), "utf8");
   assert.match(raw, /^[ \t]*\(use "git add <file>/mu);
   assert.doesNotMatch(status.stdout, /^[ \t]*\(use "git add <file>/mu);

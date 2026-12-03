@@ -166,6 +166,7 @@ test(
     let socket;
     const progress = [];
     const server = createServer((accepted) => {
+      accepted.setNoDelay(true);
       socket = accepted;
       peer = createMessageConnection(new StreamMessageReader(accepted), new StreamMessageWriter(accepted));
       peer.onRequest("gateway/initialize", () => ({

@@ -118,7 +118,6 @@ export function runBoundedCommand(
         rejectOutput(new CodingToolError("CODING_EXECUTION_TERMINATION_TIMEOUT", timeoutMessage));
       });
     }, limitMs);
-    timer.unref();
     child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });
@@ -274,7 +273,6 @@ export async function terminateWindowsProcessTree(pid: number, options: WindowsT
           );
         });
       }, limitMs);
-      timer.unref();
       killer.once("error", (error) => {
         finish(() => {
           killer.unref();

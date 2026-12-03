@@ -78,7 +78,6 @@ async function closedWithin(closed: Promise<void>, timeoutMs: number): Promise<b
       closed.then(() => true),
       new Promise<boolean>((resolve) => {
         timer = setTimeout(resolve, timeoutMs, false);
-        timer.unref();
       }),
     ]);
   } finally {
