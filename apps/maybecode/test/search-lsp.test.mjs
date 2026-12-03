@@ -25,6 +25,7 @@ import { TeamExecutionEnvironments } from "../dist/team-execution.js";
 import { openConfiguredMaybeCode } from "../dist/configured.js";
 import { createMaybeCodeModel } from "../dist/model.js";
 import { createTestWorkspace } from "./fixtures/workspace.mjs";
+import { languageProcessIds } from "./fixtures/windows-language-processes.mjs";
 
 const context = (toolCallId = "integration") => ({
   runId: "integration",
@@ -54,8 +55,10 @@ async function lspSettings() {
 }
 
 async function application(t, options = {}) {
+  let app;
+  t.after(() => app?.close());
   const workspace = await createTestWorkspace(t);
-  const app = await MaybeCodeApplication.open({
+  app = await MaybeCodeApplication.open({
     workspace,
     model: model(),
     dataDirectory: join(workspace, ".data"),
@@ -66,7 +69,6 @@ async function application(t, options = {}) {
     subagents: false,
     ...options,
   });
-  t.after(() => app.close());
   return { workspace, app, tools: [...app.agent.getService(applicationServices.toolSources).snapshot()] };
 }
 
@@ -171,9 +173,9 @@ test(
       presentation: { runId: "integration", step: 1, toolCallId: "rename", ...preview },
     });
     assert.equal(liveProjection.blocks.get("tool:integration:rename").presentation.text, displayed.presentation.text);
-    const pid = app.lsp.status()[0].pid;
+    const processes = await languageProcessIds([app.lsp.status()[0].pid]);
     await app.close();
-    assert.throws(() => process.kill(pid, 0), /ESRCH/u);
+    for (const pid of processes) assert.throws(() => process.kill(pid, 0), /ESRCH/u, `PID ${pid} survived close`);
   },
 );
 
@@ -376,10 +378,11 @@ test(
   "team worktrees own separate language server managers and close their processes",
   { timeout: 120000 },
   async (t) => {
+    let environments;
+    t.after(() => environments?.close());
     const first = await createTestWorkspace(t),
       second = await createTestWorkspace(t);
-    const environments = new TeamExecutionEnvironments({ mode: "host" }, await lspSettings(), join(first, ".data"));
-    t.after(() => environments.close());
+    environments = new TeamExecutionEnvironments({ mode: "host" }, await lspSettings(), join(first, ".data"));
     const left = await environments.languageServers(first),
       right = await environments.languageServers(second);
     assert.notEqual(left, right);
@@ -390,8 +393,9 @@ test(
     await right.documentSymbols("b.ts", context().signal);
     const pids = [left.status()[0].pid, right.status()[0].pid];
     assert.notEqual(pids[0], pids[1]);
+    const processes = await languageProcessIds(pids);
     await environments.close();
-    for (const pid of pids) assert.throws(() => process.kill(pid, 0), /ESRCH/u);
+    for (const pid of processes) assert.throws(() => process.kill(pid, 0), /ESRCH/u, `PID ${pid} survived close`);
   },
 );
 

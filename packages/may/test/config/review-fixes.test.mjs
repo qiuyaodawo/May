@@ -45,12 +45,12 @@ test("CORE-13: loadMayConfig can read a config file inside a read-only directory
   await mkdir(dir);
   await writeFile(file, VALID_CONFIG, "utf8");
   await chmod(dir, 0o555);
-  t.after(async () => {
+  try {
+    const config = await loadMayConfig({ path: file });
+    assert.equal(config.defaultModel, "alpha");
+  } finally {
     await chmod(dir, 0o755);
-  });
-
-  const config = await loadMayConfig({ path: file });
-  assert.equal(config.defaultModel, "alpha");
+  }
 });
 
 test("CORE-13: updateDefaultMayModel preserves non-ELOCKED lock errors and wraps withFileAccess failures in MayConfigWriteError", async (t) => {

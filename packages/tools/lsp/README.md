@@ -23,6 +23,8 @@ await manager.close();
 await execution.close();
 ```
 
+Concurrent calls to `manager.close()` share the shutdown operation. On a Windows host, the manager requests LSP shutdown and uses the execution environment to terminate the server process tree while the parent PID is available.
+
 Built-in presets:
 
 May requires Node >= 22.16.0. Installed language servers have their own runtime

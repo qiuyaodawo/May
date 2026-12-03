@@ -107,10 +107,13 @@ export class FileMediaStore {
     const image = await inspectImage(supplied.data);
     if (image.mediaType !== supplied.mediaType) throw new Error("MediaReader returned a mismatched MIME type");
     const extension = image.mediaType === "image/jpeg" ? "jpg" : image.mediaType.slice(6);
-    const path = join(this.directory, `${id}.${extension}`);
+    const fileName = `${id}.${extension}`;
+    const path = join(this.directory, fileName);
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const realRoot = await realpath(resolve(this.directory));
+    const canonicalPath = join(realRoot, fileName);
     const data = Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-    await withFileAccess(path, "exclusive", () => writeFileAtomic(path, data, { mode: 0o600 }));
+    await withFileAccess(canonicalPath, "exclusive", () => writeFileAtomic(canonicalPath, data, { mode: 0o600 }));
     return { ...image, id, path };
   }
   async verify(saved: SavedImage): Promise<ImageData> {
@@ -120,18 +123,23 @@ export class FileMediaStore {
     if (!rel || rel.startsWith("..") || isAbsolute(rel) || rel.includes("/") || rel.includes("\\")) {
       throw new Error("Saved image path must stay inside the media store directory");
     }
-    const [realRoot, realPath] = await Promise.all([realpath(root), realpath(candidate)]);
-    const realRel = relative(realRoot, realPath);
-    if (
-      !realRel ||
-      realRel.startsWith("..") ||
-      isAbsolute(realRel) ||
-      realRel.includes("/") ||
-      realRel.includes("\\")
-    ) {
-      throw new Error("Saved image path escapes the media store directory");
-    }
-    const image = await inspectImage(await withFileAccess(realPath, "shared", () => readFile(realPath)));
+    const realRoot = await realpath(root);
+    const canonicalCandidate = join(realRoot, rel);
+    const { data, realRel } = await withFileAccess(canonicalCandidate, "shared", async () => {
+      const realPath = await realpath(canonicalCandidate);
+      const verifiedRel = relative(realRoot, realPath);
+      if (
+        !verifiedRel ||
+        verifiedRel.startsWith("..") ||
+        isAbsolute(verifiedRel) ||
+        verifiedRel.includes("/") ||
+        verifiedRel.includes("\\")
+      ) {
+        throw new Error("Saved image path escapes the media store directory");
+      }
+      return { data: await readFile(realPath), realRel: verifiedRel };
+    });
+    const image = await inspectImage(data);
     if (image.mediaType !== saved.mediaType) {
       throw new Error("Saved image MIME type does not match its contents");
     }

@@ -26,6 +26,33 @@ function versionAtLeast(actual, required) {
   return true;
 }
 
+async function writeStubMayConfig(configPath) {
+  await writeFile(
+    configPath,
+    JSON.stringify(
+      {
+        defaultModel: "local-stub",
+        providers: {
+          stub: {
+            adapter: "openai-responses",
+            baseURL: "http://127.0.0.1:9/v1",
+            apiKey: "stub-key-not-used",
+          },
+        },
+        models: {
+          "local-stub": {
+            provider: "stub",
+            model: "gpt-4.1",
+          },
+        },
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+}
+
 test(
   "Real Electron embeds Node >= 22.16.0 and launches real MaybeCode CLI --ready-json cleanly with stdin EOF shutdown",
   { timeout: 60_000 },
@@ -34,30 +61,7 @@ test(
     const workspaceDir = join(root, "real-ws");
     const configPath = join(root, "may-config.json");
     await mkdir(workspaceDir, { recursive: true });
-    await writeFile(
-      configPath,
-      JSON.stringify(
-        {
-          defaultModel: "local-stub",
-          providers: {
-            stub: {
-              adapter: "openai-responses",
-              baseURL: "http://127.0.0.1:9/v1",
-              apiKey: "stub-key-not-used",
-            },
-          },
-          models: {
-            "local-stub": {
-              provider: "stub",
-              model: "gpt-4.1",
-            },
-          },
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
+    await writeStubMayConfig(configPath);
 
     const require = createRequire(import.meta.url);
     const electronBin = String(require("electron"));
@@ -165,12 +169,15 @@ test(
     const root = await createTestDirectory(t, "maybecode-desktop/electron-smoke");
     const dataDir = join(root, "desktop-data");
     const workspaceDir = join(root, "real-project");
+    const configPath = join(root, "may-config.json");
     await mkdir(workspaceDir, { recursive: true });
+    await writeStubMayConfig(configPath);
 
     const launchEnv = {
       ...process.env,
       MAYBECODE_DESKTOP_DATA_DIR: dataDir,
       MAYBECODE_BIN: FIXTURE_HOST_BIN,
+      MAY_CONFIG_PATH: configPath,
     };
     delete launchEnv.ELECTRON_RUN_AS_NODE;
 

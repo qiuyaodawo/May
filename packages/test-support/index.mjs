@@ -41,7 +41,7 @@ export async function createTestDirectory(t, name) {
   const prefix = join(testOutputRoot, name);
   await mkdir(join(prefix, ".."), { recursive: true });
   const directory = await mkdtemp(`${prefix}-`);
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return directory;
 }
 

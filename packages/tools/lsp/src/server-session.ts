@@ -33,6 +33,7 @@ export interface ServerState {
   state: LanguageServerStatus["state"];
   connection?: ProtocolConnection;
   child?: ChildProcess;
+  childClosed?: Promise<void>;
   controller?: AbortController;
   starting?: Promise<void>;
   capabilities: ServerCapabilities;

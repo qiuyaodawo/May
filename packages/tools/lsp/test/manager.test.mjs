@@ -132,8 +132,13 @@ test("TypeScript write/edit feedback and LSP tools use a real server", { timeout
   const updated = await manager.references({ path: "a.ts", line: 1, symbol: "welcome" }, false, signal());
   assert.ok(updated.locations.some((entry) => entry.path === "b.ts" && entry.line === 3));
   const pid = manager.status()[0].pid;
+  const closing = manager.close();
   await manager.close();
-  assert.throws(() => process.kill(pid, 0));
+  try {
+    assert.throws(() => process.kill(pid, 0), /ESRCH/u);
+  } finally {
+    await closing;
+  }
 });
 
 test("Python diagnostics and queries use pyright --stdio", { timeout: 120000 }, async (t) => {

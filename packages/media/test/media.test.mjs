@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { testOutputRoot } from "@sortedyuan/test-support";
-import { mkdir, mkdtemp, readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { createTestDirectory, testOutputRoot } from "@sortedyuan/test-support";
+import { withFileAccess } from "@sortedyuan/may/storage";
+import { mkdir, mkdtemp, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 import { FileMediaStore, displayParts, readEmbeddedImage, imageAttachment } from "../dist/index.js";
 import { imageSource } from "./fixture.mjs";
@@ -29,6 +30,39 @@ test("concurrent image verification and saving keep the image readable", async (
   const results = await Promise.allSettled([...reads, writes]);
   for (const result of results) assert.equal(result.status, "fulfilled", result.reason?.stack);
   assert.deepEqual(await readFile(saved.path), Buffer.from(source.data, "base64"));
+});
+
+test("verify waits for exclusive file access before resolving or reading the target path", async (t) => {
+  const source = await imageSource();
+  const directory = await createTestDirectory(t, "media/verify-lock-order");
+  const writer = new FileMediaStore(directory);
+  const reader = new FileMediaStore(directory);
+  const saved = await writer.save(source);
+  const stagedPath = `${saved.path}.staged`;
+
+  let notifyLocked;
+  const locked = new Promise((resolve) => {
+    notifyLocked = resolve;
+  });
+
+  const verifyTask = (async () => {
+    await locked;
+    return reader.verify(saved);
+  })();
+
+  await withFileAccess(saved.path, "exclusive", async () => {
+    await rename(saved.path, stagedPath);
+    try {
+      notifyLocked();
+      await delay(50);
+    } finally {
+      await rename(stagedPath, saved.path);
+    }
+  });
+
+  const verified = await verifyTask;
+  assert.equal(verified.width, 64);
+  assert.equal(verified.height, 32);
 });
 
 test("图片校验、稳定附件标识和文件保存", async () => {

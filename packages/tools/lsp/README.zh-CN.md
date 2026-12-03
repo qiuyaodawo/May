@@ -24,6 +24,8 @@ await manager.close();
 await execution.close();
 ```
 
+并发调用 `manager.close()` 会等待同一次关闭操作。在 Windows 主机上，管理器发送 LSP `shutdown` 请求，并在父进程仍然运行时通过执行环境终止服务器及其后代进程。
+
 内置预设：
 
 May 要求 Node >= 22.16.0。安装的语言服务器有各自的运行环境要求；

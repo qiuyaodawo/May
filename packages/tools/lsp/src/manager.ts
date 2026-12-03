@@ -71,6 +71,21 @@ import { DeferredDiagnostics } from "./deferred-diagnostics.js";
 
 const SECRET_ENV_KEY_PATTERN = /(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|API_KEY|APIKEY)/iu;
 
+async function closedWithin(closed: Promise<void>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      closed.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs, false);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sanitizeHostServerEnv(explicit?: Readonly<Record<string, string>>): Record<string, string> {
   const normalize = (key: string) => (process.platform === "win32" ? key.toUpperCase() : key);
   const result: Record<string, string> = {};
@@ -108,9 +123,10 @@ class Manager implements LanguageServerManager {
   >;
   private readonly renames: RenameTransactions;
   private watcher: FSWatcher | undefined;
+  private watcherClosed: Promise<void> | undefined;
   private watchTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly changes = new Set<string>();
-  private closed = false;
+  private closed: Promise<void> | undefined;
   private recovery: string | undefined;
   private lifecycle: Promise<unknown> = Promise.resolve();
 
@@ -175,6 +191,8 @@ class Manager implements LanguageServerManager {
         }
       }, 200);
     });
+    const watcher = this.watcher;
+    this.watcherClosed = new Promise<void>((resolve) => watcher.once("close", resolve));
     this.watcher.on("error", (error) => {
       for (const server of this.servers.values()) server.lastError = message(error);
     });
@@ -306,6 +324,7 @@ class Manager implements LanguageServerManager {
         ...(env ? { env } : {}),
       });
       server.child = child;
+      server.childClosed = new Promise<void>((resolve) => child.once("close", () => resolve()));
       child.stderr!.on("data", (data: Buffer) => {
         server.stderr = tail(server.stderr + data.toString());
       });
@@ -1164,67 +1183,38 @@ class Manager implements LanguageServerManager {
 
   private async stop(server: ServerState): Promise<void> {
     const child = server.child;
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const closed = server.childClosed;
+    if (!child || !closed) return;
     server.stopping = true;
-    try {
-      await this.request(server, "shutdown", null, new AbortController().signal, this.limits.shutdownTimeoutMs, false);
-    } catch (error) {
-      server.lastError = message(error);
-    }
     if (child.exitCode === null && child.signalCode === null) {
       try {
-        await server.connection?.sendNotification("exit");
+        await this.request(
+          server,
+          "shutdown",
+          null,
+          new AbortController().signal,
+          this.limits.shutdownTimeoutMs,
+          false,
+        );
       } catch (error) {
         server.lastError = message(error);
       }
-      await new Promise<void>((accept) => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          accept();
-          return;
+      // Windows taskkill /T needs the server PID while it still owns its descendants.
+      if (process.platform !== "win32" || this.options.execution.isolation.mode !== "host") {
+        try {
+          await server.connection?.sendNotification("exit");
+        } catch (error) {
+          server.lastError = message(error);
         }
-        const timer = setTimeout(() => {
-          child.removeListener("exit", exited);
-          child.removeListener("close", exited);
-          accept();
-        }, 2000);
-        timer.unref();
-        const exited = () => {
-          clearTimeout(timer);
-          child.removeListener("exit", exited);
-          child.removeListener("close", exited);
-          accept();
-        };
-        child.once("exit", exited);
-        child.once("close", exited);
-      });
+        if (!(await closedWithin(closed, 2000))) server.controller?.abort();
+      } else server.controller?.abort();
     }
-    if (child.exitCode === null && child.signalCode === null) {
-      server.controller?.abort();
-      await new Promise<void>((accept) => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          accept();
-          return;
-        }
-        const timer = setTimeout(() => {
-          child.removeListener("exit", exited);
-          child.removeListener("close", exited);
-          server.lastError = `Server ${server.definition.id} did not exit within ${this.limits.shutdownTimeoutMs}ms after abort`;
-          child.stdin?.destroy();
-          child.stdout?.destroy();
-          child.stderr?.destroy();
-          child.unref();
-          accept();
-        }, this.limits.shutdownTimeoutMs);
-        timer.unref();
-        const exited = () => {
-          clearTimeout(timer);
-          child.removeListener("exit", exited);
-          child.removeListener("close", exited);
-          accept();
-        };
-        child.once("exit", exited);
-        child.once("close", exited);
-      });
+    if (!(await closedWithin(closed, this.limits.shutdownTimeoutMs))) {
+      server.lastError = `Server ${server.definition.id} did not exit and close within ${this.limits.shutdownTimeoutMs}ms after abort`;
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.unref();
     }
     server.connection?.dispose();
     server.state = "stopped";
@@ -1238,12 +1228,14 @@ class Manager implements LanguageServerManager {
     server.state = "stopped";
     delete server.lastError;
   }
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
+  close(): Promise<void> {
+    return (this.closed ??= this.closeResources());
+  }
+  private async closeResources(): Promise<void> {
     this.deferred.close();
     this.watcher?.close();
     if (this.watchTimer) clearTimeout(this.watchTimer);
+    await this.watcherClosed;
     await this.renames.settled();
     await this.lifecycle;
     await Promise.all(
