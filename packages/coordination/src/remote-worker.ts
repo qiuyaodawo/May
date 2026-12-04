@@ -1,14 +1,12 @@
-import { timingSafeEqual } from "node:crypto";
-import { mkdir, open, readFile, type FileHandle } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import type { AgentApplicationEvent } from "@sortedyuan/may";
-import { acquireFileLock, type FileLock } from "@sortedyuan/may/storage";
+import { AppendOnlyJsonlJournal } from "@sortedyuan/may/storage";
 import { AsyncStateSerializer, isStreamingMayEvent, validateTelemetryCorrelation } from "@sortedyuan/may/core";
 import type { ApprovalDecision } from "@sortedyuan/may/permissions";
 import type { CoordinationAgent, TaskRecovery } from "./types.js";
 import {
-  body,
   dispatchId,
   fingerprint,
   validateOutcome,
@@ -17,6 +15,7 @@ import {
   type Job,
   type JobView,
 } from "./remote-protocol.js";
+import { createWorkerHttpHandler } from "./remote-worker-http.js";
 import { copy, freeze, name, positive, validateOutput } from "./validation.js";
 
 export { createRemoteAgent, type RemoteAgentOptions } from "./remote-agent.js";
@@ -26,6 +25,11 @@ interface Active {
   readonly done: Promise<void>;
   readonly events: { seq: number; event: AgentApplicationEvent }[];
   cursor: number;
+}
+
+interface WorkerRecord {
+  readonly seq: number;
+  readonly job: Job;
 }
 
 /** @experimental */
@@ -53,29 +57,22 @@ export class CoordinationWorker {
   private readonly views = new Map<string, Pick<Active, "events" | "cursor">>();
   private readonly agents: ReadonlyMap<string, CoordinationAgent>;
   private readonly authorize: CoordinationWorkerOptions["authorize"];
-  private readonly secret: Buffer;
   private readonly maxConcurrent: number;
   private readonly maxJobs: number;
-  private readonly maxRequestBytes: number;
   private readonly maxJournalBytes: number;
   private sequence = 0;
-  private size = 0;
+  private journal: AppendOnlyJsonlJournal<WorkerRecord> | undefined;
   private closing = false;
   private closed: Promise<void> | undefined;
   private fatal: unknown;
 
-  private constructor(
-    options: CoordinationWorkerOptions,
-    private readonly file: FileHandle,
-    private readonly lock: FileLock,
-  ) {
+  private constructor(options: CoordinationWorkerOptions) {
     validateToken(options.token);
-    this.secret = Buffer.from(options.token);
     this.maxConcurrent = options.maxConcurrent ?? 4;
     this.maxJobs = options.maxJobs ?? 1024;
-    this.maxRequestBytes = options.maxRequestBytes ?? 1_048_576;
+    const maxRequestBytes = options.maxRequestBytes ?? 1_048_576;
     this.maxJournalBytes = options.maxJournalBytes ?? 67_108_864;
-    for (const value of [this.maxConcurrent, this.maxJobs, this.maxRequestBytes, this.maxJournalBytes])
+    for (const value of [this.maxConcurrent, this.maxJobs, maxRequestBytes, this.maxJournalBytes])
       positive(value, "worker limit");
     this.authorize = options.authorize.bind(options);
     this.agents = new Map(
@@ -94,6 +91,18 @@ export class CoordinationWorker {
         ];
       }),
     );
+    this.handle = createWorkerHttpHandler(Buffer.from(options.token), maxRequestBytes, {
+      available: () => !this.closing && !this.fatal,
+      hasJob: (id) => this.jobs.has(id),
+      view: (id, after) => this.view(id, after),
+      dispatch: (route, dispatch) => this.dispatch(route, dispatch),
+      cancel: (id) =>
+        this.serial.run(async () => {
+          this.assertOpen();
+          await this.cancelJob(this.requireJob(id));
+        }),
+      resolveApproval: (id, requestId, decision) => this.resolveApproval(id, requestId, decision),
+    });
   }
 
   /** Opening reconciles durable outcomes only. It never starts a model/tool call. */
@@ -102,163 +111,96 @@ export class CoordinationWorker {
     const directory = resolve(options.directory);
     await mkdir(directory, { recursive: true });
     const path = join(directory, "worker.jsonl");
-    const lock = await acquireFileLock(join(directory, "worker.lock"));
-    let file: FileHandle | undefined;
-    try {
-      file = await open(path, "a+");
-      const worker = new CoordinationWorker(options, file, lock);
-      if ((await file.stat()).size > worker.maxJournalBytes) throw new Error("Worker journal exceeds maxJournalBytes");
-      const bytes = await readFile(path),
-        end = bytes.length === 0 || bytes.at(-1) === 10 ? bytes.length : bytes.lastIndexOf(10) + 1;
-      for (const line of bytes.subarray(0, end).toString("utf8").split("\n").slice(0, -1)) {
-        const record = JSON.parse(line) as { seq: number; job: Job };
+    const worker = new CoordinationWorker(options);
+    const { journal } = await AppendOnlyJsonlJournal.open(path, {
+      maxBytes: worker.maxJournalBytes,
+      writerLock: join(directory, "worker.lock"),
+      parse(value): WorkerRecord {
+        if (!value || typeof value !== "object" || Array.isArray(value))
+          throw new Error("Invalid worker journal record");
+        const record = value as WorkerRecord;
         if (record.seq !== worker.sequence + 1) throw new Error("Invalid worker journal sequence");
         worker.validateJob(record.job);
         worker.sequence = record.seq;
         worker.jobs.set(record.job.id, freeze(copy(record.job)));
-      }
-      if (worker.jobs.size > worker.maxJobs) throw new Error("Worker journal exceeds maxJobs");
-      if (end !== bytes.length) {
-        const repair = await open(path, "r+");
-        try {
-          await repair.truncate(end);
-          await repair.sync();
-        } finally {
-          await repair.close();
-        }
-      }
-      worker.size = end;
+        if (worker.jobs.size > worker.maxJobs) throw new Error("Worker journal exceeds maxJobs");
+        return record;
+      },
+    });
+    worker.journal = journal;
+    try {
       for (const job of worker.jobs.values())
         if (job.status !== "terminal" || (job.cancelRequested && job.outcome?.status === "recovery-required")) {
           await worker.recordRecovery(job, await worker.inspect(job));
         }
       return worker;
     } catch (error) {
-      try {
-        await file?.close();
-      } finally {
-        await lock.release();
-      }
+      await journal.close();
       throw error;
     }
   }
 
   /** Pass to an HTTPS server, or an HTTP server bound to loopback. No CORS/browser API. */
-  readonly handle = (request: IncomingMessage, response: ServerResponse): void => {
-    void this.request(request, response).catch(() => reply(response, 400, { error: "Worker request rejected" }));
-  };
+  readonly handle: (request: IncomingMessage, response: ServerResponse) => void;
 
-  private async request(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const encrypted = "encrypted" in request.socket && request.socket.encrypted === true;
-    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress ?? "");
-    const supplied = Buffer.from((request.headers.authorization ?? "").replace(/^Bearer /u, ""));
-    if (
-      (!encrypted && !local) ||
-      supplied.length !== this.secret.length ||
-      !timingSafeEqual(supplied, this.secret) ||
-      request.headers.origin
-    ) {
-      reply(response, 401, { error: "Unauthorized worker request" });
-      return;
+  private async dispatch(
+    route: "/v1/jobs" | "/v1/recover" | "/v1/cancel",
+    dispatch: Dispatch,
+  ): Promise<{ permitted: true; value: JobView | TaskRecovery | { accepted: true } } | { permitted: false }> {
+    const descriptor = this.describe(dispatch);
+    if (route !== "/v1/cancel" && (await this.authorize(freeze(copy(dispatch)))) !== true) {
+      return { permitted: false };
     }
-    if (this.closing || this.fatal) {
-      reply(response, 503, { error: "Worker unavailable; inspect durable recovery" });
-      return;
-    }
-    const url = new URL(request.url ?? "/", "http://worker.invalid");
-    if (request.method === "POST" && ["/v1/jobs", "/v1/recover", "/v1/cancel"].includes(url.pathname)) {
-      const dispatch = (await body(request, this.maxRequestBytes)) as Dispatch;
-      const descriptor = this.describe(dispatch);
-      // Revoking execution authority must not revoke the ability to stop that dispatch.
-      if (url.pathname !== "/v1/cancel" && (await this.authorize(freeze(copy(dispatch)))) !== true) {
-        reply(response, 403, { error: "Worker execution denied" });
-        return;
-      }
-      const view = await this.serial.run(async () => {
-        this.assertOpen();
-        const current = this.jobs.get(descriptor.id);
-        if (current && current.fingerprint !== descriptor.fingerprint) throw new Error("Dispatch identity conflict");
-        if (url.pathname === "/v1/cancel") {
-          if (!current) {
-            if (this.jobs.size >= this.maxJobs) throw new Error("Worker maxJobs reached");
-            // 查询外部执行前保存取消意图，同时阻止迟到的派发请求。
-            const cancelling: Job = {
-              ...descriptor,
-              cancelRequested: true,
-              status: "terminal",
-              outcome: { status: "recovery-required", detail: "取消请求已经保存，需要查询持久化执行结果" },
-            };
-            await this.save(cancelling);
-            await this.recordRecovery(cancelling, await this.inspect(cancelling));
-          } else await this.cancelJob(current);
-          return { accepted: true };
-        }
-        if (url.pathname === "/v1/recover") {
-          if (current?.status === "terminal" && current.outcome?.status !== "recovery-required")
-            return current.outcome!;
-          if (current && (this.active.has(current.id) || this.ready.has(current.id)))
-            return {
-              status: "recovery-required",
-              detail: "Remote execution is active or accepted in the worker queue",
-            } satisfies TaskRecovery;
-          const outcome = await this.inspect(current ?? descriptor);
-          if (current) await this.recordRecovery(current, outcome);
-          return outcome;
-        }
+    const value = await this.serial.run(async () => {
+      this.assertOpen();
+      const current = this.jobs.get(descriptor.id);
+      if (current && current.fingerprint !== descriptor.fingerprint) throw new Error("Dispatch identity conflict");
+      if (route === "/v1/cancel") {
         if (!current) {
           if (this.jobs.size >= this.maxJobs) throw new Error("Worker maxJobs reached");
-          // Existing Session evidence still wins if a dispatch ledger was lost separately.
-          const outcome = await this.inspect(descriptor);
-          await this.recordRecovery(descriptor, outcome);
+          const cancelling: Job = {
+            ...descriptor,
+            cancelRequested: true,
+            status: "terminal",
+            outcome: { status: "recovery-required", detail: "取消请求已经保存，需要查询持久化执行结果" },
+          };
+          await this.save(cancelling);
+          await this.recordRecovery(cancelling, await this.inspect(cancelling));
+        } else {
+          await this.cancelJob(current);
         }
-        if (this.jobs.get(descriptor.id)?.status === "queued") this.ready.add(descriptor.id);
-        await this.pump();
-        return this.view(descriptor.id, 0);
-      });
-      reply(response, 200, view);
-      return;
-    }
-    const match = /^\/v1\/jobs\/([a-f0-9]{64})(?:\/(cancel|approval))?$/u.exec(url.pathname);
-    if (!match) {
-      reply(response, 404, { error: "Unknown endpoint" });
-      return;
-    }
-    const id = match[1]!,
-      job = this.jobs.get(id);
-    if (!job) {
-      reply(response, 404, { error: "Unknown dispatch" });
-      return;
-    }
-    if (request.method === "GET" && !match[2]) {
-      const after = Number(url.searchParams.get("after") ?? "0");
-      if (!Number.isSafeInteger(after) || after < 0) throw new Error("Invalid event cursor");
-      reply(response, 200, this.view(id, after));
-      return;
-    }
-    if (request.method === "POST" && match[2] === "cancel") {
-      await this.serial.run(async () => {
-        this.assertOpen();
-        const current = this.jobs.get(id)!;
-        await this.cancelJob(current);
-      });
-      reply(response, 200, { accepted: true });
-      return;
-    }
-    if (request.method === "POST" && match[2] === "approval") {
-      const input = (await body(request, 4096)) as { requestId: string; decision: ApprovalDecision };
-      if (typeof input.requestId !== "string" || !["allow", "allow-session", "deny"].includes(input.decision))
-        throw new Error("Invalid approval");
-      const active = this.active.get(id);
-      const accepted =
-        active && !active.controller.signal.aborted
-          ? ((await this.agents
-              .get(job.agent)!
-              .resolveApproval?.(job.execution.task.sessionId, input.requestId, input.decision)) ?? false)
-          : false;
-      reply(response, 200, { accepted });
-      return;
-    }
-    reply(response, 405, { error: "Unsupported method" });
+        return { accepted: true } as const;
+      }
+      if (route === "/v1/recover") {
+        if (current?.status === "terminal" && current.outcome && current.outcome.status !== "recovery-required")
+          return current.outcome;
+        if (current && (this.active.has(current.id) || this.ready.has(current.id)))
+          return {
+            status: "recovery-required",
+            detail: "Remote execution is active or accepted in the worker queue",
+          } satisfies TaskRecovery;
+        const outcome = await this.inspect(current ?? descriptor);
+        if (current) await this.recordRecovery(current, outcome);
+        return outcome;
+      }
+      if (!current) {
+        if (this.jobs.size >= this.maxJobs) throw new Error("Worker maxJobs reached");
+        const outcome = await this.inspect(descriptor);
+        await this.recordRecovery(descriptor, outcome);
+      }
+      if (this.requireJob(descriptor.id).status === "queued") this.ready.add(descriptor.id);
+      await this.pump();
+      return this.view(descriptor.id, 0);
+    });
+    return { permitted: true, value };
+  }
+
+  private async resolveApproval(id: string, requestId: string, decision: ApprovalDecision): Promise<boolean> {
+    const active = this.active.get(id);
+    if (!active || active.controller.signal.aborted) return false;
+    const job = this.requireJob(id);
+    const agent = this.requireAgent(job.agent);
+    return (await agent.resolveApproval?.(job.execution.task.sessionId, requestId, decision)) ?? false;
   }
 
   private describe(dispatch: Dispatch): Job {
@@ -300,11 +242,26 @@ export class CoordinationWorker {
       !["queued", "running", "terminal"].includes(job.status)
     )
       throw new Error("Invalid worker job record");
-    if (job.status === "terminal") validateOutcome(job.outcome!);
+    if (job.status === "terminal") {
+      if (job.outcome === undefined) throw new Error("Invalid remote outcome");
+      validateOutcome(job.outcome);
+    }
+  }
+
+  private requireJob(id: string): Job {
+    const job = this.jobs.get(id);
+    if (job === undefined) throw new Error("Unknown dispatch");
+    return job;
+  }
+
+  private requireAgent(name: string): CoordinationAgent {
+    const agent = this.agents.get(name);
+    if (agent === undefined) throw new Error("Unknown worker agent");
+    return agent;
   }
 
   private async inspect(job: Job): Promise<TaskRecovery> {
-    const agent = this.agents.get(job.agent)!;
+    const agent = this.requireAgent(job.agent);
     const execution = freeze(
       copy({
         ...job.execution,
@@ -389,7 +346,7 @@ export class CoordinationWorker {
           .then(async () => {
             let outcome: TaskRecovery;
             try {
-              const output = await this.agents.get(job.agent)!.execute(job.execution, {
+              const output = await this.requireAgent(job.agent).execute(job.execution, {
                 signal: controller.signal,
                 report: (event) => {
                   // Remote workers have no coordinator capability RPC; data/approvals only.
@@ -406,7 +363,7 @@ export class CoordinationWorker {
                     }
                   : { status: "completed", output: validateOutput(output, 1_048_576) };
             } catch {
-              outcome = await this.inspect(this.jobs.get(job.id)!);
+              outcome = await this.inspect(this.requireJob(job.id));
               if (outcome.status === "not-started")
                 outcome = {
                   status: controller.signal.aborted ? "cancelled" : "failed",
@@ -416,11 +373,11 @@ export class CoordinationWorker {
             await this.serial.run(async () => {
               this.views.set(job.id, { events: active.events, cursor: active.cursor });
               try {
-                if (!this.fatal) await this.recordRecovery(this.jobs.get(job.id)!, outcome);
+                if (!this.fatal) await this.recordRecovery(this.requireJob(job.id), outcome);
               } finally {
                 this.active.delete(job.id);
               }
-              const current = this.jobs.get(job.id)!;
+              const current = this.requireJob(job.id);
               if (!this.fatal && current.cancelRequested && current.outcome?.status === "recovery-required") {
                 await this.recordRecovery(current, await this.inspect(current));
               }
@@ -437,7 +394,7 @@ export class CoordinationWorker {
   }
 
   private view(id: string, after: number): JobView {
-    const job = this.jobs.get(id)!,
+    const job = this.requireJob(id),
       buffer = this.active.get(id) ?? this.views.get(id);
     return {
       id,
@@ -451,22 +408,16 @@ export class CoordinationWorker {
   private async save(job: Job): Promise<void> {
     if (this.fatal) throw this.fatal;
     this.validateJob(job);
-    const line = `${JSON.stringify({ seq: this.sequence + 1, job })}\n`,
-      size = Buffer.byteLength(line);
-    if (this.size + size > this.maxJournalBytes) {
-      const error = new Error("Worker maxJournalBytes reached");
-      this.fail(error);
-      throw error;
-    }
+    if (this.journal === undefined) throw new Error("Worker journal is unavailable");
     try {
-      await this.file.writeFile(line);
-      await this.file.sync();
+      await this.journal.append({ seq: this.sequence + 1, job });
     } catch (error) {
-      this.fail(error);
-      throw error;
+      const failure =
+        error instanceof RangeError ? new Error("Worker maxJournalBytes reached", { cause: error }) : error;
+      this.fail(failure);
+      throw failure;
     }
     this.sequence++;
-    this.size += size;
     this.jobs.set(job.id, freeze(copy(job)));
   }
 
@@ -485,7 +436,7 @@ export class CoordinationWorker {
       await this.serial
         .run(async () => {
           if (!this.fatal)
-            for (const id of this.active.keys()) await this.save({ ...this.jobs.get(id)!, cancelRequested: true });
+            for (const id of this.active.keys()) await this.save({ ...this.requireJob(id), cancelRequested: true });
         })
         .catch((error) => this.fail(error));
       for (const active of this.active.values()) active.controller.abort("Worker closing");
@@ -500,22 +451,8 @@ export class CoordinationWorker {
         });
       } finally {
         await this.serial.close();
-        try {
-          await this.file.close();
-        } finally {
-          await this.lock.release();
-        }
+        await this.journal?.close();
       }
     })());
   }
-}
-
-function reply(response: ServerResponse, status: number, value: unknown): void {
-  if (response.writableEnded || response.destroyed) return;
-  response.writeHead(status, {
-    "content-type": "application/json",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
-  response.end(JSON.stringify(value));
 }

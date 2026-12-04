@@ -1,19 +1,10 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  correlationTraceAttributes,
-  omitUndefined,
-  validateTelemetryCorrelation,
-  startTraceSpan,
-  endTraceSpan,
-  traceError,
-  type TelemetryCorrelation,
-  type Tracer,
-} from "@sortedyuan/may/core";
+import { AsyncStateSerializer, omitUndefined, validateTelemetryCorrelation } from "@sortedyuan/may/core";
 
+import { DispatchQueue } from "./dispatch-queue.js";
+import { createExecution, executionIdentity, initializeStore, type StoredEvent } from "./store-integrity.js";
 import { latestTime, nextTime } from "./triggers.js";
 import {
-  TaskRejectedError,
   type CreateJobInput,
   type ExecutionPage,
   type ExecutionQuery,
@@ -22,7 +13,6 @@ import {
   type SchedulerEvent,
   type SchedulerOptions,
   type SchedulerStore,
-  type TaskDispatcher,
   type TickResult,
   type UpdateJobInput,
 } from "./types.js";
@@ -36,11 +26,6 @@ import {
   validateRevision,
   validateTimestamp,
 } from "./validation.js";
-
-interface StoredEvent {
-  event: SchedulerEvent;
-  executionIds: string[];
-}
 
 interface DueBatch {
   ids: string[];
@@ -56,17 +41,11 @@ class SchedulerConflictError extends Error {}
 /** @experimental */
 export class Scheduler {
   private readonly store: SchedulerStore;
-  private readonly dispatcher: TaskDispatcher;
-  private readonly tracer: Tracer | undefined;
-  private readonly telemetry: TelemetryCorrelation | undefined;
-  private readonly maxConcurrentSubmissions: number;
+  private readonly dispatchQueue: DispatchQueue;
   private readonly onError: ((error: unknown) => void) | undefined;
-  private mutationQueue: Promise<void> = Promise.resolve();
+  private readonly mutationQueue = new AsyncStateSerializer();
   private readonly operations = new Set<Promise<unknown>>();
-  private readonly reserved = new Set<string>();
   private readonly reportedErrors = new Set<unknown>();
-  private readonly slotWaiters: Array<() => void> = [];
-  private submissionCount = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running = false;
   private backgroundBusy = false;
@@ -97,89 +76,33 @@ export class Scheduler {
     }
     this.store = options.store;
     if (activeStores.has(this.store)) throw new Error("Scheduler store is already in use");
-    this.dispatcher = options.dispatcher;
-    this.tracer = options.tracer;
-    this.telemetry = options.telemetry === undefined ? undefined : validateTelemetryCorrelation(options.telemetry);
-    this.maxConcurrentSubmissions = concurrency;
+    this.dispatchQueue = new DispatchQueue({
+      dispatcher: options.dispatcher,
+      tracer: options.tracer,
+      telemetry: options.telemetry === undefined ? undefined : validateTelemetryCorrelation(options.telemetry),
+      maxConcurrentSubmissions: concurrency,
+      claim: (id) =>
+        this.enqueue(() => {
+          const record = this.readExecution(id);
+          if (!this.accepting) return { record, submit: false };
+          const updated: ExecutionRecord = { ...record, status: "dispatching", updatedAt: new Date().toISOString() };
+          this.storage(() => this.store.put("executions", id, updated));
+          return { record: updated, submit: true };
+        }, true),
+      finish: (record, outcome) =>
+        this.enqueue(() => {
+          const updated: ExecutionRecord = { ...record, ...outcome, updatedAt: new Date().toISOString() };
+          this.storage(() => this.store.put("executions", record.id, updated));
+          return updated;
+        }, true),
+      stop: () => {
+        this.running = false;
+        this.accepting = false;
+        this.clearTimer();
+      },
+    });
     this.onError = options.onError;
-    this.storage(() =>
-      this.store.transaction(() => {
-        const schema = this.store.get<{ version: number }>("meta", "schema");
-        if (schema !== undefined && schema.version !== 1) {
-          throw new Error("Unsupported scheduler storage schema");
-        }
-        if (schema === undefined) {
-          if (["jobs", "executions", "events"].some((collection) => this.store.list(collection).length > 0)) {
-            throw new Error("Scheduler storage has records without schema metadata");
-          }
-          this.store.put("meta", "schema", { version: 1 });
-          this.store.put("meta", "sequence", { value: 0 });
-        }
-        const sequence = this.store.get<{ value: number }>("meta", "sequence");
-        if (sequence === undefined || !Number.isSafeInteger(sequence.value) || sequence.value < 0) {
-          throw new Error("Invalid scheduler execution sequence");
-        }
-        for (const job of this.store.list<ScheduledJob>("jobs")) {
-          this.validateStoredJob(job);
-        }
-        const seenSequences = new Set<number>();
-        for (const record of this.store.list<ExecutionRecord>("executions")) {
-          if (
-            !Number.isSafeInteger(record.seq) ||
-            record.seq < 1 ||
-            record.seq > sequence.value ||
-            seenSequences.has(record.seq)
-          ) {
-            throw new Error("Invalid stored execution sequence");
-          }
-          validateId(record.id);
-          validateTimestamp(record.createdAt);
-          validateTimestamp(record.updatedAt);
-          this.validateStoredJob(record.job);
-          if (!["pending", "dispatching", "submitted", "failed", "skipped"].includes(record.status)) {
-            throw new Error("Invalid stored execution status");
-          }
-          if (record.status === "submitted") validateId(record.taskId);
-          else if (record.taskId !== undefined) throw new Error("Unsubmitted execution has a task identifier");
-          if (record.detail !== undefined && typeof record.detail !== "string")
-            throw new Error("Invalid execution detail");
-          if (record.event !== undefined) {
-            validateEvent(record.event);
-            if (
-              record.scheduledAt !== undefined ||
-              record.job.trigger.type !== "event" ||
-              record.job.trigger.topic !== record.event.topic
-            )
-              throw new Error("Invalid execution event");
-            const identity = executionIdentity(["event", record.event.source, record.event.id]);
-            const event = this.store.get<StoredEvent>("events", identity);
-            if (
-              event === undefined ||
-              !event.executionIds.includes(record.id) ||
-              !isDeepStrictEqual(event.event, record.event)
-            ) {
-              throw new Error("Execution event metadata is inconsistent");
-            }
-          } else {
-            validateTimestamp(record.scheduledAt);
-            if (record.job.trigger.type === "event") throw new Error("Event execution is missing event content");
-          }
-          seenSequences.add(record.seq);
-        }
-        for (const event of this.store.list<StoredEvent>("events")) {
-          validateEvent(event.event);
-          if (!Array.isArray(event.executionIds) || new Set(event.executionIds).size !== event.executionIds.length) {
-            throw new Error("Invalid event execution references");
-          }
-          for (const id of event.executionIds) {
-            validateId(id);
-            const record = this.store.get<ExecutionRecord>("executions", id);
-            if (record === undefined || !isDeepStrictEqual(record.event, event.event))
-              throw new Error("Event execution reference is inconsistent");
-          }
-        }
-      }),
-    );
+    this.storage(() => initializeStore(this.store));
     activeStores.add(this.store);
   }
 
@@ -379,7 +302,7 @@ export class Scheduler {
           for (const job of this.store.list<ScheduledJob>("jobs")) {
             if (!job.enabled || job.trigger.type !== "event" || job.trigger.topic !== event.topic) continue;
             const id = executionIdentity(["event", job.id, job.revision, event.source, event.id]);
-            this.createExecution(job, id, timestamp, "pending", undefined, event);
+            createExecution(this.store, job, id, timestamp, "pending", undefined, event);
             executionIds.push(id);
           }
           this.store.put("events", identity, { event, executionIds });
@@ -390,7 +313,7 @@ export class Scheduler {
     const candidates = await this.reserve(ids);
     const reportToBackground = this.running;
     try {
-      await this.dispatchRecords(candidates);
+      await this.dispatchQueue.dispatch(candidates);
     } catch (error) {
       if (reportToBackground) this.reportError(error);
       throw error;
@@ -405,7 +328,7 @@ export class Scheduler {
       if (!this.accepting) return { ids: [], created: 0, skipped: 0 };
       return this.storage(() => this.store.transaction(() => this.collectDue(Date.now())));
     }, true);
-    const records = await this.dispatchRecords(batch.ids);
+    const records = await this.dispatchQueue.dispatch(batch.ids);
     return {
       created: batch.created,
       skipped: batch.skipped,
@@ -425,7 +348,8 @@ export class Scheduler {
       if (latest === undefined) {
         const reconciledId = executionIdentity(["time", job.id, job.revision, job.nextAt]);
         if (
-          this.createExecution(
+          createExecution(
+            this.store,
             job,
             reconciledId,
             timestamp,
@@ -448,7 +372,8 @@ export class Scheduler {
       if (job.misfire.policy === "latest" && latest !== job.nextAt) {
         const oldId = executionIdentity(["time", job.id, job.revision, job.nextAt]);
         if (
-          this.createExecution(
+          createExecution(
+            this.store,
             job,
             oldId,
             timestamp,
@@ -464,7 +389,8 @@ export class Scheduler {
       }
       const id = executionIdentity(["time", job.id, job.revision, selected]);
       if (
-        this.createExecution(
+        createExecution(
+          this.store,
           job,
           id,
           timestamp,
@@ -483,152 +409,19 @@ export class Scheduler {
     }
     const ids = this.store
       .list<ExecutionRecord>("executions")
-      .filter(
-        (record) => (record.status === "pending" || record.status === "dispatching") && !this.reserved.has(record.id),
-      )
+      .filter((record) => this.dispatchQueue.canReserve(record))
       .sort((left, right) => left.seq - right.seq)
       .map((record) => record.id);
-    for (const id of ids) this.reserved.add(id);
+    this.dispatchQueue.reserve(ids);
     return { ids, created, skipped };
-  }
-
-  private createExecution(
-    job: ScheduledJob,
-    id: string,
-    timestamp: string,
-    status: "pending" | "skipped",
-    scheduledAt?: string,
-    event?: SchedulerEvent,
-    detail?: string,
-  ): boolean {
-    if (this.store.get("executions", id) !== undefined) return false;
-    const sequence = this.store.get<{ value: number }>("meta", "sequence");
-    if (sequence === undefined || !Number.isSafeInteger(sequence.value + 1)) {
-      throw new RangeError("Scheduler execution sequence exhausted");
-    }
-    const record: ExecutionRecord = {
-      id,
-      seq: sequence.value + 1,
-      job: cloneJson(job),
-      status,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      ...omitUndefined({ scheduledAt, event: event === undefined ? undefined : cloneJson(event), detail }),
-    };
-    this.store.put("meta", "sequence", { value: record.seq });
-    this.store.put("executions", id, record);
-    return true;
   }
 
   private reserve(ids: readonly string[]): Promise<string[]> {
     return this.enqueue(() => {
-      const candidates = ids.filter((id) => {
-        const record = this.readExecution(id);
-        return (record.status === "pending" || record.status === "dispatching") && !this.reserved.has(id);
-      });
-      for (const id of candidates) this.reserved.add(id);
+      const candidates = ids.filter((id) => this.dispatchQueue.canReserve(this.readExecution(id)));
+      this.dispatchQueue.reserve(candidates);
       return candidates;
     }, true);
-  }
-
-  private async dispatchRecords(ids: readonly string[]): Promise<ExecutionRecord[]> {
-    const outcomes = await Promise.allSettled(ids.map((id) => this.submitRecord(id)));
-    const errors = outcomes.filter((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
-    if (errors.length === 1) throw errors[0]!.reason;
-    if (errors.length > 1)
-      throw new AggregateError(
-        errors.map((error) => error.reason),
-        "Scheduler submissions failed",
-      );
-    return outcomes.map((outcome) => (outcome as PromiseFulfilledResult<ExecutionRecord>).value);
-  }
-
-  private async submitRecord(id: string): Promise<ExecutionRecord> {
-    await this.acquireSlot();
-    try {
-      const claimed = await this.enqueue(() => {
-        const record = this.readExecution(id);
-        if (!this.accepting) return { record, submit: false };
-        const updated: ExecutionRecord = { ...record, status: "dispatching", updatedAt: new Date().toISOString() };
-        this.storage(() => this.store.put("executions", id, updated));
-        return { record: updated, submit: true };
-      }, true);
-      if (!claimed.submit) return claimed.record;
-      const record = claimed.record;
-      const correlation: TelemetryCorrelation = { ...this.telemetry, version: 1, schedulerExecutionId: id };
-      const span = startTraceSpan(this.tracer, "may.scheduler.submit", {
-        ...omitUndefined({ parent: correlation.parent }),
-        attributes: {
-          ...correlationTraceAttributes(correlation),
-          "may.scheduler.job_id": record.job.id,
-          "may.scheduler.job_revision": record.job.revision,
-        },
-      });
-      let taskId: string;
-      try {
-        const result = await this.dispatcher.submit(
-          cloneJson({
-            executionId: id,
-            handler: record.job.task.handler,
-            payload: record.job.task.payload,
-            ...(this.tracer === undefined && this.telemetry === undefined
-              ? {}
-              : { telemetry: { ...correlation, ...omitUndefined({ parent: span?.context }) } }),
-            ...omitUndefined({ scheduledAt: record.scheduledAt, event: record.event }),
-          }),
-        );
-        validateId(result.taskId);
-        taskId = result.taskId;
-        endTraceSpan(span, { status: "ok", attributes: { "may.task.id": taskId } });
-      } catch (error) {
-        endTraceSpan(span, { status: "error", error: traceError(error) });
-        if (!(error instanceof TaskRejectedError)) {
-          this.running = false;
-          this.accepting = false;
-          this.clearTimer();
-          throw error;
-        }
-        return this.enqueue(() => {
-          const failed: ExecutionRecord = {
-            ...record,
-            status: "failed",
-            updatedAt: new Date().toISOString(),
-            detail: error.message,
-          };
-          this.storage(() => this.store.put("executions", id, failed));
-          return failed;
-        }, true);
-      }
-      return await this.enqueue(() => {
-        const submitted: ExecutionRecord = {
-          ...record,
-          status: "submitted",
-          taskId,
-          updatedAt: new Date().toISOString(),
-        };
-        this.storage(() => this.store.put("executions", id, submitted));
-        return submitted;
-      }, true);
-    } finally {
-      this.reserved.delete(id);
-      this.releaseSlot();
-    }
-  }
-
-  private async acquireSlot(): Promise<void> {
-    if (this.submissionCount < this.maxConcurrentSubmissions) {
-      this.submissionCount++;
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      this.slotWaiters.push(resolve);
-    });
-  }
-
-  private releaseSlot(): void {
-    const next = this.slotWaiters.shift();
-    if (next !== undefined) next();
-    else this.submissionCount--;
   }
 
   private async runBackground(propagate: boolean): Promise<void> {
@@ -666,19 +459,11 @@ export class Scheduler {
     this.clearTimer();
     if (!this.running || !this.accepting || this.closing || this.closed) return;
     const next = this.storage(() => {
-      if (
-        this.store
-          .list<ExecutionRecord>("executions")
-          .some(
-            (record) =>
-              (record.status === "pending" || record.status === "dispatching") && !this.reserved.has(record.id),
-          )
-      )
+      if (this.store.list<ExecutionRecord>("executions").some((record) => this.dispatchQueue.canReserve(record)))
         return Date.now();
       const times = this.store
         .list<ScheduledJob>("jobs")
-        .filter((job) => job.enabled && job.nextAt !== undefined)
-        .map((job) => Date.parse(job.nextAt!));
+        .flatMap((job) => (job.enabled && job.nextAt !== undefined ? [Date.parse(job.nextAt)] : []));
       return times.length === 0 ? undefined : Math.min(...times);
     });
     if (next === undefined) return;
@@ -706,25 +491,11 @@ export class Scheduler {
     return job;
   }
 
-  private validateStoredJob(job: ScheduledJob): void {
-    validateJobInput({ id: job.id, enabled: job.enabled, trigger: job.trigger, task: job.task, misfire: job.misfire });
-    validateRevision(job.revision);
-    validateTimestamp(job.createdAt);
-    validateTimestamp(job.updatedAt);
-    if (job.nextAt !== undefined) {
-      validateTimestamp(job.nextAt);
-      if (!job.enabled || job.trigger.type === "event") throw new Error("Invalid stored job nextAt");
-    } else if (job.enabled && job.trigger.type === "cron") {
-      throw new Error("Enabled cron job is missing nextAt");
-    }
-    if (this.store.get("meta", executionIdentity(["job", job.id])) === undefined)
-      throw new Error("Stored job lacks identity metadata");
-  }
-
   private reportError(error: unknown): void {
     if (this.reportedErrors.has(error)) return;
     this.reportedErrors.add(error);
-    this.onError!(error);
+    if (this.onError === undefined) throw new Error("Scheduler has no onError handler", { cause: error });
+    this.onError(error);
   }
 
   private readExecution(id: string): ExecutionRecord {
@@ -735,16 +506,11 @@ export class Scheduler {
 
   private enqueue<T>(operation: () => T, internal = false): Promise<T> {
     if (!internal) this.assertUsable();
-    const result = this.mutationQueue.then(() => {
+    return this.mutationQueue.run(() => {
       if (!internal) this.assertUsable();
       else if (this.hasFatalError) throw this.fatalError;
       return operation();
     });
-    this.mutationQueue = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
   }
 
   private storage<T>(operation: () => T): T {
@@ -775,9 +541,9 @@ export class Scheduler {
   }
 
   private async drain(): Promise<void> {
-    await this.mutationQueue;
+    await this.mutationQueue.idle();
     await Promise.allSettled([...this.operations]);
-    await this.mutationQueue;
+    await this.mutationQueue.idle();
   }
 
   private assertUsable(): void {
@@ -789,8 +555,4 @@ export class Scheduler {
     this.assertUsable();
     if (!this.accepting) throw new Error("Scheduler is stopped; call start() or tick() to resume");
   }
-}
-
-function executionIdentity(parts: readonly (string | number)[]): string {
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }

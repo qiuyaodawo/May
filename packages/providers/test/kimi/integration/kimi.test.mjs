@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { loadMayConfig, resolveModelProfile } from "@sortedyuan/may/config";
+import { loadMayConfig, resolveModelProfile } from "@sortedyuan/config";
 import { InMemoryContext, May } from "@sortedyuan/may/core";
 import { KimiModel } from "@sortedyuan/providers/kimi";
 

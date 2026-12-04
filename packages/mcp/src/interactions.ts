@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { McpCapabilityError } from "./errors.js";
+import { freezeTree } from "./value-support.js";
 
 /**
  * Supplied by trusted host code, never by the server, model, or MCP _meta.
@@ -205,32 +206,27 @@ export class McpInteractionBroker {
     bounded(response, request.serverId);
     if (!["accept", "decline", "cancel"].includes(response?.action))
       throw failure(request.serverId, "invalid elicitation action");
+    const content = response.content;
     if (response.action === "accept" && request.params.mode === "review") {
-      if (response.content !== undefined) {
-        if (
-          !request.params.editable ||
-          Object.keys(response.content).length !== 1 ||
-          typeof response.content.json !== "string"
-        )
+      if (content === undefined) pending.finish({ action: "accept" });
+      else {
+        const json = content.json;
+        if (!request.params.editable || Object.keys(content).length !== 1 || typeof json !== "string")
           throw failure(request.serverId, "review only accepts an editable JSON document");
         try {
-          JSON.parse(response.content.json);
+          JSON.parse(json);
         } catch {
           throw failure(request.serverId, "invalid review JSON");
         }
+        pending.finish({ action: "accept", content: { json } });
       }
-      pending.finish({
-        action: "accept",
-        ...(response.content === undefined ? {} : { content: { json: response.content.json! } }),
-      });
     } else if (response.action !== "accept" || request.params.mode === "url") {
-      if (response.content !== undefined)
-        throw failure(request.serverId, "this response must not contain form content");
+      if (content !== undefined) throw failure(request.serverId, "this response must not contain form content");
       pending.finish({ action: response.action });
     } else {
-      if (!pending.validate?.(response.content).valid)
+      if (content === undefined || !pending.validate?.(content).valid)
         throw failure(request.serverId, "form response does not match requested schema");
-      pending.finish({ action: "accept", content: structuredClone(response.content!) });
+      pending.finish({ action: "accept", content: structuredClone(content) });
     }
     return true;
   }
@@ -252,13 +248,6 @@ function bounded(value: unknown, serverId: string): void {
 }
 function sameSession(a: McpInteractionOwner, b: Pick<McpInteractionOwner, "workspaceId" | "sessionId">): boolean {
   return a.workspaceId === b.workspaceId && a.sessionId === b.sessionId;
-}
-function freezeTree<T>(value: T): T {
-  if (value !== null && typeof value === "object") {
-    Object.values(value).forEach(freezeTree);
-    Object.freeze(value);
-  }
-  return value;
 }
 
 function checkFormSchema(schema: Record<string, unknown>, serverId: string): void {

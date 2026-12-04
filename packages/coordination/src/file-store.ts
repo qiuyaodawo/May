@@ -1,17 +1,33 @@
-import { constants } from "node:fs";
-import {
-  acquireFileLock,
-  hasErrorCode,
-  replaceJournalFile,
-  withFileAccess,
-  type FileLock,
-} from "@sortedyuan/may/storage";
-import { lstat, mkdir, open, readFile, type FileHandle } from "node:fs/promises";
+import { AppendOnlyJsonlJournal, hasErrorCode } from "@sortedyuan/may/storage";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AsyncStateSerializer } from "@sortedyuan/may/core";
 import type { CoordinationJournal, CoordinationSnapshot, CoordinationStore } from "./types.js";
 import { validateSnapshot } from "./snapshot-validation.js";
 import { copy, name, positive } from "./validation.js";
+
+type CoordinationRecord = CoordinationSnapshot | { checkpoint: CoordinationSnapshot };
+
+function replay(id: string) {
+  let current: CoordinationSnapshot | undefined;
+  return {
+    parse(value: unknown): CoordinationRecord {
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new Error("Invalid coordination journal record");
+      const record = value as CoordinationRecord;
+      const checkpoint = "checkpoint" in record;
+      const next = checkpoint ? record.checkpoint : record;
+      validateSnapshot(next, id);
+      if (!(current === undefined && checkpoint) && next.revision !== (current?.revision ?? 0) + 1)
+        throw new Error("Invalid coordination journal sequence");
+      current = next;
+      return record;
+    },
+    get current() {
+      return current;
+    },
+  };
+}
 
 /** Local single-writer JSONL journal.
  * @experimental
@@ -30,36 +46,10 @@ export class FileCoordinationStore implements CoordinationStore {
   async inspect(id: string): Promise<CoordinationSnapshot | undefined> {
     name(id, "coordination id");
     const path = join(this.directory, `${Buffer.from(id).toString("base64url")}.jsonl`);
+    const state = replay(id);
     try {
-      await lstat(path);
-      return await withFileAccess(path, "shared", async () => {
-        if ((await lstat(path)).isSymbolicLink()) throw new Error("Coordination journal must not be a symbolic link");
-        const file = await open(path, constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NOFOLLOW));
-        try {
-          const stat = await file.stat();
-          if (!stat.isFile() || stat.size > this.maxJournalBytes)
-            throw new Error("Coordination journal exceeds maxJournalBytes");
-          const bytes = await file.readFile();
-          if (bytes.length > this.maxJournalBytes) throw new Error("Coordination journal exceeds maxJournalBytes");
-          let current: CoordinationSnapshot | undefined;
-          for (const line of bytes
-            .subarray(0, bytes.lastIndexOf(10) + 1)
-            .toString("utf8")
-            .split("\n")
-            .slice(0, -1)) {
-            const record = JSON.parse(line) as CoordinationSnapshot | { checkpoint: CoordinationSnapshot };
-            const next = "checkpoint" in record ? record.checkpoint : record;
-            const checkpoint = "checkpoint" in record && current === undefined;
-            validateSnapshot(next, id);
-            if (!checkpoint && next.revision !== (current?.revision ?? 0) + 1)
-              throw new Error("Invalid coordination journal sequence");
-            current = next;
-          }
-          return current === undefined ? undefined : copy(current);
-        } finally {
-          await file.close();
-        }
-      });
+      await AppendOnlyJsonlJournal.inspect(path, { parse: state.parse, maxBytes: this.maxJournalBytes });
+      return state.current === undefined ? undefined : copy(state.current);
     } catch (error) {
       if (hasErrorCode(error, "ENOENT")) return undefined;
       throw error;
@@ -70,75 +60,23 @@ export class FileCoordinationStore implements CoordinationStore {
     name(id, "coordination id");
     await mkdir(this.directory, { recursive: true });
     const filename = Buffer.from(id).toString("base64url");
-    const lockPath = join(this.directory, `${filename}.lock`);
-    const lock = await acquireFileLock(lockPath);
-    let file: FileHandle | undefined;
-    try {
-      const path = join(this.directory, `${filename}.jsonl`);
-      return await withFileAccess(path, "exclusive", async () => {
-        try {
-          if ((await lstat(path)).isSymbolicLink()) throw new Error("Coordination journal must not be a symbolic link");
-        } catch (error) {
-          if (!hasErrorCode(error, "ENOENT")) throw error;
-        }
-        file = await open(
-          path,
-          constants.O_CREAT |
-            constants.O_APPEND |
-            constants.O_RDWR |
-            (process.platform === "win32" ? 0 : constants.O_NOFOLLOW),
-          0o600,
-        );
-        if ((await file.stat()).size > this.maxJournalBytes)
-          throw new Error("Coordination journal exceeds maxJournalBytes");
-        const bytes = await readFile(path);
-        const committedLength = bytes.length === 0 || bytes.at(-1) === 10 ? bytes.length : bytes.lastIndexOf(10) + 1;
-        // 仅修复尚未结束的末尾记录，完整记录损坏时立即失败。
-        const lines = bytes.subarray(0, committedLength).toString("utf8").split("\n");
-        let current: CoordinationSnapshot | undefined;
-        for (const line of lines.slice(0, -1)) {
-          const record = JSON.parse(line) as CoordinationSnapshot | { checkpoint: CoordinationSnapshot };
-          const next = "checkpoint" in record ? record.checkpoint : record;
-          const checkpoint = "checkpoint" in record && current === undefined;
-          validateSnapshot(next, id);
-          if (!checkpoint && next.revision !== (current?.revision ?? 0) + 1)
-            throw new Error("Invalid coordination journal sequence");
-          current = next;
-        }
-        if (committedLength !== bytes.length) {
-          const repair = await open(path, "r+");
-          try {
-            await repair.truncate(committedLength);
-            await repair.sync();
-          } finally {
-            await repair.close();
-          }
-        }
-        return journal(file, path, lock, id, current, committedLength, this.maxJournalBytes);
-      });
-    } catch (error) {
-      try {
-        await file?.close();
-      } finally {
-        await lock.release();
-      }
-      throw error;
-    }
+    const state = replay(id);
+    const { journal } = await AppendOnlyJsonlJournal.open(join(this.directory, `${filename}.jsonl`), {
+      parse: state.parse,
+      maxBytes: this.maxJournalBytes,
+      writerLock: join(this.directory, `${filename}.lock`),
+    });
+    return coordinationJournal(journal, id, state.current);
   }
 }
 
-function journal(
-  file: FileHandle,
-  path: string,
-  lock: FileLock,
+function coordinationJournal(
+  journal: AppendOnlyJsonlJournal<CoordinationRecord>,
   id: string,
   initial: CoordinationSnapshot | undefined,
-  initialSize: number,
-  maxBytes: number,
 ): CoordinationJournal {
   const serial = new AsyncStateSerializer();
   let current = initial;
-  let size = initialSize;
   let failed = false;
   let closing: Promise<void> | undefined;
   return {
@@ -154,39 +92,17 @@ function journal(
         validateSnapshot(next, id);
         if ((current?.revision ?? 0) !== expectedRevision || next.revision !== expectedRevision + 1)
           throw new Error("Coordination revision conflict");
-        const line = `${JSON.stringify(next)}\n`;
-        const length = Buffer.byteLength(line);
-        const compact = size + length > maxBytes;
-        const checkpoint = `${JSON.stringify({ checkpoint: next })}\n`;
-        if (length > maxBytes || (compact && Buffer.byteLength(checkpoint) > maxBytes))
-          throw new Error("Coordination snapshot exceeds maxJournalBytes");
         try {
-          if (compact) {
-            const previous = file;
-            await previous.close();
-            file = await replaceJournalFile(path, checkpoint);
-          } else {
-            await withFileAccess(path, "exclusive", async () => {
-              await file.writeFile(line, "utf8");
-              await file.sync();
-            });
-          }
+          await journal.append(next, () => [{ checkpoint: next }]);
         } catch (error) {
+          if (error instanceof RangeError)
+            throw new Error("Coordination snapshot exceeds maxJournalBytes", { cause: error });
           failed = true;
           throw error;
         }
         current = next;
-        size = compact ? Buffer.byteLength(checkpoint) : size + length;
       });
     },
-    close: () =>
-      (closing ??= (async () => {
-        await serial.close();
-        try {
-          await file.close();
-        } finally {
-          await lock.release();
-        }
-      })()),
+    close: () => (closing ??= serial.close().then(() => journal.close())),
   };
 }

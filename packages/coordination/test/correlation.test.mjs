@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import { defineAgent } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { BasicTracer, DiagnosticsStore } from "../../observability/dist/index.js";
+import { BasicTracer, DiagnosticsStore } from "@sortedyuan/observability";
 import { OpenAIChatCompletionsModel } from "@sortedyuan/providers/openai-compatible";
 import { CoordinationRuntime, InMemoryCoordinationStore, createApplicationAgent } from "../dist/index.js";
 

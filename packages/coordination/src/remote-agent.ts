@@ -85,7 +85,8 @@ export function createRemoteAgent(options: RemoteAgentOptions): CoordinationAgen
               cursor = item.seq;
             }
           if (view.status === "terminal") {
-            const outcome = validateOutcome(view.outcome!);
+            if (!view.outcome) throw new Error("Terminal remote execution is missing an outcome");
+            const outcome = validateOutcome(view.outcome);
             if (outcome.status === "completed") return outcome.output;
             throw new Error("Remote execution requires outcome reconciliation");
           }

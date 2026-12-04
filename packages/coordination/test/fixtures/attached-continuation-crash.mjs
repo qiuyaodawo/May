@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { AgentApplication } from "@sortedyuan/may";
-import { createBuiltinProviderModel, createModelCapabilityResolver } from "../../../providers/dist/index.js";
+import { createBuiltinProviderModel, createModelCapabilityResolver } from "@sortedyuan/providers";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { CoordinationRuntime, createAttachedApplicationAgent } from "../../dist/index.js";
 import { FileCoordinationStore } from "../../dist/file-store.js";
@@ -16,21 +16,22 @@ class InterruptedSessionStore extends FileSessionStore {
 
 const sessions = new InterruptedSessionStore(join(directory, "sessions"));
 const application = await AgentApplication.open({
-  sessionId: "attached-root",
-  store: sessions,
-  model: createBuiltinProviderModel(
-    {
-      profile: "verification",
-      provider: "verification",
-      adapter: "openai-chat-completions",
-      model: "gpt-4o",
-      options: {},
-      providerConfig: { adapter: "openai-chat-completions", apiKey: "unused-during-local-validation" },
-      capabilities: { fields: { "input.text": false } },
-    },
-    { resolver: createModelCapabilityResolver({ discoveries: [] }) },
-  ),
-  instructions: "Validate the request before model dispatch",
+  session: { store: sessions, sessionId: "attached-root" },
+  runtime: {
+    model: createBuiltinProviderModel(
+      {
+        profile: "verification",
+        provider: "verification",
+        adapter: "openai-chat-completions",
+        model: "gpt-4o",
+        options: {},
+        providerConfig: { adapter: "openai-chat-completions", apiKey: "unused-during-local-validation" },
+        capabilities: { fields: { "input.text": false } },
+      },
+      { resolver: createModelCapabilityResolver({ discoveries: [] }) },
+    ),
+    instructions: "Validate the request before model dispatch",
+  },
 });
 const controller = new AbortController();
 const worker = createAttachedApplicationAgent({

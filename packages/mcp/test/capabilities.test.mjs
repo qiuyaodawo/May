@@ -8,7 +8,7 @@ import {
   mcpToolResultContent,
   previewMcpMessage,
 } from "../dist/index.js";
-import { startCatalogFixture } from "./fixtures/catalog-server.mjs";
+import { startCatalogFixture } from "@sortedyuan/test-support/mcp-catalog-server";
 
 test(
   "resource, prompt and completion operations preserve ownership, limits, cache invalidation and both subscription eras",

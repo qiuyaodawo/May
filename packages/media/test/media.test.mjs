@@ -7,7 +7,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 import { FileMediaStore, displayParts, readEmbeddedImage, imageAttachment } from "../dist/index.js";
-import { imageSource } from "./fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 
 test("concurrent image verification and saving keep the image readable", async () => {
   const source = await imageSource();

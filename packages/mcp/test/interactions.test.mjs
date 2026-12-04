@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openMcpClientPool, McpInteractionBroker } from "../dist/index.js";
-import { startCatalogFixture } from "./fixtures/catalog-server.mjs";
+import { startCatalogFixture } from "@sortedyuan/test-support/mcp-catalog-server";
 
 const form = {
   mode: "form",

@@ -69,8 +69,8 @@ export function createAgentAdaptersPlugin(options: {
   readonly factories: AgentAdapterFactories | (() => AgentAdapterFactories);
   readonly id?: string;
 }): PluginDefinition {
-  const staticFactories = typeof options.factories === "function" ? undefined : { ...options.factories };
-  const factoriesOf = typeof options.factories === "function" ? options.factories : () => staticFactories!;
+  const factories = typeof options.factories === "function" ? options.factories : { ...options.factories };
+  const factoriesOf = typeof factories === "function" ? factories : () => factories;
   return definePlugin({
     id: options.id ?? "@may/plugin-agent-adapters",
     version: "0.1.0",

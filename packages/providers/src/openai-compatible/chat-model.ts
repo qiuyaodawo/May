@@ -15,8 +15,7 @@ import {
   OpenAICompatibleFinishReasonError,
   OpenAICompatibleProtocolError,
 } from "./errors.js";
-import { parseRetryAfterMs } from "./http.js";
-import { isLoopbackURL, normalizeBaseURL } from "../http.js";
+import { isLoopbackURL, normalizeBaseURL, parseProviderHttpError } from "../http.js";
 import type { OpenAICompatibleMessage, OpenAICompatibleToolDefinition } from "./protocol.js";
 import { streamOpenAICompatibleResponse } from "./stream.js";
 import { assertServerToolOrigin, serverToolOrigin, validateWebSearch, type WebSearchOptions } from "../web-search.js";
@@ -184,32 +183,11 @@ export class OpenAICompatibleChatModel implements Model {
   }
 
   private async createApiError(response: Response): Promise<OpenAICompatibleApiError> {
-    const text = await response.text();
-    let message = text || `${this.dialect.provider} request failed with status ${response.status}`;
-    let providerType: string | undefined;
-    let providerCode: string | number | undefined;
-    let parsed: { error?: { message?: unknown; type?: unknown; code?: unknown } } | undefined;
-    try {
-      parsed = JSON.parse(text) as typeof parsed;
-    } catch (error) {
-      // Endpoints may return plain text errors; the response text is the message.
-      if (!(error instanceof SyntaxError)) throw error;
-    }
-    if (typeof parsed?.error?.message === "string") message = parsed.error.message;
-    if (typeof parsed?.error?.type === "string") providerType = parsed.error.type;
-    if (typeof parsed?.error?.code === "string" || typeof parsed?.error?.code === "number")
-      providerCode = parsed.error.code;
-    const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-    return new OpenAICompatibleApiError(
-      this.dialect.provider,
-      this.dialect.errorCodePrefix,
-      omitUndefined({
-        status: response.status,
-        message,
-        providerType,
-        providerCode,
-        retryAfterMs,
-      }),
-    );
+    const {
+      text: _text,
+      requestId: _requestId,
+      ...error
+    } = await parseProviderHttpError(response, this.dialect.provider);
+    return new OpenAICompatibleApiError(this.dialect.provider, this.dialect.errorCodePrefix, error);
   }
 }

@@ -1,5 +1,5 @@
-import { createMayMcpServer } from "../../../mcp/dist/server.js";
-import { createReadTool } from "../../../tools/coding-tools/dist/index.js";
+import { createMayMcpServer } from "@sortedyuan/mcp/server";
+import { createReadTool } from "@sortedyuan/coding-tools";
 import { directToolExecutor } from "@sortedyuan/may/core";
 
 const workspace = process.argv[2];

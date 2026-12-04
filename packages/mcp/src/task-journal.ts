@@ -3,58 +3,11 @@ import { omitUndefined } from "@sortedyuan/may/core";
 import type { McpCredentialStore } from "./credentials.js";
 import type { McpInteractionOwner } from "./interactions.js";
 import { hash, validBinding, validOwner, validateRecord, type SessionOwner } from "./task-journal-records.js";
-import {
-  freezeTree,
-  integer,
-  object,
-  parseMcpTask,
-  taskFailure,
-  text,
-  type McpRemoteTask,
-  type McpTaskStatus,
-} from "./tasks.js";
+import type { McpTaskBinding, McpTaskInputClaim, McpTaskRecord } from "./task-types.js";
+import { freezeTree } from "./value-support.js";
+import { integer, object, parseMcpTask, taskFailure, text, type McpRemoteTask } from "./tasks.js";
 
-/** @experimental */
-export interface McpTaskBinding {
-  readonly serverId: string;
-  readonly protocolVersion: "2026-07-28";
-  /** Opaque digest of endpoint configuration and current authorization grant identity. */
-  readonly endpointIdentity: string;
-  readonly toolName: string;
-  /** The complete original tool definition, not merely its name. */
-  readonly toolDefinitionHash: string;
-}
-
-/** @experimental */
-export interface McpTaskInputClaim {
-  readonly id: string;
-  readonly fingerprint: string;
-  readonly state: "claimed" | "submitted" | "acknowledged" | "abandoned";
-  readonly samplingReserved?: true;
-  readonly samplingReservations?: number;
-  readonly expiresAt?: number;
-}
-
-/** @experimental */
-export interface McpTaskRecord {
-  readonly version: 1;
-  /** Host-generated handle. The remote id is never a filename or ownership proof. */
-  readonly id: string;
-  readonly owner: McpInteractionOwner;
-  readonly binding: McpTaskBinding;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly status: "starting" | "uncertain" | McpTaskStatus;
-  /** Metadata only: no task result, error, input request or status message is retained. */
-  readonly remote?: Omit<McpRemoteTask, "statusMessage">;
-  readonly cancellation?: "requested" | "acknowledged";
-  /** Hashed remote input keys; no prompts/answers or provider output. */
-  readonly inputs: Readonly<Record<string, McpTaskInputClaim>>;
-  readonly samplingCalls: number;
-  readonly samplingTokens: number;
-  readonly initialUsage?: { readonly inputs: number; readonly samplingCalls: number; readonly samplingTokens: number };
-  readonly inputAttempts?: number;
-}
+export type { McpTaskBinding, McpTaskInputClaim, McpTaskRecord } from "./task-types.js";
 
 type Mutable<T> = { -readonly [P in keyof T]: T[P] };
 interface Journal {
@@ -449,12 +402,13 @@ export class McpTaskJournal {
       )
         throw new Error();
       const ids = new Set<string>();
-      for (const record of value.records) {
+      const records = value.records.map((record: unknown) => {
         validateRecord(record, owner);
         if (ids.has(record.id)) throw new Error();
         ids.add(record.id);
-      }
-      return structuredClone(value) as unknown as Journal;
+        return record;
+      });
+      return { version: 1, records: structuredClone(records) };
     } catch {
       throw taskFailure("journal", "invalid task journal; no remote request is authorized");
     }

@@ -6,7 +6,6 @@ import {
   type AnthropicAssistantContentBlock,
   type AnthropicMessagesRequest,
   type AnthropicMediaSource,
-  type AnthropicModelStateData,
   type AnthropicRequestMessage,
   type AnthropicTextBlock,
   type AnthropicUserContentBlock,
@@ -131,11 +130,27 @@ export function toAnthropicThinking(
 
 function getAnthropicStateContent(state: ModelState | undefined): AnthropicAssistantContentBlock[] | undefined {
   if (state?.type !== ANTHROPIC_MODEL_STATE_TYPE) return undefined;
-  if (!isRecord(state.data) || !Array.isArray(state.data.content)) {
+  if (!isRecord(state.data) || !Array.isArray(state.data.content) || !state.data.content.every(isAssistantBlock)) {
     throw new AnthropicProtocolError("Anthropic model state is malformed");
   }
 
-  return (state.data as unknown as AnthropicModelStateData).content;
+  return state.data.content;
+}
+
+function isAssistantBlock(value: unknown): value is AnthropicAssistantContentBlock {
+  if (!isRecord(value) || typeof value.type !== "string") return false;
+  switch (value.type) {
+    case "text":
+      return typeof value.text === "string";
+    case "thinking":
+      return typeof value.thinking === "string" && typeof value.signature === "string";
+    case "redacted_thinking":
+      return typeof value.data === "string";
+    case "tool_use":
+      return typeof value.id === "string" && typeof value.name === "string" && isRecord(value.input);
+    default:
+      return value.type === "server_tool_use" || value.type.endsWith("_tool_result");
+  }
 }
 
 function toAssistantTextBlocks(content: ContentPart[]): AnthropicTextBlock[] {
@@ -200,6 +215,4 @@ function serializeJson(value: unknown): string {
   return serialized === undefined ? "null" : serialized;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { isRecord } from "../protocol-guards.js";

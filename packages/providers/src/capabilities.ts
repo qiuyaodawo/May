@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import {
-  MODEL_CAPABILITY_KEYS,
-  type ModelCapabilityDeclaration,
-  type ModelCapabilityKey,
-} from "@sortedyuan/may/config";
+import { MODEL_CAPABILITY_KEYS, type ModelCapabilityDeclaration, type ModelCapabilityKey } from "@sortedyuan/config";
 import { omitUndefined, type ModelRequest } from "@sortedyuan/may/core";
 import { builtinAdapterCapabilities, builtinModelCapability, builtinReasoningEffort } from "./builtin-capabilities.js";
+import type {
+  CapabilityValue,
+  ModelCapabilityFields,
+  ModelCapabilityDiscovery,
+  ReasoningEffortCapabilities,
+} from "./capability-types.js";
 import {
   UNKNOWN,
   assertCapabilityFields,
@@ -15,36 +17,24 @@ import {
   declaredReasoning,
   intersectCapability,
   intersectReasoning,
-  isRecord,
   known,
 } from "./capability-values.js";
+import { isRecord } from "./protocol-guards.js";
 import { ModelListCapabilityDiscovery } from "./model-list-discovery.js";
 import type { ProviderModelSelection } from "./types.js";
 import { selectionWebSearch } from "./web-search.js";
 
 export { MODEL_CAPABILITY_KEYS, builtinAdapterCapabilities };
 export type { ModelCapabilityKey, ModelCapabilityDeclaration };
-/** @experimental */
-export type ModelCapabilitySource = "user" | "provider" | "builtin" | "adapter" | "unknown";
+export type {
+  CapabilityValue,
+  ModelCapabilityDiscovery,
+  ModelCapabilityFields,
+  ModelCapabilitySource,
+  ReasoningEffortCapabilities,
+} from "./capability-types.js";
 /** @experimental */
 export type ModelCapabilityLayer = "model" | "adapter" | "connection";
-/** @experimental */
-export type CapabilityValue<T = ModelCapabilityDeclaration> =
-  | { readonly status: "known"; readonly source: Exclude<ModelCapabilitySource, "unknown">; readonly value: T }
-  | { readonly status: "unsupported"; readonly source: Exclude<ModelCapabilitySource, "unknown"> }
-  | { readonly status: "unknown"; readonly source: "unknown" };
-/** @experimental */
-export type ReasoningEffortCapabilities =
-  | {
-      readonly status: "known";
-      readonly source: Exclude<ModelCapabilitySource, "unknown">;
-      readonly efforts: readonly string[];
-      readonly defaultEffort?: string;
-    }
-  | { readonly status: "unsupported"; readonly source: Exclude<ModelCapabilitySource, "unknown"> }
-  | { readonly status: "unknown"; readonly source: "unknown" };
-/** @experimental */
-export type ModelCapabilityFields = Readonly<Partial<Record<ModelCapabilityKey, CapabilityValue>>>;
 /** @experimental */
 export interface ModelCapabilityDiagnostic {
   readonly discovery: string;
@@ -60,15 +50,6 @@ export interface ModelCapabilities {
   readonly observedAt?: number;
   readonly expiresAt?: number;
   readonly diagnostics?: readonly ModelCapabilityDiagnostic[];
-}
-/** @experimental */
-export interface ModelCapabilityDiscovery {
-  readonly name?: string;
-  discoverReasoningEffort?(selection: ProviderModelSelection): Promise<ReasoningEffortCapabilities | undefined>;
-  discoverCapabilities?(
-    selection: ProviderModelSelection,
-    fields?: readonly ModelCapabilityKey[],
-  ): Promise<ModelCapabilityFields | undefined>;
 }
 /** @experimental */
 export interface ModelCapabilityResolverOptions {
@@ -322,7 +303,11 @@ export class ModelCapabilityResolver {
       const result = await operation;
       if (this.pending.get(key) === operation && result.diagnostics.length === 0) {
         this.cache.set(key, result);
-        while (this.cache.size > this.maxEntries) this.cache.delete(this.cache.keys().next().value!);
+        while (this.cache.size > this.maxEntries) {
+          const oldest = this.cache.keys().next();
+          if (oldest.done) throw new Error("Capability cache has no entry to evict");
+          this.cache.delete(oldest.value);
+        }
       }
       return result;
     } finally {

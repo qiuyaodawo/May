@@ -8,5 +8,10 @@
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../may" }, { "path": "../tools/coding-tools" }, { "path": "../mcp" }]
+  "references": [
+    { "path": "../goals" },
+    { "path": "../history-memory" },
+    { "path": "../may" },
+    { "path": "../tools/coding-tools" }
+  ]
 }

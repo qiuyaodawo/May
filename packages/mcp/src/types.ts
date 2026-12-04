@@ -1,4 +1,3 @@
-import type { McpAppSession, McpAppsHostOptions, McpAppOpenOptions } from "./apps.js";
 import type {
   CompleteRequestParams,
   CompleteResult,
@@ -10,13 +9,10 @@ import type {
   ServerCapabilities,
   Tool as ProtocolTool,
 } from "@modelcontextprotocol/client";
-import type { Tool, TraceAttributes, TraceContext, Tracer } from "@sortedyuan/may/core";
-import type { McpOAuthManager } from "./oauth.js";
+import type { TraceContext } from "@sortedyuan/may/core";
 import type { McpOAuthOptions } from "./oauth-options.js";
-import type { McpInteractionBroker, McpInteractionOwner } from "./interactions.js";
-import type { McpHostServices, McpServerHostOptions } from "./host-services.js";
-import type { McpTaskJournal, McpTaskRecord } from "./task-journal.js";
-import type { McpTaskSnapshot, McpTaskWaitOptions, McpTaskUpdateOptions } from "./task-runtime.js";
+import type { McpInteractionOwner } from "./interactions.js";
+import type { McpServerHostOptions } from "./host-services.js";
 
 /** @experimental */
 export type McpTransport = "stdio" | "streamable-http";
@@ -65,26 +61,6 @@ export interface McpHttpServerOptions extends McpServerBaseOptions {
 
 /** @experimental */
 export type McpServerOptions = McpStdioServerOptions | McpHttpServerOptions;
-
-/** @experimental */
-export interface OpenMcpClientPoolOptions {
-  /** Optional graphical Host only. Terminals omit this and never execute remote HTML. */
-  readonly apps?: McpAppsHostOptions;
-  /** Opt-in ephemeral host UI broker. Omission leaves elicitation unadvertised. */
-  readonly interactions?: McpInteractionBroker;
-  readonly hostServices?: McpHostServices;
-  readonly taskJournal?: McpTaskJournal;
-  readonly servers: readonly McpServerOptions[];
-  readonly tracer?: Tracer;
-  readonly traceAttributes?: TraceAttributes;
-  readonly signal?: AbortSignal;
-  /** Required for endpoints with auth.type=oauth; credentials stay outside configuration. */
-  readonly oauth?: McpOAuthManager;
-  readonly clientInfo?: {
-    readonly name: string;
-    readonly version: string;
-  };
-}
 
 /** @experimental */
 export interface McpToolOutput {
@@ -199,53 +175,5 @@ export interface McpResourceSubscription {
   /** Notification only. Updated data is never loaded or attached automatically. */
   readonly events: AsyncIterable<{ readonly type: "updated"; readonly serverId: string; readonly uri: string }>;
   readonly closed: Promise<"local" | "remote" | "connection-closed">;
-  close(): Promise<void>;
-}
-
-/** @experimental */
-export interface McpClientPool {
-  /** Pool-owned, ephemeral UI broker when explicitly enabled. Do not share between pools. */
-  readonly interactions?: McpInteractionBroker | undefined;
-  /** Latest immutable tool catalog; use toolSource: () => pool.tools for per-Run updates. */
-  readonly tools: readonly Tool[];
-  /** Best-effort lifecycle events; startup events are buffered until consumed. */
-  readonly events: AsyncIterable<McpClientEvent>;
-  /** Current status snapshot, including configured optional servers that failed. */
-  status(): readonly McpServerStatus[];
-  /** Metadata only, never fetches resource contents or expands prompts. */
-  catalog(): readonly McpServerCatalog[];
-  /** Refresh discovery, never replay tool operations. Omit serverId for all endpoints. */
-  refresh(serverId?: string, signal?: AbortSignal): Promise<void>;
-  /** Explicitly replace a connection; rejects while an operation is in flight. */
-  reconnect(serverId: string, signal?: AbortSignal): Promise<void>;
-  /** Host/user operations, not automatically exported to the model as tools. */
-  readResource(serverId: string, uri: string, options?: McpReadOptions): Promise<McpResourceRead>;
-  readResourceTemplate(
-    serverId: string,
-    template: string,
-    variables: Readonly<Record<string, string | string[]>>,
-    options?: McpReadOptions,
-  ): Promise<McpResourceRead>;
-  getPrompt(
-    serverId: string,
-    name: string,
-    args?: Readonly<Record<string, string>>,
-    options?: McpOperationOptions,
-  ): Promise<McpPromptExpansion>;
-  complete(serverId: string, params: McpCompletionParams, options?: McpOperationOptions): Promise<McpCompletion>;
-  subscribeResource(serverId: string, uri: string, options?: McpOperationOptions): Promise<McpResourceSubscription>;
-  openApp(serverId: string, toolName: string, options: McpAppOpenOptions): Promise<McpAppSession>;
-  /** Local inventory only; no remote tasks/list or automatic restart polling. */
-  listTasks(owner: McpInteractionOwner): Promise<readonly McpTaskRecord[]>;
-  getTask(serverId: string, id: string, options?: McpOperationOptions): Promise<McpTaskSnapshot>;
-  /** Fulfill current outstanding requests through the normal interaction broker/services. */
-  updateTask(
-    serverId: string,
-    id: string,
-    options?: McpOperationOptions & McpTaskUpdateOptions,
-  ): Promise<McpTaskSnapshot>;
-  cancelTask(serverId: string, id: string, options?: McpOperationOptions): Promise<McpTaskRecord>;
-  waitTask(serverId: string, id: string, options?: McpOperationOptions & McpTaskWaitOptions): Promise<McpTaskSnapshot>;
-  forgetTask(serverId: string, id: string, owner: McpInteractionOwner): Promise<void>;
   close(): Promise<void>;
 }

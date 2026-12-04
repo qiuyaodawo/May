@@ -1,7 +1,8 @@
+import { MayError } from "@sortedyuan/may/core";
+
 /** @experimental */
-export class MaybeCodeConfigError extends Error {
+export class DelegationConfigError extends MayError<"DELEGATION_CONFIG_ERROR"> {
   constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "MaybeCodeConfigError";
+    super("DELEGATION_CONFIG_ERROR", message, options);
   }
 }

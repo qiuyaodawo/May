@@ -224,7 +224,11 @@ export function createEvalPlan(experiment: EvalExperiment): EvalPlan {
       const variants = [...experiment.variants];
       for (let index = variants.length - 1; index > 0; index--) {
         const other = Math.floor(random() * (index + 1));
-        [variants[index], variants[other]] = [variants[other]!, variants[index]!];
+        const current = variants[index];
+        const selected = variants[other];
+        if (!current || !selected) throw new Error("Variant shuffle received an invalid index");
+        variants[index] = selected;
+        variants[other] = current;
       }
       for (const variant of variants)
         trials.push({
@@ -249,8 +253,9 @@ export function createEvalPlan(experiment: EvalExperiment): EvalPlan {
 }
 /** @experimental */
 export function trialFingerprints(experiment: EvalExperiment, trial: EvalTrial): EvalFingerprints {
-  const item = experiment.cases.find((value) => value.id === trial.caseId)!;
-  const variant = experiment.variants.find((value) => value.id === trial.variantId)!;
+  const item = experiment.cases.find((value) => value.id === trial.caseId);
+  const variant = experiment.variants.find((value) => value.id === trial.variantId);
+  if (!item || !variant) throw new Error("Trial references an unknown case or variant");
   return {
     case: fingerprint(item),
     variant: fingerprint(variant),

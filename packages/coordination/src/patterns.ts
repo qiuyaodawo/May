@@ -4,7 +4,12 @@ import type { TaskSpec } from "./types.js";
  * @experimental
  */
 export function pipeline(tasks: readonly Omit<TaskSpec, "dependsOn">[]): TaskSpec[] {
-  return tasks.map((task, index) => ({ ...task, dependsOn: index === 0 ? [] : [tasks[index - 1]!.id] }));
+  let previous: string | undefined;
+  return tasks.map((task) => {
+    const dependsOn = previous === undefined ? [] : [previous];
+    previous = task.id;
+    return { ...task, dependsOn };
+  });
 }
 
 /** All workers must succeed. Their explicit answers become the reducer's input.

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { hasErrorCode } from "@sortedyuan/may/storage";
-import type { EnvironmentPrepareContext, EvalEnvironmentAdapter, JsonValue, EvaluationTarget } from "./types.js";
+import type { EnvironmentPrepareContext, EvalEnvironmentAdapter, EvaluationTarget } from "./types.js";
 
 /** @experimental */
 export interface FileManifestEntry {
@@ -85,8 +85,8 @@ export function createLocalDirectoryEnvironment(options: LocalDirectoryEnvironme
             workspacePath: path.frozen,
             baselinePath: path.baseline,
             data: {
-              baselineManifest: baseline as unknown as JsonValue,
-              manifest: manifest as unknown as JsonValue,
+              baselineManifest: baseline.map((entry) => ({ ...entry })),
+              manifest: manifest.map((entry) => ({ ...entry })),
               baselineDigest: digest(JSON.stringify(baseline)),
               snapshotDigest: digest(JSON.stringify(manifest)),
             },

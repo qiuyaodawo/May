@@ -2,7 +2,8 @@ import type { ContentPart, MediaSource, Message, ModelState, ToolDefinition } fr
 import { UnsupportedContentError, omitUndefined } from "@sortedyuan/may/core";
 
 import { OpenAIResponsesProtocolError } from "./errors.js";
-import { OPENAI_RESPONSES_MODEL_STATE_TYPE, type OpenAIResponsesModelStateData } from "./protocol.js";
+import { OPENAI_RESPONSES_MODEL_STATE_TYPE } from "./protocol.js";
+import { isRecord } from "../protocol-guards.js";
 
 export interface OpenAIResponsesRequestParts {
   readonly input: unknown[];
@@ -88,7 +89,7 @@ function nativeItems(state: ModelState | undefined): unknown[] | undefined {
   if (!isRecord(state.data) || !Array.isArray(state.data.items)) {
     throw new OpenAIResponsesProtocolError("OpenAI Responses model state is malformed");
   }
-  return [...(state.data as unknown as OpenAIResponsesModelStateData).items];
+  return [...state.data.items];
 }
 
 function toInputContent(content: readonly ContentPart[], role: "user" | "tool"): unknown[] {
@@ -161,8 +162,4 @@ function toOpenAIFileSource(
 function serializeJson(value: unknown): string {
   const serialized = JSON.stringify(value);
   return serialized === undefined ? "null" : serialized;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

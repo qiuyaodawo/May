@@ -1,14 +1,25 @@
 import type { CallToolResult, Tool as ProtocolTool } from "@modelcontextprotocol/client";
 import type { JsonSchema, Tool, ToolExecutionContext } from "@sortedyuan/may/core";
 
-import type { McpConnection } from "./connection.js";
 import { mcpToolResultContent } from "./content.js";
 import { namespaceMcpToolName } from "./names.js";
 import { truncate } from "./transport-support.js";
-import type { McpToolOutput } from "./types.js";
+import type { McpServerOptions, McpToolOutput } from "./types.js";
 import { fingerprint, freezeTree } from "./value-support.js";
 
-export function createTools(connection: McpConnection, definitions: readonly ProtocolTool[]): readonly Tool[] {
+interface McpToolConnection {
+  readonly options: McpServerOptions;
+  readonly generation: string;
+  callTool(
+    definition: ProtocolTool,
+    exposedName: string,
+    input: Record<string, unknown>,
+    context: ToolExecutionContext,
+    generation: string,
+  ): Promise<McpToolOutput>;
+}
+
+export function createTools(connection: McpToolConnection, definitions: readonly ProtocolTool[]): readonly Tool[] {
   return definitions.map((original) => {
     validateToolSchema(original.inputSchema);
     const definition = freezeTree(structuredClone(original));

@@ -30,7 +30,8 @@ export function validateMcpOAuthOptions(value: McpOAuthOptions): void {
   ];
   for (const key of Object.keys(value)) if (!allowed.includes(key)) throw new Error("Unsupported MCP OAuth option");
   for (const name of ["account", "clientId", "expectedIssuer", "clientMetadataUrl"] as const) {
-    if (value[name] !== undefined && (typeof value[name] !== "string" || value[name]!.trim() === ""))
+    const setting = value[name];
+    if (setting !== undefined && (typeof setting !== "string" || setting.trim() === ""))
       throw new Error(`auth.${name} must be a non-empty string`);
   }
   if (value.clientId !== undefined && value.expectedIssuer === undefined)

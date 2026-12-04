@@ -173,9 +173,8 @@ export class SharedWorkspaceFileGuard {
         if (["read", "shell", "edit", "write", "glob", "grep", "fetch"].includes(name)) {
           return createCodingTool(name as CodingToolName, { cwd: this.workspace, ...this.options, guard });
         }
-        const factory = Object.hasOwn(this.options.toolFactories ?? {}, name)
-          ? this.options.toolFactories![name]
-          : undefined;
+        const factories = this.options.toolFactories;
+        const factory = factories !== undefined && Object.hasOwn(factories, name) ? factories[name] : undefined;
         if (factory === undefined) throw new Error(`Unknown sub-agent tool: ${name}`);
         const tool = factory(guard);
         if (tool.name !== name) throw new Error(`Tool factory ${name} returned tool ${tool.name}`);

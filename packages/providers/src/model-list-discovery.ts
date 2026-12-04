@@ -1,5 +1,10 @@
-import type { ModelCapabilityDiscovery, ModelCapabilityFields, ReasoningEffortCapabilities } from "./capabilities.js";
-import { isRecord, known } from "./capability-values.js";
+import type {
+  ModelCapabilityDiscovery,
+  ModelCapabilityFields,
+  ReasoningEffortCapabilities,
+} from "./capability-types.js";
+import { known } from "./capability-values.js";
+import { isRecord } from "./protocol-guards.js";
 import { cancelResponseBody, normalizeBaseURL } from "./http.js";
 import type { ProviderModelSelection } from "./types.js";
 
@@ -122,7 +127,8 @@ export class ModelListCapabilityDiscovery implements ModelCapabilityDiscovery {
   }
   async discoverCapabilities(selection: ProviderModelSelection): Promise<ModelCapabilityFields | undefined> {
     if (selection.adapter !== "anthropic-messages") return undefined;
-    const endpoint = modelEndpoint(selection)!;
+    const endpoint = modelEndpoint(selection);
+    if (endpoint === undefined) return undefined;
     const entry = await this.fetchEntry(endpoint);
     return entryCapabilities(entry);
   }

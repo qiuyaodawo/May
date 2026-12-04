@@ -5,10 +5,11 @@ import { McpAppSession, appError, mcpToolVisibility, parseMcpAppResource } from 
 import type { McpCapabilities } from "./capabilities.js";
 import { waitForHost } from "./host-wait.js";
 import type { McpInteractionOwner } from "./interactions.js";
-import type { McpServerCatalog, McpToolOutput, OpenMcpClientPoolOptions } from "./types.js";
+import type { McpAppsHostOptions } from "./apps.js";
+import type { McpServerCatalog, McpToolOutput } from "./types.js";
 
 interface McpAppConnection {
-  readonly host: NonNullable<OpenMcpClientPoolOptions["apps"]>;
+  readonly host: McpAppsHostOptions;
   readonly catalog: McpServerCatalog;
   readonly tool: ProtocolTool;
   readonly uri: string;

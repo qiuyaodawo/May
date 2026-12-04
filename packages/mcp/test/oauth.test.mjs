@@ -19,7 +19,9 @@ test(
   async (t) => {
     const http = await startOAuthFixture(t);
     const store = new InMemoryMcpCredentialStore();
-    const oauth = new McpOAuthManager(store);
+    const oauth = new McpOAuthManager(store, {
+      loginHint: (serverId) => `use the host's login operation for ${serverId}`,
+    });
     const server = {
       id: "remote",
       transport: "streamable-http",
@@ -63,7 +65,10 @@ test(
     assert.equal(http.counts.refreshes, 1);
     http.demandWrite();
     const before = http.counts.toolCalls;
-    await assert.rejects(execute(), (error) => error.code === "MCP_AUTHENTICATION_REQUIRED");
+    await assert.rejects(execute(), {
+      code: "MCP_AUTHENTICATION_REQUIRED",
+      message: /use the host's login operation for remote/u,
+    });
     assert.equal(http.counts.toolCalls, before + 1, "denied tools are not replayed for consent");
     assert.equal((await oauth.status(server)).requiresConsent, true);
     assert.equal(pool.status()[0].state, "auth-required");

@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   HookExecutionError,
@@ -14,19 +13,20 @@ import {
   runtimeHooks,
 } from "@sortedyuan/may/core";
 import { PluginHost } from "@sortedyuan/may/plugin";
-import { FileSharedBudget } from "../../coordination/dist/index.js";
+import { testOutputRoot } from "@sortedyuan/test-support";
+import { FileSharedBudget } from "../dist/index.js";
 import {
   RetryingModel,
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,
-} from "../../providers/dist/index.js";
+} from "@sortedyuan/providers";
 import {
   BasicTracer,
   BoundedMetrics,
   DiagnosticsStore,
   InMemorySpanProcessor,
   alwaysOffSampler,
-} from "../dist/index.js";
+} from "@sortedyuan/observability";
 
 const pricing = {
   id: "validation-prices",
@@ -47,7 +47,7 @@ const responseFormat = {
     additionalProperties: false,
   },
 };
-const base = fileURLToPath(new URL("../dist/test-output/failed-accounting/", import.meta.url));
+const base = join(testOutputRoot, "coordination", "failed-accounting");
 
 async function service(t, content = { value: 123, private: "private rejected body" }) {
   const state = { requests: 0 };

@@ -79,8 +79,9 @@ export class DiagnosticsStore implements SpanProcessor, SpanObserver {
   onStart(span: StartedTraceSpan): void {
     this.prune();
     const active = [...this.spans.values()].filter((value) => !value.ended);
-    if (active.length >= this.maxActiveSpans) {
-      this.spans.delete(active[0]!.context.spanId);
+    const oldest = active[0];
+    if (oldest && active.length >= this.maxActiveSpans) {
+      this.spans.delete(oldest.context.spanId);
       this.evicted += 1;
     }
     const limits = getObserverLimits(this);

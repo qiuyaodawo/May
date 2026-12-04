@@ -7,7 +7,8 @@ import type {
   ModelRequest,
   ModelStreamOptions,
 } from "@sortedyuan/may/core";
-import { normalizeBaseURL, parseRetryAfterMs } from "../http.js";
+import { normalizeBaseURL, parseProviderHttpError } from "../http.js";
+import { isRecord } from "../protocol-guards.js";
 import {
   executeRecordedRequest,
   executeRecordedOperation,
@@ -264,28 +265,17 @@ export class OpenAIResponsesModel implements Model {
 }
 
 async function createApiError(response: Response): Promise<OpenAIResponsesError> {
-  const text = await response.text();
-  let message = text || `OpenAI request failed with status ${response.status}`;
-  let providerType: string | undefined;
-  let providerCode: string | undefined;
-  let requestId = response.headers.get("x-request-id") ?? undefined;
-  try {
-    const body = requireRecord(JSON.parse(text), "error response");
-    const error = requireRecord(body.error, "error response.error");
-    if (typeof error.message === "string") message = error.message;
-    if (typeof error.type === "string") providerType = error.type;
-    if (typeof error.code === "string") providerCode = error.code;
-    if (typeof body.request_id === "string") requestId = body.request_id;
-  } catch {
-    // Preserve the HTTP response text when the body is not structured JSON.
-  }
-  const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+  const { message, status, providerType, providerCode, requestId, retryAfterMs } = await parseProviderHttpError(
+    response,
+    "OpenAI",
+    "x-request-id",
+  );
   return new OpenAIResponsesError(
     message,
     omitUndefined({
-      status: response.status,
+      status,
       providerType,
-      providerCode,
+      providerCode: typeof providerCode === "string" ? providerCode : undefined,
       requestId,
       retryAfterMs,
     }),
@@ -293,10 +283,10 @@ async function createApiError(response: Response): Promise<OpenAIResponsesError>
 }
 
 function requireRecord(value: unknown, field: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new OpenAIResponsesProtocolError(`${field} must be an object`);
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 function validateOptionalPositiveInteger(value: number | undefined, name: string): void {

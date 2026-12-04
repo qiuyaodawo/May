@@ -6,8 +6,9 @@ import {
   type McpSubscription,
 } from "@modelcontextprotocol/client";
 import { AsyncEventQueue, AsyncStateSerializer } from "@sortedyuan/may/core";
-import { McpCapabilityError } from "./errors.js";
+import { McpCapabilityError, McpContentError } from "./errors.js";
 import { assertMcpContentSize, mcpPromptToUserMessage, mcpResourceToUserMessage } from "./content.js";
+import { freezeTree } from "./value-support.js";
 import type {
   McpCompletion,
   McpCompletionParams,
@@ -99,8 +100,11 @@ export class McpCapabilities {
       const ttl = typeof result.ttlMs === "number" ? Math.min(Math.max(result.ttlMs, 0), 300_000) : 0;
       if (options.cache !== "bypass" && ttl > 0 && generation === this.generation && !this.closed) {
         const bytes = Buffer.byteLength(JSON.stringify(immutable));
-        while (this.cache.size >= 32 || this.cacheBytes + bytes > 16 * 1024 * 1024)
-          this.evict(this.cache.keys().next().value!);
+        while (this.cache.size >= 32 || this.cacheBytes + bytes > 16 * 1024 * 1024) {
+          const oldest = this.cache.keys().next();
+          if (oldest.done) throw new McpContentError("MCP resource exceeds the cache limit");
+          this.evict(oldest.value);
+        }
         this.cache.set(key, { uri, result: immutable, expiresAt: Date.now() + ttl, bytes });
         this.cacheBytes += bytes;
       }
@@ -372,11 +376,4 @@ function validArguments(args: Readonly<Record<string, string>>): void {
     Buffer.byteLength(JSON.stringify(args)) > 64 * 1024
   )
     throw new TypeError("MCP arguments must be a bounded string map");
-}
-function freezeTree<T>(value: T): T {
-  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) freezeTree(child);
-  }
-  return value;
 }

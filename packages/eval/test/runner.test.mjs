@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, access } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import treeKill from "tree-kill";
+import { terminateHostProcess } from "@sortedyuan/may/storage";
 import {
   EvalRunner,
   EvalRegistry,
@@ -338,8 +338,7 @@ test("resume waits for host confirmation of interrupted execution termination", 
     await access(join(environmentId, "workspace", "result.txt"));
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill();
-    if (processId !== undefined)
-      await new Promise((resolvePromise) => treeKill(processId, "SIGKILL", () => resolvePromise()));
+    if (processId !== undefined) await terminateHostProcess(processId);
     await rm(context.directory, { recursive: true, force: true });
   }
   assert.equal(errorOutput, "");

@@ -22,7 +22,7 @@ export interface MayAgentAdapterOptions {
 }
 /** @experimental */
 export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAdapter {
-  const store = options.store;
+  const { store, diagnostics } = options;
   const opened = new Map<string, { app: AgentApplication; context?: AgentAdapterContext; relay: Promise<void> }>();
   const opening = new Map<string, Promise<AgentApplication>>();
   const releasing = new Map<string, Promise<void>>();
@@ -36,7 +36,8 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
       await activeRelease.catch(() => undefined);
     }
     if (closed) throw new Error("Agent adapter is closed");
-    if (opened.has(id)) return opened.get(id)!.app;
+    const existing = opened.get(id);
+    if (existing) return existing.app;
     const pending = opening.get(id);
     if (pending) return pending;
     const work = (async () => {
@@ -86,12 +87,12 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
       collaboration: true,
       media: [...(options.media ?? [])],
     },
-    ...(options.diagnostics === undefined
+    ...(diagnostics === undefined
       ? {}
       : {
           diagnostics: (id: string, query?: { readonly limit?: number; readonly offset?: number }) => {
             const application = opened.get(id)?.app;
-            return application === undefined ? undefined : options.diagnostics!(application, query);
+            return application === undefined ? undefined : diagnostics(application, query);
           },
         }),
     async createConversation(requestId) {
@@ -105,7 +106,8 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
     },
     async execute(context) {
       const app = await open(context.conversationId),
-        record = opened.get(context.conversationId)!;
+        record = opened.get(context.conversationId);
+      if (!record || record.app !== app) throw new Error("Agent conversation was released during startup");
       if (record.context || app.isRunning) throw new Error("Agent 对话正在执行。");
       record.context = context;
       try {
@@ -224,14 +226,16 @@ export function createMayAgentAdapter(options: MayAgentAdapterOptions): AgentAda
     },
     async deleteConversation(id) {
       if (!store.delete) throw new Error("Session storage does not support deletion");
-      await this.release!(id);
+      if (!this.release) throw new Error("Agent adapter does not support releasing conversations");
+      await this.release(id);
       await store.delete(id);
     },
     async command(id, name, args) {
       const app = await open(id);
       if (name === "recovery" && args.length === 0) return JSON.stringify(app.listRecoveries(), null, 2);
-      if (name === "resolve-recovery" && args.length >= 2) {
-        await app.resolveRecovery(args[0]!, args.slice(1).join(" "));
+      const [recoveryId, ...conclusion] = args;
+      if (name === "resolve-recovery" && recoveryId !== undefined && conclusion.length > 0) {
+        await app.resolveRecovery(recoveryId, conclusion.join(" "));
         return "已记录工具结果核对结论。";
       }
       throw new Error("May Agent 命令：recovery；resolve-recovery <ID> <已经核实的结论>。");

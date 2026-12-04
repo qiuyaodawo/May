@@ -1,62 +1,29 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createConnection, type Socket } from "node:net";
-import { once } from "node:events";
-import {
-  createMessageConnection,
-  ErrorCodes,
-  ResponseError,
-  StreamMessageReader,
-  StreamMessageWriter,
-  type MessageConnection,
-} from "vscode-jsonrpc/node";
-import type { AgentApplicationEvent } from "@sortedyuan/may";
 import { freezeToolInput, omitUndefined, validateTelemetryCorrelation, type ContentPart } from "@sortedyuan/may/core";
 import type { ApprovalDecision, PersistentApprovalOptions } from "@sortedyuan/may/permissions";
+import {
+  closeTransport,
+  connect,
+  RpcOutcomeUnknownError,
+  sendRpcRequest,
+  type GatewayRpcOptions,
+  type RpcTransport,
+} from "./rpc-transport.js";
+import {
+  contentParts,
+  object,
+  parseHandshake,
+  parseRpcOptions,
+  string,
+  validateApplicationEvent,
+  type RpcHandshake,
+} from "./rpc-validation.js";
 import type { AgentAdapterContext, AgentAdapter, AgentCapabilities, AgentTaskStatus } from "./types.js";
 
-/** @experimental */
-export type GatewayRpcOptions =
-  | {
-      transport: "stdio";
-      command: string;
-      args?: string[];
-      cwd?: string;
-      env?: Record<string, string>;
-      timeoutMs?: number;
-      executionTimeoutMs?: number;
-    }
-  | {
-      transport: "socket";
-      path?: string;
-      host?: string;
-      port?: number;
-      timeoutMs?: number;
-      executionTimeoutMs?: number;
-    };
+export { RpcOutcomeUnknownError, type GatewayRpcOptions } from "./rpc-transport.js";
+
 interface RpcFactoryOptions {
   agent: { id: string };
   options: Record<string, unknown>;
-}
-interface RpcTransport {
-  connection: MessageConnection;
-  process?: ChildProcessWithoutNullStreams;
-  socket?: Socket;
-}
-interface RpcHandshake {
-  protocolVersion: number;
-  capabilities: AgentCapabilities;
-  commands?: string[];
-  telemetryVersion?: 1;
-}
-/** @experimental */
-export class RpcOutcomeUnknownError extends Error {
-  readonly outcome = "unknown";
-  constructor(
-    readonly method: string,
-    readonly requestId?: string,
-  ) {
-    super(`RPC ${method} 的结果未能确认，请按原请求 ID 查询状态。`);
-  }
 }
 /** @experimental */
 export async function createAdapter(factory: RpcFactoryOptions): Promise<AgentAdapter> {
@@ -154,17 +121,8 @@ class RpcAdapter implements AgentAdapter {
       const item = object(value, "event"),
         context = this.context(item),
         event = object(item.event, "application event");
-      if (
-        ![
-          "run.event",
-          "permission.event",
-          "tool.presentation",
-          "context.compacted",
-          "context.compaction.failed",
-        ].includes(String(event.type))
-      )
-        throw new Error("Unsupported RPC application event");
-      context.report(event as unknown as AgentApplicationEvent);
+      validateApplicationEvent(event);
+      context.report(event);
     });
     transport.connection.onRequest("gateway/shouldYield", (value: unknown) =>
       this.context(object(value, "yield request")).shouldYield(),
@@ -230,35 +188,9 @@ class RpcAdapter implements AgentAdapter {
     return this.handshake.capabilities;
   }
   async initialize(): Promise<void> {
-    const result = object(
+    this.handshake = parseHandshake(
       await this.request("gateway/initialize", { protocolVersion: 1, agentId: this.agentId, telemetryVersion: 1 }),
-      "handshake",
     );
-    if (result.protocolVersion !== 1) throw new Error("Unsupported Gateway RPC protocol version");
-    if (result.telemetryVersion !== undefined && result.telemetryVersion !== 1)
-      throw new Error("Unsupported Gateway RPC telemetry version");
-    const capabilities = object(result.capabilities, "capabilities");
-    for (const key of ["cancel", "steer", "resume", "delete", "approvals", "collaboration"] as const)
-      if (typeof capabilities[key] !== "boolean") throw new Error(`RPC capability ${key} must be boolean`);
-    if (
-      !Array.isArray(capabilities.media) ||
-      capabilities.media.some(
-        (value) => typeof value !== "string" || !["image", "audio", "file", "video"].includes(value),
-      ) ||
-      new Set(capabilities.media).size !== capabilities.media.length
-    )
-      throw new Error("Invalid RPC media capabilities");
-    if (
-      result.commands !== undefined &&
-      (!Array.isArray(result.commands) || result.commands.some((value) => typeof value !== "string" || !value))
-    )
-      throw new Error("Invalid RPC commands");
-    this.handshake = {
-      protocolVersion: 1,
-      capabilities: Object.freeze(structuredClone(capabilities)) as unknown as AgentCapabilities,
-      ...(result.commands ? { commands: result.commands as string[] } : {}),
-      ...(result.telemetryVersion === undefined ? {} : { telemetryVersion: 1 }),
-    };
   }
   async createConversation(requestId: string): Promise<string> {
     const result = object(await this.request("conversation/create", { requestId }, requestId), "created conversation");
@@ -467,17 +399,7 @@ class RpcAdapter implements AgentAdapter {
   close(): Promise<void> {
     return (this.closing ??= (async () => {
       this.closed = true;
-      this.transport.connection.dispose();
-      this.transport.socket?.destroy();
-      const child = this.transport.process;
-      if (child) {
-        if (child.exitCode === null && child.signalCode === null) {
-          await terminateRpcChild(child, this.options.timeoutMs ?? 30_000);
-        }
-        child.stdin.destroy();
-        child.stdout.destroy();
-        child.stderr.destroy();
-      }
+      await closeTransport(this.transport, this.options.timeoutMs ?? 30_000);
     })());
   }
   private context(item: Record<string, unknown>): AgentAdapterContext {
@@ -497,157 +419,6 @@ class RpcAdapter implements AgentAdapter {
   ): Promise<unknown> {
     if (this.closed) throw new Error("RPC adapter is closed");
     if (this.disconnected) throw new RpcOutcomeUnknownError(method, requestId);
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      const operation = this.transport.connection.sendRequest(method, params);
-      if (!timeoutMs) return await operation;
-      return await Promise.race([
-        operation,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new RpcOutcomeUnknownError(method, requestId)), timeoutMs);
-        }),
-      ]);
-    } catch (error) {
-      if (error instanceof RpcOutcomeUnknownError) throw error;
-      const transportCodes: readonly number[] = [
-        ErrorCodes.MessageReadError,
-        ErrorCodes.MessageWriteError,
-        ErrorCodes.PendingResponseRejected,
-        ErrorCodes.ConnectionInactive,
-      ];
-      if (error instanceof ResponseError && !transportCodes.includes(error.code)) throw error;
-      throw new RpcOutcomeUnknownError(method, requestId);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    return sendRpcRequest(this.transport.connection, method, params, requestId, timeoutMs);
   }
-}
-async function terminateRpcChild(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<void> {
-  const waitExit = (limitMs: number): Promise<boolean> => {
-    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
-      const onExit = () => {
-        clearTimeout(timer);
-        child.removeListener("error", onExit);
-        resolve(true);
-      };
-      const timer = setTimeout(() => {
-        child.removeListener("exit", onExit);
-        child.removeListener("error", onExit);
-        resolve(false);
-      }, limitMs);
-      child.once("exit", onExit);
-      child.once("error", onExit);
-    });
-  };
-  const graceMs = Math.min(timeoutMs, 5_000);
-  try {
-    child.kill();
-  } catch {
-    // Process may have exited between the status check and kill().
-    return;
-  }
-  if (await waitExit(graceMs)) return;
-  try {
-    child.kill("SIGKILL");
-  } catch {
-    // Ignore kill errors if the process exited concurrently.
-  }
-  await waitExit(graceMs);
-}
-async function connect(options: GatewayRpcOptions): Promise<RpcTransport> {
-  const timeout = options.timeoutMs ?? 30_000;
-  if (options.transport === "stdio") {
-    const child = spawn(options.command, options.args ?? [], {
-      cwd: options.cwd,
-      env: { ...process.env, ...options.env },
-      stdio: "pipe",
-      windowsHide: true,
-      shell: false,
-    });
-    child.stderr.resume();
-    await once(child, "spawn");
-    return {
-      connection: createMessageConnection(new StreamMessageReader(child.stdout), new StreamMessageWriter(child.stdin)),
-      process: child,
-    };
-  }
-  const socket = options.path
-    ? createConnection(options.path)
-    : createConnection({ host: options.host ?? "127.0.0.1", port: options.port! });
-  if (!options.path) socket.setNoDelay(true);
-  const timer = setTimeout(() => socket.destroy(new Error("RPC socket connection timed out")), timeout);
-  try {
-    await once(socket, "connect");
-  } finally {
-    clearTimeout(timer);
-  }
-  return {
-    connection: createMessageConnection(new StreamMessageReader(socket), new StreamMessageWriter(socket)),
-    socket,
-  };
-}
-function parseRpcOptions(value: unknown): GatewayRpcOptions {
-  const options = object(value, "RPC options");
-  if (options.transport !== "stdio" && options.transport !== "socket")
-    throw new Error("RPC transport must be stdio or socket");
-  for (const key of ["timeoutMs", "executionTimeoutMs"] as const)
-    if (
-      options[key] !== undefined &&
-      (!Number.isSafeInteger(options[key]) || (options[key] as number) < (key === "timeoutMs" ? 1 : 0))
-    )
-      throw new Error(`Invalid RPC ${key}`);
-  if (options.transport === "stdio") {
-    string(options.command, "command");
-    if (
-      options.args !== undefined &&
-      (!Array.isArray(options.args) || options.args.some((arg) => typeof arg !== "string" || arg.includes("\0")))
-    )
-      throw new Error("Invalid RPC command arguments");
-    if (options.cwd !== undefined) string(options.cwd, "cwd");
-    if (
-      options.env !== undefined &&
-      Object.values(object(options.env, "environment")).some(
-        (value) => typeof value !== "string" || value.includes("\0"),
-      )
-    )
-      throw new Error("Invalid RPC environment");
-  } else if (options.path !== undefined) {
-    string(options.path, "socket path");
-    if (options.host !== undefined || options.port !== undefined)
-      throw new Error("Specify a socket path or host and port");
-  } else {
-    if (!Number.isSafeInteger(options.port) || (options.port as number) < 1 || (options.port as number) > 65535)
-      throw new Error("Invalid RPC socket port");
-    if (options.host !== undefined) string(options.host, "socket host");
-  }
-  return structuredClone(options) as GatewayRpcOptions;
-}
-function object(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`Invalid RPC ${label}`);
-  return value as Record<string, unknown>;
-}
-function string(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value || value.includes("\0")) throw new Error(`Invalid RPC ${label}`);
-  return value;
-}
-function contentParts(value: unknown): ContentPart[] {
-  if (!Array.isArray(value)) throw new Error("Invalid RPC result content");
-  for (const item of value) {
-    const part = object(item, "content part");
-    if (part.type === "text" || part.type === "reasoning") {
-      if (typeof part.text !== "string") throw new Error("Invalid RPC content text");
-    } else if (["image", "file", "audio"].includes(String(part.type))) {
-      const source = object(part.source, "media source");
-      if (source.type === "base64") {
-        string(source.mediaType, "media type");
-        string(source.data, "media data");
-      } else if (source.type === "url") string(source.url, "media URL");
-      else if (source.type === "file") string(source.fileId, "file ID");
-      else throw new Error("Invalid RPC media source type");
-      if (part.name !== undefined) string(part.name, "file name");
-    } else if (part.type === "resource") string(part.uri, "resource URI");
-    else if (part.type !== "json") throw new Error("Invalid RPC content part type");
-  }
-  return value as ContentPart[];
 }

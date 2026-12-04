@@ -53,7 +53,7 @@ if (process.argv[2] === "--owner") {
     } finally {
       reopened.close();
     }
-    assert.equal(existsSync(`${path}.scheduler-lock.sqlite`), true);
+    assert.equal(existsSync(`${path}.lock`), true);
   });
 
   test("commits and rolls back multi-collection transactions and nested savepoints", (t) => {
@@ -244,7 +244,7 @@ if (process.argv[2] === "--owner") {
       assert.throws(() => SqliteSchedulerStore.open(path), TypeError);
   });
 
-  test("rejects corrupted records and foreign or multiply linked ownership databases", (t) => {
+  test("rejects corrupted records and multiply linked ownership files", (t) => {
     const path = fixture(t);
     SqliteSchedulerStore.open(path).close();
     const corruption = new DatabaseSync(path);
@@ -255,17 +255,10 @@ if (process.argv[2] === "--owner") {
     assert.throws(() => SqliteSchedulerStore.open(path), /integrity validation failed/u);
     assert.throws(() => SqliteSchedulerStore.open(path), /integrity validation failed/u);
 
-    const foreignPath = join(resolve(path, ".."), "foreign-lock.sqlite");
-    const foreign = new DatabaseSync(`${foreignPath}.scheduler-lock.sqlite`);
-    foreign.exec("CREATE TABLE unrelated (value TEXT)");
-    foreign.close();
-    assert.throws(() => SqliteSchedulerStore.open(foreignPath), /Unsupported scheduler ownership database/u);
-    assert.throws(() => SqliteSchedulerStore.open(foreignPath), /Unsupported scheduler ownership database/u);
-
     const linkedPath = join(resolve(path, ".."), "linked-lock.sqlite");
     SqliteSchedulerStore.open(linkedPath).close();
-    linkSync(`${linkedPath}.scheduler-lock.sqlite`, join(resolve(path, ".."), "ownership-alias.sqlite"));
-    assert.throws(() => SqliteSchedulerStore.open(linkedPath), /ownership database must be a regular file/u);
+    linkSync(`${linkedPath}.lock`, join(resolve(path, ".."), "ownership-alias.lock"));
+    assert.throws(() => SqliteSchedulerStore.open(linkedPath), /Lock path must be an unchanged regular file/u);
   });
 
   test("enforces cross-process ownership and automatically recovers after process termination", async (t) => {

@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./registry.js";
 export * from "./validation.js";
 export * from "./runner.js";
+export type { EvalRunnerOptions } from "./runner-options.js";
 export { resolveTaskVerdict } from "./trial-state.js";
 export * from "./report.js";
 export * from "./environment.js";

@@ -1,19 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { AgentApplicationEvent } from "@sortedyuan/may";
-import { RunCancelledError, omitUndefined, type RunResult } from "@sortedyuan/may/core";
+import { BackgroundTaskGroup, RunCancelledError, omitUndefined, type RunResult } from "@sortedyuan/may/core";
 import { CoordinationRuntime, type CoordinationSnapshot, type CoordinationTask } from "../index.js";
 import type { SessionSubmitOptions } from "@sortedyuan/may/session";
-import type {
-  MaybeCodeDelegationRequest,
-  MaybeCodeDelegationState,
-  MaybeCodeRequestRun,
-  MaybeCodeRun,
-} from "./delegation.js";
+import type { DelegationRequest, DelegationRequestRun, DelegationRun, DelegationState } from "./delegation.js";
 import type { SubagentFileGuard } from "./subagent-files.js";
 import { SubagentRequestLedger } from "./subagent-budget.js";
 import type { SharedBudgetTotals as SubagentBudgetTotals } from "../index.js";
 import { MAIN_AGENT, MAIN_TASK_ID, MAX_INDEXED_REQUESTS, bounded } from "./subagent-constants.js";
-import type { SubagentHost, SubagentRequestPlan } from "./subagent-host.js";
+import type { SubagentRequestHost, SubagentRequestPlan } from "./subagent-types.js";
 
 interface MainRunRecord {
   readonly runId: string;
@@ -25,8 +20,8 @@ interface MainRunRecord {
 /** 一次用户请求：主 Session、它的子任务与请求额度账本。 */
 export class SubagentRequest {
   readonly requestId = `req-${randomUUID()}`;
-  readonly run: MaybeCodeRun;
-  state: MaybeCodeDelegationState | undefined;
+  readonly run: DelegationRun;
+  state: DelegationState | undefined;
   settled: Promise<void> = Promise.resolve();
   runtime: CoordinationRuntime | undefined;
   ledger: SubagentRequestLedger | undefined;
@@ -57,13 +52,12 @@ export class SubagentRequest {
   private cancelCommands = 0;
   private cancelling: string | undefined;
   private failure: Error | undefined;
-  private backgroundFailure: Error | undefined;
   private ended = false;
   private cancellingPromise: Promise<boolean> | undefined;
-  private readonly background = new Set<Promise<void>>();
+  private readonly background = new BackgroundTaskGroup();
 
   constructor(
-    readonly host: SubagentHost,
+    readonly host: SubagentRequestHost<SubagentRequest>,
     private readonly plan: SubagentRequestPlan,
     private readonly mode: "submit" | "continue",
   ) {
@@ -153,7 +147,7 @@ export class SubagentRequest {
   }
 
   /** 本请求的真实 Run，每个都保留自己的身份与结果。 */
-  async mainRuns(): Promise<readonly MaybeCodeRequestRun[]> {
+  async mainRuns(): Promise<readonly DelegationRequestRun[]> {
     await Promise.allSettled(this.records.map((record) => record.result));
     return this.records.flatMap((record) =>
       record.settled === undefined
@@ -184,9 +178,8 @@ export class SubagentRequest {
     this.cancellingPromise ??= runtime.cancel(`cancel-${this.requestId}-${this.cancelCommands++}`).then(
       () => true,
       (error: unknown) => {
-        const failure = asError(error);
+        const failure = this.background.recordFailure(error);
         this.failure ??= failure;
-        this.backgroundFailure ??= failure;
         return false;
       },
     );
@@ -371,29 +364,23 @@ export class SubagentRequest {
       await runtime.close();
     } finally {
       try {
-        await Promise.all(this.background);
+        await this.background.idle();
         await this.cancellingPromise;
         await this.relay;
       } finally {
         await this.ledger?.close();
       }
     }
-    if (this.backgroundFailure !== undefined) throw this.backgroundFailure;
+    this.background.throwIfFailed();
   }
 
   private own(operation: Promise<unknown>): void {
-    const task = operation.then(
-      () => {
-        this.background.delete(task);
-      },
-      (error: unknown) => {
-        const failure = asError(error);
+    this.background.track(
+      operation.catch((error: unknown) => {
+        const failure = this.background.recordFailure(error);
         this.failure ??= failure;
-        this.backgroundFailure ??= failure;
-        this.background.delete(task);
-      },
+      }),
     );
-    this.background.add(task);
   }
 
   private async relayEvents(runtime: CoordinationRuntime): Promise<void> {
@@ -434,7 +421,7 @@ export class SubagentRequest {
     }
   }
 
-  private project(snapshot: CoordinationSnapshot): MaybeCodeDelegationState {
+  private project(snapshot: CoordinationSnapshot): DelegationState {
     const configuration = this.host.options.configuration;
     const changedFiles = this.changedFiles();
     return {
@@ -457,7 +444,7 @@ export class SubagentRequest {
   private async save(): Promise<void> {
     const host = this.host;
     if (this.state === undefined) return;
-    const record: MaybeCodeDelegationRequest = {
+    const record: DelegationRequest = {
       requestId: this.requestId,
       status: this.state.status,
       startedAt: this.startedAt,
@@ -477,7 +464,7 @@ function statusOf(
   snapshot: CoordinationSnapshot,
   cancelling: string | undefined,
   budgetReason: string | undefined,
-): MaybeCodeDelegationState["status"] {
+): DelegationState["status"] {
   const tasks = snapshot.tasks;
   if (tasks.some((task) => task.status === "recovery-required")) return "recovery-required";
   if (tasks.some((task) => ["queued", "running", "waiting", "cancelling"].includes(task.status))) return "running";

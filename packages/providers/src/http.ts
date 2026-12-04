@@ -1,4 +1,6 @@
 import { createParser } from "eventsource-parser";
+import { omitUndefined } from "@sortedyuan/may/core";
+import { isRecord } from "./protocol-guards.js";
 
 export function isLoopbackURL(url: string): boolean {
   return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
@@ -62,6 +64,35 @@ export function parseRetryAfterMs(value: string | null): number | undefined {
   }
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? Math.max(0, timestamp - Date.now()) : undefined;
+}
+
+export async function parseProviderHttpError(response: Response, provider: string, requestIdHeader?: string) {
+  const text = await response.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const body = isRecord(parsed) ? parsed : undefined;
+  const error = isRecord(body?.error) ? body.error : undefined;
+  return omitUndefined({
+    text,
+    status: response.status,
+    message:
+      typeof error?.message === "string"
+        ? error.message
+        : text || `${provider} request failed with status ${response.status}`,
+    providerType: typeof error?.type === "string" ? error.type : undefined,
+    providerCode: typeof error?.code === "string" || typeof error?.code === "number" ? error.code : undefined,
+    requestId:
+      requestIdHeader === undefined
+        ? undefined
+        : typeof body?.request_id === "string"
+          ? body.request_id
+          : (response.headers.get(requestIdHeader) ?? undefined),
+    retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
+  });
 }
 
 export function normalizeBaseURL(value: string, field = "baseURL"): string {

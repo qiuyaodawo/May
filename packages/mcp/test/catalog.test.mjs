@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { until } from "@sortedyuan/test-support";
 import { openMcpClientPool } from "../dist/index.js";
-import { startCatalogFixture } from "./fixtures/catalog-server.mjs";
+import { startCatalogFixture } from "@sortedyuan/test-support/mcp-catalog-server";
 
 const context = (signal = new AbortController().signal) => ({
   signal,

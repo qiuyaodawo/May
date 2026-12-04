@@ -87,11 +87,13 @@ export class MetricsAccumulator {
         costs.every((value) => value.complete),
       missingReasons: costReasons,
       ...(costs.length === 1
-        ? omitUndefined({ pricingId: costs[0]!.pricingId, pricingVersion: costs[0]!.pricingVersion })
+        ? omitUndefined({ pricingId: costs[0]?.pricingId, pricingVersion: costs[0]?.pricingVersion })
         : {}),
     };
-    const count = (field: string) =>
-      this.counts[field] === undefined ? unknown(`${field}-not-reported`) : measured(this.counts[field]!);
+    const count = (field: string) => {
+      const value = this.counts[field];
+      return value === undefined ? unknown(`${field}-not-reported`) : measured(value);
+    };
     return {
       durationMs: overrides?.durationMs ?? unknown("execution-not-finished"),
       approvalWaitMs: count("approvalWaitMs"),

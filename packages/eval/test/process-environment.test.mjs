@@ -7,7 +7,6 @@ import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import treeKill from "tree-kill";
 import {
   createLocalDirectoryEnvironment,
   readFileManifest,
@@ -159,7 +158,7 @@ test("a completed parent cannot confirm a detached child without host supervisio
     assert.equal((await execution.cancel(new AbortController().signal)).confirmed, false);
     await assert.rejects(execution.close(new AbortController().signal), /termination/);
   } finally {
-    await new Promise((accept, reject) => treeKill(child, "SIGKILL", (error) => (error ? reject(error) : accept())));
+    process.kill(child, "SIGKILL");
   }
   await waitForProcessTermination(child);
 });

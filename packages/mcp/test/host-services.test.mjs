@@ -10,7 +10,7 @@ import {
   createMcpModelSampler,
   validateMcpServerOptions,
 } from "../dist/index.js";
-import { startCatalogFixture } from "./fixtures/catalog-server.mjs";
+import { startCatalogFixture } from "@sortedyuan/test-support/mcp-catalog-server";
 import { startLegacyHostHttp } from "./fixtures/legacy-host-http.mjs";
 
 const formAnswer = { action: "accept", content: { value: "reviewed" } };

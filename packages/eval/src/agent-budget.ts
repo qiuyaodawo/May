@@ -90,6 +90,7 @@ export class EvalTrialBudget {
   wrapModel(model: Model): Model {
     this.boundModels += 1;
     const budget = this;
+    const { contextCompactor } = model;
     return {
       get limits() {
         return model.limits;
@@ -110,11 +111,11 @@ export class EvalTrialBudget {
         budget.assertCanStartModel();
         await model.preflight?.(request, options);
       },
-      ...(model.contextCompactor === undefined
+      ...(contextCompactor === undefined
         ? {}
         : {
             contextCompactor: {
-              name: model.contextCompactor.name,
+              name: contextCompactor.name,
               async compact(snapshot, options) {
                 budget.startModel();
                 const callId = `${options.runId ?? "compaction"}:compact:${randomUUID()}`;
@@ -126,7 +127,7 @@ export class EvalTrialBudget {
                   },
                 });
                 try {
-                  const result = await model.contextCompactor!.compact(snapshot, options);
+                  const result = await contextCompactor.compact(snapshot, options);
                   const cost = priceUsage(
                     result.usage,
                     budget.limits.pricing ?? budget.limits.tokenPrices,

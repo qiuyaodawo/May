@@ -13,7 +13,8 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/
 import { McpTaskJournal, type McpTaskBinding, type McpTaskRecord } from "./task-journal.js";
 import { McpHostClient } from "./host-client.js";
 import type { McpInteractionOwner } from "./interactions.js";
-import { freezeTree, parseMcpTask, taskFailure, type McpTaskState } from "./tasks.js";
+import { parseMcpTask, taskFailure, type McpTaskState } from "./tasks.js";
+import { freezeTree } from "./value-support.js";
 import { mcpToolResultContent } from "./content.js";
 
 /** @experimental */
@@ -46,16 +47,14 @@ export function mcpTaskToUserMessage(
     throw taskFailure(record.binding.serverId, "task has no completed tool result to attach");
   if (typeof instruction !== "string" || instruction.length > 16_384)
     throw taskFailure(record.binding.serverId, "task attachment instruction exceeds limit");
+  const result = specTypeSchemas.CallToolResult["~standard"].validate(state.result);
+  if (result.issues !== undefined) throw taskFailure(record.binding.serverId, "invalid completed task tool result");
   return {
     role: "user",
     content: [
       { type: "text", text: instruction },
       { type: "json", value: { taskHandle: record.id, isError: state.result.isError === true } },
-      ...mcpToolResultContent(
-        record.binding.serverId,
-        record.binding.toolName,
-        state.result as unknown as CallToolResult,
-      ),
+      ...mcpToolResultContent(record.binding.serverId, record.binding.toolName, result.value),
     ],
   };
 }
@@ -121,8 +120,8 @@ export class McpTaskRuntime {
 
   async get(id: string, owner: McpInteractionOwner, request: RequestOptions): Promise<McpTaskSnapshot> {
     const record = await this.owned(id, owner);
-    this.usable(record);
-    const raw = await this.client.taskRequest("tasks/get", { taskId: record.remote!.taskId }, request);
+    const { taskId } = this.usableRemote(record);
+    const raw = await this.client.taskRequest("tasks/get", { taskId }, request);
     await this.check(record);
     request.signal?.throwIfAborted();
     const state = parseMcpTask(raw, "state", this.serverId);
@@ -148,6 +147,7 @@ export class McpTaskRuntime {
       const snapshot = await this.get(id, owner, { ...request, signal });
       if (snapshot.state.status !== "input_required") return snapshot;
       const { record } = snapshot;
+      const { taskId } = this.usableRemote(record);
       const scoped = this.client.scope({ ...request, signal }, record.owner, signal, async () => {
         await this.check(record);
       });
@@ -176,7 +176,7 @@ export class McpTaskRuntime {
             await this.journal.markInput(id, record.owner, record.binding, claim.id, "submitted", scoped.signal);
             const ack = await this.client.taskRequest(
               "tasks/update",
-              { taskId: record.remote!.taskId, inputResponses: { [key]: answer } },
+              { taskId, inputResponses: { [key]: answer } },
               scoped,
             );
             this.ack(ack);
@@ -203,12 +203,12 @@ export class McpTaskRuntime {
 
   async cancel(id: string, owner: McpInteractionOwner, request: RequestOptions): Promise<McpTaskRecord> {
     const record = await this.owned(id, owner);
-    this.usable(record);
+    const { taskId } = this.usableRemote(record);
     const intent = await this.journal.cancelIntent(id, record.owner, record.binding, "requested", request.signal);
     this.inputControllers.get(id)?.abort("User requested remote task cancellation");
     await this.check(intent);
     request.signal?.throwIfAborted();
-    this.ack(await this.client.taskRequest("tasks/cancel", { taskId: record.remote!.taskId }, request));
+    this.ack(await this.client.taskRequest("tasks/cancel", { taskId }, request));
     await this.check(intent);
     return this.journal.cancelIntent(id, record.owner, record.binding, "acknowledged");
   }
@@ -246,14 +246,16 @@ export class McpTaskRuntime {
   private async check(record: McpTaskRecord): Promise<void> {
     await this.journal.get(record.id, record.owner, (await this.current(record.binding.toolName)).binding);
   }
-  private usable(record: McpTaskRecord): void {
-    if (record.remote === undefined)
+  private usableRemote(record: McpTaskRecord) {
+    const remote = record.remote;
+    if (remote === undefined)
       throw taskFailure(
         this.serverId,
         "task outcome is unknown and has no recoverable remote handle; never replay automatically",
       );
-    if (record.remote.ttlMs !== null && Date.parse(record.remote.createdAt) + record.remote.ttlMs <= Date.now())
+    if (remote.ttlMs !== null && Date.parse(remote.createdAt) + remote.ttlMs <= Date.now())
       throw taskFailure(this.serverId, "task TTL expired; remote state is no longer assumed available");
+    return remote;
   }
   private ack(raw: Record<string, unknown>): void {
     if (raw.resultType !== "complete" || Object.keys(raw).some((key) => !["resultType", "_meta"].includes(key)))

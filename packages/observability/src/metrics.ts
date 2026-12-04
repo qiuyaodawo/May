@@ -70,7 +70,7 @@ export class BoundedMetrics implements MetricRecorder {
     state.sum += record.value;
     if (record.kind === "histogram")
       BOUNDARIES.forEach((bound, index) => {
-        if (record.value <= bound) state.counts[index]! += 1;
+        if (record.value <= bound) state.counts[index] = (state.counts[index] ?? 0) + 1;
       });
   }
   getMetrics(): readonly MetricSnapshot[] {
@@ -86,7 +86,7 @@ export class BoundedMetrics implements MetricRecorder {
               count,
               sum,
               buckets: Object.freeze(
-                BOUNDARIES.map((upperBound, index) => Object.freeze({ upperBound, count: counts[index]! })),
+                BOUNDARIES.map((upperBound, index) => Object.freeze({ upperBound, count: counts[index] ?? 0 })),
               ),
             }),
       }),

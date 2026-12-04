@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { BasicTracer, DiagnosticsStore } from "../../observability/dist/index.js";
+import { BasicTracer, DiagnosticsStore } from "@sortedyuan/observability";
 import { Scheduler } from "../dist/index.js";
 import { SqliteSchedulerStore } from "../dist/sqlite-store.js";
 import { DurableTaskHost, HttpTaskDispatcher } from "./fixtures/durable-host.mjs";

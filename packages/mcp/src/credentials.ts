@@ -1,9 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import writeFileAtomic from "write-file-atomic";
-import { MayError, omitUndefined } from "@sortedyuan/may/core";
-import { hasErrorCode, withFileAccess } from "@sortedyuan/may/storage";
+import { AsyncStateSerializer, MayError, omitUndefined } from "@sortedyuan/may/core";
+import { hasErrorCode, withFileAccess, writeFileDurable } from "@sortedyuan/may/storage";
 
 /**
  * Secrets are opaque to the host. Implementations must not log their values.
@@ -33,7 +32,7 @@ export class McpCredentialStoreError extends MayError {
  */
 export class InMemoryMcpCredentialStore implements McpCredentialStore {
   private readonly values = new Map<string, unknown>();
-  private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly locks = new Map<string, AsyncStateSerializer>();
   async get<T>(key: string): Promise<T | undefined> {
     return structuredClone(this.values.get(key)) as T | undefined;
   }
@@ -44,18 +43,17 @@ export class InMemoryMcpCredentialStore implements McpCredentialStore {
     this.values.delete(key);
   }
   async exclusive<T>(key: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const previous = this.locks.get(key) ?? Promise.resolve();
-    const next = previous
-      .catch(() => {})
-      .then(() => {
-        signal?.throwIfAborted();
-        return work();
-      });
-    this.locks.set(key, next);
+    const queue = this.locks.get(key) ?? new AsyncStateSerializer();
+    this.locks.set(key, queue);
+    const next = queue.run(() => {
+      signal?.throwIfAborted();
+      return work();
+    });
+    const drained = queue.idle();
     try {
       return await next;
     } finally {
-      if (this.locks.get(key) === next) this.locks.delete(key);
+      if (queue.idle() === drained) this.locks.delete(key);
     }
   }
 }
@@ -144,7 +142,7 @@ export class KeyringMcpCredentialStore implements McpCredentialStore {
         tag: cipher.getAuthTag().toString("base64"),
         ciphertext: ciphertext.toString("base64"),
       });
-      await withFileAccess(path, "exclusive", () => writeFileAtomic(path, record, { mode: 0o600 }));
+      await withFileAccess(path, "exclusive", () => writeFileDurable(path, record));
     } catch {
       throw new McpCredentialStoreError();
     }

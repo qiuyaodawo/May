@@ -1,9 +1,9 @@
-import type { MaybeCodeSubagentConfiguration, MaybeCodeSubagentRole } from "./subagents.js";
+import type { SubagentConfiguration, SubagentRole } from "./subagents.js";
 
 /** 主 Agent 可用委派工具时提供的协作指导。
  * @experimental
  */
-export function delegationInstructions(configuration: MaybeCodeSubagentConfiguration, available: boolean): string {
+export function delegationInstructions(configuration: SubagentConfiguration, available: boolean): string {
   if (!available) return "";
   const roles = configuration.roles
     .map(
@@ -34,7 +34,7 @@ Task count: ${limits.maxTasks} tasks per request.`;
  */
 export function subagentInstructions(options: {
   readonly base: string;
-  readonly role: MaybeCodeSubagentRole;
+  readonly role: SubagentRole;
   readonly workspace: string;
   readonly maxDepthReached: boolean;
   readonly files?: readonly string[];

@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import { omitUndefined } from "@sortedyuan/may/core";
 import { definePlugin, defineService } from "@sortedyuan/may/plugin";
-import { services } from "@sortedyuan/may/services";
-import { observabilityHostService } from "@sortedyuan/observability/plugin";
+import { hostTracer, services } from "@sortedyuan/may/services";
 import {
   openMcpClientPool,
   KeyringMcpCredentialStore,
@@ -10,6 +9,7 @@ import {
   McpTaskJournal,
   McpInteractionBroker,
   type McpClientPool,
+  type McpOAuthManagerOptions,
   type OpenMcpClientPoolOptions,
 } from "../index.js";
 
@@ -25,6 +25,7 @@ export const mcpHostService = defineService<McpClientPool>({
 /** @experimental */
 export interface McpPluginOptions extends OpenMcpClientPoolOptions {
   readonly dataDirectory?: string;
+  readonly oauthOptions?: McpOAuthManagerOptions;
   readonly enableInteractions?: boolean;
   readonly open?: (options: OpenMcpClientPoolOptions) => Promise<McpClientPool>;
 }
@@ -50,6 +51,7 @@ function configuredOptions(options: McpPluginOptions): OpenMcpClientPoolOptions 
             ? {
                 oauth: new McpOAuthManager(
                   new KeyringMcpCredentialStore(join(options.dataDirectory, "mcp-credentials")),
+                  options.oauthOptions,
                 ),
               }
             : {}),
@@ -90,11 +92,11 @@ export function createMcpHostPlugin(options: McpPluginOptions) {
     version: "1.0.0",
     scope: "host",
     provides: [mcpHostService],
-    optional: [{ service: observabilityHostService }],
+    optional: [{ service: hostTracer }],
     async setup(context) {
       const pool = await (options.open ?? openMcpClientPool)({
         ...configuredOptions(options),
-        ...omitUndefined({ tracer: context.optional(observabilityHostService)?.tracer }),
+        ...omitUndefined({ tracer: context.optional(hostTracer) }),
         signal: context.signal,
       });
       context.defer(() => pool.close());

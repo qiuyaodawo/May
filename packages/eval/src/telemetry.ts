@@ -225,10 +225,12 @@ export class EvalTelemetryCollector implements SpanObserver, SpanProcessor {
       const id = `${sessionId}:${value.requestId}`;
       const started = this.approvals.get(id);
       if (started !== undefined) {
+        const record = this.approvalRecords.get(id);
+        if (!record) throw new Error("Pending approval is missing its telemetry record");
         this.approvalWait += Math.max(0, value.timestamp - started);
         this.approvals.delete(id);
         this.approvalRecords.set(id, {
-          ...this.approvalRecords.get(id)!,
+          ...record,
           resolvedAt: value.timestamp,
           status: value.type === "approval.resolved" ? "resolved" : "cancelled",
           ...(value.type === "approval.resolved" ? { decision: value.decision } : {}),
@@ -327,9 +329,9 @@ export class EvalTelemetryCollector implements SpanObserver, SpanProcessor {
         ["inputTokens", "input_tokens"],
         ["outputTokens", "output_tokens"],
         ["totalTokens", "total_tokens"],
-      ]) {
+      ] as const) {
         const value = field === "totalTokens" ? usageTotals.totalTokens : numeric(attributes, `may.model.${key}`);
-        if (value !== undefined) totals[field!] = (totals[field!] ?? 0) + value;
+        if (value !== undefined) totals[field] = (totals[field] ?? 0) + value;
         else missing.add(`${field}-missing`);
       }
       if (attributes["may.model.usage_complete"] !== true) missing.add("one-or-more-model-calls-have-incomplete-usage");

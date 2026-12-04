@@ -9,6 +9,11 @@
 `get()` 返回实际 `SubagentHost`。Setup 注册请求预算的模型包装、动态委派工具与
 指令；created Hook 恢复请求记录并初始化 coordination，关闭时取消活动子任务。
 
+使用 `dataDirectory` 指定协调请求的存储目录。默认使用 Session store 的上级目录，
+内存 store 默认使用 `~/.may`。宿主可以通过 `closingMessage`、`recoveryHint` 和
+`agentName` 设置取消说明、恢复提示和子 Agent 的追踪名称。重新打开请求时，
+`version` 应与协调存储中已有的版本一致。
+
 `beforeToolExecute(execution)` 传递给每个子应用，在工具权限批准后、执行前运行，
 让主 Agent 和子 Agent 共享请求准备过程及其失败状态。
 

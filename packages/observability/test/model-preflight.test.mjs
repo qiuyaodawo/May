@@ -8,7 +8,7 @@ import {
   RetryingModel,
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,
-} from "../../providers/dist/index.js";
+} from "@sortedyuan/providers";
 
 test("preflight拒绝请求时没有HTTP请求和物理attempt记录", async (t) => {
   const requests = [];

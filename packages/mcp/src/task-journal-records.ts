@@ -1,5 +1,5 @@
 import type { McpInteractionOwner } from "./interactions.js";
-import type { McpTaskBinding, McpTaskRecord } from "./task-journal.js";
+import type { McpTaskBinding, McpTaskRecord } from "./task-types.js";
 import { integer, object, parseMcpTask, taskFailure, text } from "./tasks.js";
 
 export type SessionOwner = Pick<McpInteractionOwner, "workspaceId" | "sessionId">;
@@ -29,8 +29,8 @@ export function validateRecord(value: unknown, owner: SessionOwner): asserts val
     )
   )
     throw new Error();
-  validOwner(value.owner as unknown as McpInteractionOwner);
-  validBinding(value.binding as unknown as McpTaskBinding);
+  validOwner(value.owner);
+  validBinding(value.binding);
   if (
     value.owner.workspaceId !== owner.workspaceId ||
     value.owner.sessionId !== owner.sessionId ||
@@ -123,7 +123,7 @@ export function validateRecord(value: unknown, owner: SessionOwner): asserts val
   )
     throw new Error();
 }
-export function validOwner(owner: SessionOwner): void {
+export function validOwner(owner: unknown): asserts owner is McpInteractionOwner {
   if (
     !object(owner) ||
     !text(owner.workspaceId, 4096) ||
@@ -133,7 +133,7 @@ export function validOwner(owner: SessionOwner): void {
   )
     throw taskFailure("journal", "invalid trusted task owner");
 }
-export function validBinding(binding: McpTaskBinding): void {
+export function validBinding(binding: unknown): asserts binding is McpTaskBinding {
   if (
     !object(binding) ||
     binding.protocolVersion !== "2026-07-28" ||

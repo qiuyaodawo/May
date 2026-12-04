@@ -181,19 +181,14 @@ export function createModelEvaluator(options: ModelEvaluatorOptions): EvalEvalua
         };
       const checks = [
         ...grade.checks,
-        ...Object.entries(thresholds).map(([id, threshold]) => ({
-          id: `score-threshold:${id}`,
-          verdict:
-            grade.scores[id] === undefined
-              ? ("inconclusive" as const)
-              : grade.scores[id]! >= threshold
-                ? ("passed" as const)
-                : ("failed" as const),
-          message: JSON.stringify({
-            threshold,
-            ...(grade.scores[id] === undefined ? { missing: true } : { score: grade.scores[id] }),
-          }),
-        })),
+        ...Object.entries(thresholds).map(([id, threshold]) => {
+          const score = grade.scores[id];
+          return {
+            id: `score-threshold:${id}`,
+            verdict: score === undefined ? "inconclusive" : score >= threshold ? "passed" : "failed",
+            message: JSON.stringify({ threshold, ...(score === undefined ? { missing: true } : { score }) }),
+          } as const;
+        }),
       ];
       const verdict = checks.some((check) => check.verdict === "failed")
         ? "failed"

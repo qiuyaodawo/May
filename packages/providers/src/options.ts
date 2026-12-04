@@ -1,10 +1,4 @@
-import {
-  omitUndefined,
-  type Model,
-  type ModelLimits,
-  type ModelRequest,
-  type ModelStreamOptions,
-} from "@sortedyuan/may/core";
+import { omitUndefined, type Model, type ModelLimits } from "@sortedyuan/may/core";
 
 import { ProviderConfigurationError } from "./errors.js";
 import type { ProviderModelSelection } from "./types.js";
@@ -80,6 +74,7 @@ export function attachModelLimits(
 ): Model {
   const effectiveLimits = mergeLimits(limits, maxOutputTokens);
   if (effectiveLimits === undefined && tokenPrices === undefined) return model;
+  const preflight = model.preflight?.bind(model);
   return {
     limits: effectiveLimits,
     tokenPrices: tokenPrices ?? model.tokenPrices,
@@ -88,12 +83,7 @@ export function attachModelLimits(
     capabilityVersion: model.capabilityVersion,
     configuration: model.configuration,
     contextCompactor: model.contextCompactor,
-    ...(model.preflight === undefined
-      ? {}
-      : {
-          preflight: (request: ModelRequest, streamOptions: ModelStreamOptions) =>
-            model.preflight!(request, streamOptions),
-        }),
+    ...(preflight === undefined ? {} : { preflight }),
     stream: (request, streamOptions) => model.stream(request, streamOptions),
   };
 }

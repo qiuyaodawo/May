@@ -1,6 +1,7 @@
 import type { ContentPart, Message, Usage } from "@sortedyuan/may/core";
 import { UnsupportedContentError, omitUndefined } from "@sortedyuan/may/core";
 import { GeminiProtocolError } from "./errors.js";
+import { isRecord } from "../protocol-guards.js";
 import {
   GEMINI_MODEL_STATE_TYPE,
   type GeminiContent,
@@ -125,7 +126,7 @@ export function convertGeminiUsage(metadata: GeminiUsageMetadata): Usage {
   const usage: Usage = { tokenRelations: { cachedRead: "input", reasoning: "output" } };
   if (input !== undefined) usage.inputTokens = input;
   if (candidates !== undefined || reasoning !== undefined)
-    usage.outputTokens = tokenCount((candidates ?? 0) + (reasoning ?? 0), "outputTokens")!;
+    usage.outputTokens = tokenCount((candidates ?? 0) + (reasoning ?? 0), "outputTokens");
   if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   if (cached !== undefined) usage.cachedReadTokens = cached;
   if (total !== undefined) usage.totalTokens = total;
@@ -143,6 +144,8 @@ export function convertGeminiUsage(metadata: GeminiUsageMetadata): Usage {
   return usage;
 }
 
+function tokenCount(value: number, field: string): number;
+function tokenCount(value: unknown, field: string): number | undefined;
 function tokenCount(value: unknown, field: string): number | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Number.isSafeInteger(value) || (value as number) < 0)
@@ -150,6 +153,4 @@ function tokenCount(value: unknown, field: string): number | undefined {
   return value as number;
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isRecord } from "../protocol-guards.js";

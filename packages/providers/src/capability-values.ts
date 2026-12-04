@@ -1,18 +1,20 @@
 import {
   MODEL_CAPABILITY_KEYS,
-  parseMayConfig,
+  validateModelCapabilityFields,
+  validateModelReasoningCapabilities,
   type ModelCapabilityDeclaration,
   type ModelCapabilitiesOverride,
   type ModelCapabilityKey,
-} from "@sortedyuan/may/config";
+} from "@sortedyuan/config";
 import { omitUndefined } from "@sortedyuan/may/core";
 import type {
   CapabilityValue,
   ModelCapabilityFields,
   ModelCapabilitySource,
   ReasoningEffortCapabilities,
-} from "./capabilities.js";
+} from "./capability-types.js";
 import type { ProviderModelSelection } from "./types.js";
+import { isRecord } from "./protocol-guards.js";
 
 export const UNKNOWN = { status: "unknown", source: "unknown" } as const;
 export function known(
@@ -76,13 +78,13 @@ export function intersectCapability(
   const unsupported = values.find((value) => value?.status === "unsupported");
   if (unsupported !== undefined) return unsupported;
   if (values.some((value) => value?.status === "unknown")) return UNKNOWN;
-  const concrete = values.filter(
+  const [first, ...remaining] = values.filter(
     (value): value is Extract<CapabilityValue, { status: "known" }> => value?.status === "known",
   );
-  if (concrete.length === 0) return UNKNOWN;
-  let value = concrete[0]!.value;
-  let source = concrete[0]!.source;
-  for (const next of concrete.slice(1)) {
+  if (first === undefined) return UNKNOWN;
+  let value = first.value;
+  let source = first.source;
+  for (const next of remaining) {
     const previous = JSON.stringify(value);
     if (typeof value === "number" && typeof next.value === "number") value = Math.min(value, next.value);
     else if (Array.isArray(value) && Array.isArray(next.value))
@@ -91,11 +93,9 @@ export function intersectCapability(
       value = { allOf: [value, next.value] };
     if (JSON.stringify(value) !== previous) source = next.source;
   }
-  if (Array.isArray(value) && value.length === 0) return { status: "unsupported", source: concrete.at(-1)!.source };
+  if (Array.isArray(value) && value.length === 0)
+    return { status: "unsupported", source: (remaining.at(-1) ?? first).source };
   return { status: "known", source, value };
-}
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 export function assertCapabilityFields(fields: ModelCapabilityFields): void {
   const declarations: Record<string, ModelCapabilityDeclaration> = {};
@@ -111,10 +111,7 @@ export function assertCapabilityFields(fields: ModelCapabilityFields): void {
       declarations[field] = capability.value as ModelCapabilityDeclaration;
     } else throw new TypeError("Invalid capability status");
   }
-  parseMayConfig({
-    providers: { metadata: { adapter: "metadata" } },
-    models: { metadata: { provider: "metadata", model: "metadata", capabilities: { fields: declarations } } },
-  });
+  validateModelCapabilityFields(declarations);
 }
 export function assertReasoningCapabilities(capability: ReasoningEffortCapabilities): void {
   if (capability.status === "unknown" && capability.source === "unknown") return;
@@ -122,16 +119,7 @@ export function assertReasoningCapabilities(capability: ReasoningEffortCapabilit
     throw new TypeError("Invalid reasoning capability source");
   if (capability.status === "unsupported") return;
   if (capability.status !== "known") throw new TypeError("Invalid reasoning capability status");
-  parseMayConfig({
-    providers: { metadata: { adapter: "metadata" } },
-    models: {
-      metadata: {
-        provider: "metadata",
-        model: "metadata",
-        capabilities: {
-          reasoning: omitUndefined({ efforts: capability.efforts, defaultEffort: capability.defaultEffort }),
-        },
-      },
-    },
-  });
+  validateModelReasoningCapabilities(
+    omitUndefined({ efforts: capability.efforts, defaultEffort: capability.defaultEffort }),
+  );
 }

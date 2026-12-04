@@ -53,7 +53,8 @@ export function selectionWebSearch(selection: ProviderModelSelection): unknown {
 
 export function validateWebSearch(adapter: string, value: unknown): false | WebSearchOptions | undefined {
   if (value === undefined) return undefined;
-  if (!fields[adapter]) throw new ProviderConfigurationError(`${adapter} does not accept webSearch`);
+  const allowedFields = fields[adapter];
+  if (allowedFields === undefined) throw new ProviderConfigurationError(`${adapter} does not accept webSearch`);
   if (value === false) return false;
   const invalid = (message: string): never => {
     throw new ProviderConfigurationError(`webSearch: ${message}`);
@@ -62,7 +63,7 @@ export function validateWebSearch(adapter: string, value: unknown): false | WebS
     invalid("must be false or an object");
   }
   const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) if (!fields[adapter]!.includes(key)) invalid(`unsupported field ${key}`);
+  for (const key of Object.keys(record)) if (!allowedFields.includes(key)) invalid(`unsupported field ${key}`);
   for (const key of ["allowedDomains", "blockedDomains", "allowedCallers", "searchTypes"]) {
     const items = record[key];
     if (

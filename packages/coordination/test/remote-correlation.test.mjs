@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { testOutputRoot } from "@sortedyuan/test-support";
-import { BasicTracer, DiagnosticsStore } from "../../observability/dist/index.js";
+import { BasicTracer, DiagnosticsStore } from "@sortedyuan/observability";
 import { CoordinationRuntime, InMemoryCoordinationStore } from "../dist/index.js";
 import { createRemoteAgent } from "../dist/remote-worker.js";
 

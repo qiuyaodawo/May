@@ -1,5 +1,5 @@
 import { McpCapabilityError } from "./errors.js";
-import { assertMcpContentSize } from "./content.js";
+import { assertMcpContentSize, freezeTree } from "./value-support.js";
 
 /**
  * The 2026-07-28 extension, not the incompatible 2025 experimental Tasks API.
@@ -127,11 +127,4 @@ function timestamp(value: unknown): number | undefined {
   if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return undefined;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : undefined;
-}
-export function freezeTree<T>(value: T): T {
-  if (object(value) || Array.isArray(value)) {
-    Object.values(value).forEach(freezeTree);
-    Object.freeze(value);
-  }
-  return value;
 }

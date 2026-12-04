@@ -5,7 +5,7 @@ import test from "node:test";
 import sharp from "sharp";
 import { createTestDirectory } from "@sortedyuan/test-support";
 import { displayParts, FileMediaStore, imageAttachment } from "../dist/index.js";
-import { imageSource } from "./fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 
 test("PROV-14: imageAttachment blocks SSRF targets and strips query tokens from display URLs", () => {
   for (const blocked of [

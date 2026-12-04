@@ -25,7 +25,7 @@ interface Binding extends McpInputBinding {
   readonly controller: AbortController;
 }
 const bindingKey = Symbol("may.mcp.host-request");
-type ScopedRequest = RequestOptions & { [bindingKey]?: Binding };
+type ScopedRequest = RequestOptions & { signal: AbortSignal; [bindingKey]?: Binding };
 
 /** Uses the SDK's protected MRTR extension seam, never private request maps. */
 export class McpHostClient extends Client {
@@ -128,17 +128,11 @@ export class McpHostClient extends Client {
     this.serverId = serverId;
     if (broker === undefined) return;
     this.setRequestHandler("elicitation/create", async (request, context) => {
-      const binding = this.inputBinding();
-      if (binding === undefined) return { action: "decline" };
+      const input = this.inputBinding();
+      if (input === undefined) return { action: "decline" };
+      const { binding, owner } = input;
       const signal = AbortSignal.any([binding.signal, context.mcpReq.signal]);
-      const result = await broker.request(
-        serverId,
-        binding.id,
-        binding.owner!,
-        request.params,
-        signal,
-        binding.expiresAt,
-      );
+      const result = await broker.request(serverId, binding.id, owner, request.params, signal, binding.expiresAt);
       await binding.beforeRetry();
       signal.throwIfAborted();
       return result;
@@ -146,15 +140,17 @@ export class McpHostClient extends Client {
     const runner = new McpHostServiceRunner(serverId, broker, services ?? {});
     if (options?.roots && services?.roots)
       this.setRequestHandler("roots/list", async (_request, context) => {
-        const binding = this.inputBinding();
-        if (binding === undefined) return { roots: [] };
+        const input = this.inputBinding();
+        if (input === undefined) return { roots: [] };
+        const { binding } = input;
         const signal = AbortSignal.any([binding.signal, context.mcpReq.signal]);
         return this.hostResult(runner.roots(binding, signal), signal);
       });
     if (options?.sampling && services?.sampling)
       this.setRequestHandler("sampling/createMessage", async (request, context) => {
-        const binding = this.inputBinding();
-        if (binding === undefined) throw hostFailure(serverId, "unsolicited sampling is not authorized");
+        const input = this.inputBinding();
+        if (input === undefined) throw hostFailure(serverId, "unsolicited sampling is not authorized");
+        const { binding } = input;
         const signal = AbortSignal.any([binding.signal, context.mcpReq.signal]);
         return this.hostResult(runner.sample(binding, request.params, signal), signal);
       });
@@ -179,15 +175,16 @@ export class McpHostClient extends Client {
       : hostFailure(this.serverId, "host service unavailable, changed, or cancelled");
   }
 
-  private inputBinding(): Binding | undefined {
+  private inputBinding(): { binding: Binding; owner: McpInteractionOwner } | undefined {
     // The dedicated legacy channel is assigned ONCE for its only operation.
     // Ordinary multiplexed connections never guess from a currently active Run.
     const binding = this.getProtocolEra() === "modern" ? this.activeInput.getStore() : this.legacyBinding;
     if (binding === undefined) return undefined;
     binding.signal.throwIfAborted();
-    if (++binding.count > 32 || binding.owner === undefined)
+    const owner = binding.owner;
+    if (++binding.count > 32 || owner === undefined)
       throw hostFailure(this.serverId, "input budget exhausted or missing trusted owner");
-    return binding;
+    return { binding, owner };
   }
 
   async runScoped<T>(options: RequestOptions, work: () => Promise<T>, isolatedLegacy = false): Promise<T> {
@@ -209,7 +206,7 @@ export class McpHostClient extends Client {
     owner: McpInteractionOwner | undefined,
     lifetime: AbortSignal,
     beforeRetry: () => Promise<void>,
-  ): RequestOptions {
+  ): ScopedRequest {
     const timeout = options.maxTotalTimeout;
     const controller = new AbortController();
     const deadline = timeout === undefined ? Infinity : Date.now() + timeout;

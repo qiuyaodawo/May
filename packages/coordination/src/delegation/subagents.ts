@@ -1,5 +1,5 @@
 import { omitUndefined, resolveRunBudget, type RunBudget } from "@sortedyuan/may/core";
-import { MaybeCodeConfigError } from "./errors.js";
+import { DelegationConfigError } from "./errors.js";
 
 /** 子 Agent 角色在共享工作区里可以使用的编码工具。
  * @experimental
@@ -18,7 +18,7 @@ export const SUBAGENT_TOOL_NAMES: readonly SubagentToolName[] = [
 ];
 
 /** @experimental */
-export interface MaybeCodeSubagentRole {
+export interface SubagentRole {
   readonly name: string;
   readonly model?: string;
   readonly reasoningEffort?: string;
@@ -30,7 +30,7 @@ export interface MaybeCodeSubagentRole {
 }
 
 /** @experimental */
-export interface MaybeCodeSubagentLimits {
+export interface SubagentLimits {
   /** 同时运行的子任务数量，主请求所在轮次也占用名额。 */
   readonly maxConcurrent: number;
   /** 每次请求的任务总数，包含主请求。 */
@@ -45,10 +45,10 @@ export interface MaybeCodeSubagentLimits {
 }
 
 /** @experimental */
-export interface MaybeCodeSubagentConfiguration {
-  readonly roles: readonly MaybeCodeSubagentRole[];
+export interface SubagentConfiguration {
+  readonly roles: readonly SubagentRole[];
   readonly defaultRole: string;
-  readonly limits: MaybeCodeSubagentLimits;
+  readonly limits: SubagentLimits;
   /** 子 Agent 单个 Run 的预算。 */
   readonly runBudget: RunBudget;
   /** 一次请求内主 Run 与全部子 Run 共享的预算。 */
@@ -61,18 +61,18 @@ export interface MaybeCodeSubagentConfiguration {
 /** 配置文件中经过 JSON Schema 校验的 `subagents` 对象。
  * @experimental
  */
-export interface MaybeCodeSubagentSettings {
+export interface SubagentSettings {
   readonly enabled?: boolean;
-  readonly roles?: Readonly<Record<string, Omit<Partial<MaybeCodeSubagentRole>, "name">>>;
+  readonly roles?: Readonly<Record<string, Omit<Partial<SubagentRole>, "name">>>;
   readonly defaultRole?: string;
-  readonly limits?: Partial<MaybeCodeSubagentLimits>;
+  readonly limits?: Partial<SubagentLimits>;
   readonly runBudget?: RunBudget;
   readonly maxModelCalls?: number;
   readonly maxTotalTokens?: number;
   readonly reservationTokens?: number;
 }
 
-const DEFAULT_LIMITS: MaybeCodeSubagentLimits = {
+const DEFAULT_LIMITS: SubagentLimits = {
   maxConcurrent: 2,
   maxTasks: 24,
   maxDepth: 3,
@@ -100,7 +100,7 @@ export const DEFAULT_SUBAGENT_ROLE = "worker";
 /** worker 角色始终注册，因此不配置也能进行委派。
  * @experimental
  */
-export function defaultSubagentConfiguration(): MaybeCodeSubagentConfiguration {
+export function defaultSubagentConfiguration(): SubagentConfiguration {
   return Object.freeze({
     roles: Object.freeze([
       Object.freeze({
@@ -117,16 +117,14 @@ export function defaultSubagentConfiguration(): MaybeCodeSubagentConfiguration {
   });
 }
 
-/** 由已校验的 `apps.maybecode.subagents` 得到委派配置；false 完全关闭委派。
- * @experimental
- */
+/** @experimental */
 export function resolveSubagentConfiguration(
-  settings: false | MaybeCodeSubagentSettings | undefined,
-): false | MaybeCodeSubagentConfiguration {
+  settings: false | SubagentSettings | undefined,
+  field = "subagents",
+): false | SubagentConfiguration {
   if (settings === false || settings?.enabled === false) return false;
   const base = defaultSubagentConfiguration();
   if (settings === undefined) return base;
-  const field = "apps.maybecode.subagents";
   const roles =
     settings.roles === undefined
       ? base.roles
@@ -145,18 +143,18 @@ export function resolveSubagentConfiguration(
         );
   const defaultRole = settings.defaultRole ?? base.defaultRole;
   if (!roles.some((role) => role.name === defaultRole)) {
-    throw new MaybeCodeConfigError(`${field}.defaultRole must name a registered role`);
+    throw new DelegationConfigError(`${field}.defaultRole must name a registered role`);
   }
   for (const role of roles) {
     for (const target of role.delegateTo) {
       if (!roles.some((candidate) => candidate.name === target)) {
-        throw new MaybeCodeConfigError(`${field}.roles.${role.name}.delegateTo references unknown role "${target}"`);
+        throw new DelegationConfigError(`${field}.roles.${role.name}.delegateTo references unknown role "${target}"`);
       }
     }
   }
   const reservationTokens = settings.reservationTokens ?? base.reservationTokens;
   if (settings.maxTotalTokens !== undefined && settings.maxTotalTokens < reservationTokens) {
-    throw new MaybeCodeConfigError(`${field}.maxTotalTokens must hold at least reservationTokens`);
+    throw new DelegationConfigError(`${field}.maxTotalTokens must hold at least reservationTokens`);
   }
   return Object.freeze(
     omitUndefined({
@@ -176,6 +174,8 @@ function runBudget(value: RunBudget, field: string): RunBudget {
   try {
     return resolveRunBudget(value);
   } catch (error) {
-    throw new MaybeCodeConfigError(`${field}: ${(error as Error).message}`, { cause: error });
+    throw new DelegationConfigError(`${field}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
   }
 }

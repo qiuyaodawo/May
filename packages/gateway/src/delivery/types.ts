@@ -1,4 +1,4 @@
-import type { ImageData, MediaCapabilities } from "@sortedyuan/media";
+import type { ImageData, MediaCapabilities } from "@sortedyuan/may/core";
 import type { Disposer } from "@sortedyuan/may/plugin";
 import type { ChannelStore, ChannelInput, ChannelAttachment, ChannelDeliveryReceipt, DeliveryRecord } from "./store.js";
 

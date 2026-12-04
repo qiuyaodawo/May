@@ -11,7 +11,7 @@ import {
   McpInteractionBroker,
   openMcpClientPool,
 } from "../dist/index.js";
-import { startTaskServer } from "./fixtures/task-server.mjs";
+import { startTaskServer } from "@sortedyuan/test-support/mcp-task-server";
 
 const owner = { workspaceId: "workspace", sessionId: "session" };
 const context = (signal = new AbortController().signal) => ({
@@ -187,7 +187,7 @@ test(
     const server = {
       id: "stdio",
       command: process.execPath,
-      args: [fileURLToPath(new URL("./fixtures/task-server.mjs", import.meta.url)), "--stdio", peerState],
+      args: [fileURLToPath(import.meta.resolve("@sortedyuan/test-support/mcp-task-server")), "--stdio", peerState],
       protocolMode: "auto",
       tasks: true,
       requestTimeoutMs: 1000,

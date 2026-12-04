@@ -169,11 +169,13 @@ export function compareEvalReports(
     failures.push("Case sets differ");
   }
   for (const id of leftIds) {
-    const leftTrial = baseline.plan.trials.find((value) => value.caseId === id)!;
+    const leftTrial = baseline.plan.trials.find((value) => value.caseId === id);
     const rightTrial = candidate.plan.trials.find((value) => value.caseId === id);
     if (rightTrial === undefined) continue;
-    const a = baseline.plan.fingerprints[leftTrial.id]!;
-    const b = candidate.plan.fingerprints[rightTrial.id]!;
+    if (leftTrial === undefined) throw new Error(`Baseline plan has no trial for case ${id}`);
+    const a = baseline.plan.fingerprints[leftTrial.id];
+    const b = candidate.plan.fingerprints[rightTrial.id];
+    if (a === undefined || b === undefined) throw new Error(`Comparison plan has no trial fingerprints for case ${id}`);
     if (a.case !== b.case || a.environment !== b.environment || a.evaluators !== b.evaluators) {
       compatible = false;
       failures.push(`Case or environment or evaluator changed: ${id}`);
@@ -267,22 +269,22 @@ function selectVariant(report: EvalReport, id?: string): EvalVariantReport {
   return value;
 }
 function distribution(values: readonly MeasuredValue[], planned: number): MetricDistribution {
-  const measured = values
-    .filter((value) => value.value !== undefined)
-    .map((value) => value.value!)
-    .sort((a, b) => a - b);
+  const measured = values.flatMap(({ value }) => (value === undefined ? [] : [value])).sort((a, b) => a - b);
   if (measured.length === 0) return { count: 0, planned, complete: 0, coverage: 0 };
+  const min = measured[0];
+  const max = measured.at(-1);
+  const upper = measured[Math.floor(measured.length / 2)];
+  const lower = measured[Math.floor((measured.length - 1) / 2)];
+  if (min === undefined || max === undefined || lower === undefined || upper === undefined)
+    throw new Error("Metric distribution contains an empty entry");
   return {
     count: measured.length,
     planned,
     complete: values.filter((value) => value.value !== undefined && value.complete).length,
     coverage: measured.length / planned,
-    min: measured[0]!,
-    max: measured.at(-1)!,
+    min,
+    max,
     mean: measured.reduce((sum, value) => sum + value, 0) / measured.length,
-    median:
-      measured.length % 2 === 1
-        ? measured[Math.floor(measured.length / 2)]!
-        : (measured[measured.length / 2 - 1]! + measured[measured.length / 2]!) / 2,
+    median: measured.length % 2 === 1 ? upper : (lower + upper) / 2,
   };
 }

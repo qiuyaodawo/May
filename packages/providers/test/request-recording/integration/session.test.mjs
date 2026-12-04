@@ -3,10 +3,10 @@ import test from "node:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { selectLiveModelProfile, testOutputRoot } from "@sortedyuan/test-support";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
+import { createModelContextSummarizer } from "@sortedyuan/may/context";
 import { InMemoryContext, May, runtimeHooks, withModelRequestRecording } from "@sortedyuan/may/core";
 import { AgentApplication } from "@sortedyuan/may";
-import { createModelContextSummarizer } from "@sortedyuan/may/context/model-summarizer";
 import { Session } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
@@ -131,21 +131,23 @@ test("真实应用保存 modelBefore 处理后的最终输入", { timeout: 120_0
   const directory = await mkdtemp(`${root}/application-`);
   const marker = "The model request includes the verified Hook instructions.";
   const app = await AgentApplication.open({
-    model: createBuiltinProviderModel(selection),
-    store: new FileSessionStore(directory),
-    providerBodyRecording: true,
-    plugins: [
-      {
-        id: "verification.request-recording",
-        version: "1.0.0",
-        setup(ctx) {
-          ctx.on(runtimeHooks.modelBefore, (request) => ({
-            ...request,
-            messages: [...request.messages, { role: "user", content: [{ type: "text", text: marker }] }],
-          }));
+    runtime: { model: createBuiltinProviderModel(selection) },
+    session: { store: new FileSessionStore(directory) },
+    tracing: { providerBodyRecording: true },
+    plugins: {
+      items: [
+        {
+          id: "verification.request-recording",
+          version: "1.0.0",
+          setup(ctx) {
+            ctx.on(runtimeHooks.modelBefore, (request) => ({
+              ...request,
+              messages: [...request.messages, { role: "user", content: [{ type: "text", text: marker }] }],
+            }));
+          },
         },
-      },
-    ],
+      ],
+    },
   });
   try {
     const run = await app.submit({ input: "Respond with OK.", signal: AbortSignal.timeout(90_000) });

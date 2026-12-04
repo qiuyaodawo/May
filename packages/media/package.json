@@ -15,17 +15,16 @@
   ],
   "scripts": {
     "build": "tsc -b",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*.test.mjs"
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*.test.mjs"
   },
   "dependencies": {
     "@sortedyuan/may": "workspace:*",
-    "sharp": "^0.34.5",
-    "write-file-atomic": "7.0.1"
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@sortedyuan/test-support": "workspace:*",
-    "@types/node": "^22.0.0",
-    "@types/write-file-atomic": "4.0.3"
+    "@types/node": "^22.0.0"
   },
   "engines": {
     "node": ">=22"

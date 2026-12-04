@@ -30,111 +30,50 @@ import type { ApprovalDecision, PermissionPolicy } from "@sortedyuan/may/permiss
 import type { SessionEvent, SessionStore } from "@sortedyuan/may/session";
 import type { SkillRegistry } from "@sortedyuan/may/skills";
 import type {
-  MaybeCodeDelegationEvent,
-  MaybeCodeDelegationRequest,
-  MaybeCodeDelegationState,
-  MaybeCodeDelegationTask,
-  MaybeCodeDelegationToolRecord,
-  MaybeCodeDelegationToolRecords,
+  DelegationEvent,
+  DelegationRequest,
+  DelegationRun,
+  DelegationState,
+  DelegationTask,
+  DelegationToolRecord,
+  DelegationToolRecords,
 } from "./delegation.js";
-import type { AutoCompactionMode as MaybeCodeAutoCompactionMode } from "@sortedyuan/may/history-memory";
-import type { MaybeCodeRun } from "./delegation.js";
 import { delegationInstructions } from "./subagent-instructions.js";
 import { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import type { SubagentRequestLedger } from "./subagent-budget.js";
-import type { MaybeCodeSubagentConfiguration, MaybeCodeSubagentRole, SubagentToolName } from "./subagents.js";
+import type { SubagentRole } from "./subagents.js";
 import { createChildAgent } from "./subagent-child-agent.js";
 import {
   MAIN_AGENT,
   MAX_INDEXED_REQUESTS,
   MAX_TOOL_RECORDS,
   OUTPUT_LIMIT,
-  VERSION,
+  SUBAGENT_VERSION,
   bounded,
 } from "./subagent-constants.js";
 import { SubagentRequest } from "./subagent-request.js";
+import type { SubagentHostOptions, SubagentRequestPlan } from "./subagent-types.js";
 
 export { MAIN_TASK_ID, MAIN_AGENT } from "./subagent-constants.js";
+export type { DelegationHostBehavior, SubagentHostOptions, SubagentRequestPlan } from "./subagent-types.js";
 
 /** @experimental */
-export interface SubagentRequestPlan {
-  /** 第一轮输入；具体内容与媒体由调用方决定。 */
-  readonly input: string | UserMessage;
-  /** 本次请求在协调图中的持久文本记录。 */
-  readonly record: string;
-  /** 宿主提供的第一轮输入身份，例如 steering 输入的 inputId。 */
-  readonly inputId?: string;
-  readonly runBudget?: RunBudget;
-  readonly shouldYield?: () => boolean;
-  readonly signal?: AbortSignal;
-  readonly traceAttributes?: TraceAttributes;
-}
-
-/** @experimental */
-export interface SubagentHostOptions {
-  readonly execution?: CodingExecutionEnvironment;
-  readonly fetch?: FetchToolOptions;
-  readonly configuration: MaybeCodeSubagentConfiguration;
-  readonly workspace: string;
-  /** 每次请求一个持久目录的根目录。 */
-  readonly dataDirectory: string;
-  readonly sessionId: string;
-  readonly application: Pick<ApplicationExecution, "submit" | "continue" | "resolveApproval">;
-  readonly store: SessionStore;
-  readonly model: Model;
-  readonly requestRecording: "off" | "required";
-  readonly providerBodyRecording: boolean;
-  /** 声明了自己 model profile 的角色使用的宿主模型工厂。 */
-  readonly createRoleModel?: (role: MaybeCodeSubagentRole) => Model | undefined;
-  /** 角色自有模型的上下文预算；没有配置时继承主会话。 */
-  readonly contextBudgetFor?: (role: MaybeCodeSubagentRole) => ContextBudget | undefined;
-  readonly instructions: string;
-  readonly instructionsSource?: () => string;
-  readonly projectInstructionsSource?: () => string;
-  readonly prepareInstructions?: () => Promise<void>;
-  readonly beforeToolExecute?: import("@sortedyuan/may").AgentApplicationOptions["beforeToolExecute"];
-  readonly permissionModeSource?: () => string;
-  readonly permissionPolicy: PermissionPolicy;
-  /** 主任务与子任务共用的文件锁；缺省时按工作区新建一把共享锁。 */
-  readonly fileGuard?: SharedWorkspaceFileGuard;
-  readonly skills?: SkillRegistry;
-  /** 动态宿主目录；子 Agent 以自己的 Session 身份接收其中的工具。 */
-  readonly toolSource?: () => Iterable<Tool>;
-  readonly contextBudget?: ContextBudget;
-  readonly compactionStrategy?: ContextCompactionStrategy;
-  /** 主会话的自动压缩模式；子 Agent 依此在自己的模型上重建压缩链。 */
-  readonly autoCompactionMode: MaybeCodeAutoCompactionMode;
-  readonly maxSteps?: number;
-  readonly tracer?: Tracer;
-  readonly traceAttributes?: TraceAttributes;
-  readonly loadRequests: () => Promise<readonly MaybeCodeDelegationRequest[]>;
-  readonly saveRequests: (requests: readonly MaybeCodeDelegationRequest[]) => Promise<void>;
-}
-
-/**
- * MaybeCode 普通请求的子 Agent 组合。
- *
- * 每次用户请求都是一张持久协调图：主 Session 执行根任务，模型可以在其中创建
- * 长度有界的子任务，子任务在自己的 Session 中运行。根任务持有主 Session，
- * 子任务不会写入它；同一个 Session 不会被第二个执行方认领。
- * @experimental
- */
 export class SubagentHost {
   readonly options: SubagentHostOptions;
   /** 供 TUI、Web UI 与无头调用方使用的结构化委派事件。 */
-  readonly events: AsyncIterable<MaybeCodeDelegationEvent>;
-  private readonly queue = new AsyncEventQueue<MaybeCodeDelegationEvent>({
+  readonly events: AsyncIterable<DelegationEvent>;
+  private readonly queue = new AsyncEventQueue<DelegationEvent>({
     maxBufferedValues: 1024,
     isDroppable: (event) => event.type === "delegation.updated",
   });
   private active: SubagentRequest | undefined;
   /** 最后一个请求的最终状态，请求结束后仍然可以查看。 */
-  private lastState: MaybeCodeDelegationState | undefined;
+  private lastState: DelegationState | undefined;
   private context: TaskExecutionContext | undefined;
   private turn: { requestYield(): void } | undefined;
   private readonly approvals = new Map<string, string>();
   /** @internal 持久请求索引，最新的排在前面。 */
-  requests: MaybeCodeDelegationRequest[] = [];
+  requests: DelegationRequest[] = [];
   private readonly fileGuard: SharedWorkspaceFileGuard;
   private closed = false;
 
@@ -172,7 +111,7 @@ export class SubagentHost {
   }
 
   /** 启动一次用户请求；返回的 Run 以整次请求的结果结束。 */
-  async start(plan: SubagentRequestPlan, mode: "submit" | "continue" = "submit"): Promise<MaybeCodeRun> {
+  async start(plan: SubagentRequestPlan, mode: "submit" | "continue" = "submit"): Promise<DelegationRun> {
     if (this.closed) throw new Error("The sub-agent host is closed");
     if (this.active !== undefined) throw new Error("A sub-agent request is already active");
     const request = new SubagentRequest(this, plan, mode);
@@ -207,7 +146,7 @@ export class SubagentHost {
     const request = this.active;
     try {
       if (request !== undefined) {
-        await request.cancel("MaybeCode is closing");
+        await request.cancel(this.options.closingMessage ?? "The delegation host is closing");
         await request.waitForSettlement();
       }
     } finally {
@@ -224,11 +163,11 @@ export class SubagentHost {
     return await runtime.resolveApproval(taskId, requestId, decision);
   }
 
-  requestState(): MaybeCodeDelegationState | undefined {
+  requestState(): DelegationState | undefined {
     return this.active?.state ?? this.lastState;
   }
 
-  listRequests(): readonly MaybeCodeDelegationRequest[] {
+  listRequests(): readonly DelegationRequest[] {
     return this.requests.map((request) => structuredClone(request));
   }
 
@@ -238,7 +177,7 @@ export class SubagentHost {
     return tasks.filter((task) => task.sessionId !== this.options.sessionId).map((task) => task.sessionId);
   }
 
-  async toolRecords(taskId: string): Promise<MaybeCodeDelegationToolRecords> {
+  async toolRecords(taskId: string): Promise<DelegationToolRecords> {
     const tasks = this.active?.state?.tasks ?? this.lastState?.tasks ?? [];
     const task = tasks.find((entry) => entry.id === taskId);
     if (task === undefined || task.sessionId === this.options.sessionId) {
@@ -261,7 +200,7 @@ export class SubagentHost {
   async reconcile(): Promise<void> {
     const pending = this.requests.filter((request) => request.status === "running");
     if (pending.length === 0) return;
-    const reconciled: MaybeCodeDelegationRequest[] = [];
+    const reconciled: DelegationRequest[] = [];
     for (const request of pending) {
       let snapshot: CoordinationSnapshot | undefined;
       let detail: string | undefined;
@@ -288,7 +227,9 @@ export class SubagentHost {
               status: "interrupted",
               finishedAt: Date.now(),
               mainRunIds: [...new Set([...request.mainRunIds, ...runIds(durable)])],
-              tasks: durable.tasks.map((task) => interruptedTask(this.projectTask(task, durable, new Map()))),
+              tasks: durable.tasks.map((task) =>
+                interruptedTask(this.projectTask(task, durable, new Map()), this.options.recoveryHint),
+              ),
             },
       );
     }
@@ -313,7 +254,7 @@ export class SubagentHost {
       readonly detail: string;
       readonly output?: TaskOutput;
     },
-  ): Promise<MaybeCodeDelegationRequest> {
+  ): Promise<DelegationRequest> {
     const record = this.requests.find((request) => request.requestId === requestId);
     if (record === undefined) throw new Error(`Unknown sub-agent request: ${requestId}`);
     if (record.status === "running") {
@@ -344,14 +285,16 @@ export class SubagentHost {
         ? record.tasks.map((task) =>
             task.id === taskId ? { ...task, status: outcome.status, detail: outcome.detail } : task,
           )
-        : snapshot.tasks.map((task) => interruptedTask(this.projectTask(task, snapshot, new Map())));
-    const updated: MaybeCodeDelegationRequest = { ...record, tasks };
+        : snapshot.tasks.map((task) =>
+            interruptedTask(this.projectTask(task, snapshot, new Map()), this.options.recoveryHint),
+          );
+    const updated: DelegationRequest = { ...record, tasks };
     this.requests = this.requests.map((request) => (request.requestId === requestId ? updated : request));
     await this.options.saveRequests(this.requests);
     return structuredClone(updated);
   }
 
-  emit(event: MaybeCodeDelegationEvent): void {
+  emit(event: DelegationEvent): void {
     this.queue.push(event);
   }
 
@@ -388,7 +331,7 @@ export class SubagentHost {
     task: CoordinationTask,
     snapshot: CoordinationSnapshot,
     changedFiles: ReadonlyMap<string, readonly string[]>,
-  ): MaybeCodeDelegationTask {
+  ): DelegationTask {
     let depth = 0;
     let current: CoordinationTask | undefined = task;
     while (current !== undefined) {
@@ -440,7 +383,7 @@ export class SubagentHost {
   policy() {
     const configuration = this.options.configuration;
     return {
-      version: VERSION,
+      version: this.options.version ?? SUBAGENT_VERSION,
       authorize: (task: { agent: string }) =>
         task.agent === MAIN_AGENT || configuration.roles.some((role) => role.name === task.agent),
       authorizeDelegation: (parent: { agent: string }, child: { agent: string }) =>
@@ -465,14 +408,14 @@ export class SubagentHost {
   }
 
   /** @internal 子 Agent 的模型：角色未声明 profile 时复用主会话模型与 effort。 */
-  roleModel(role: MaybeCodeSubagentRole): Model {
+  roleModel(role: SubagentRole): Model {
     return role.model === undefined ? this.options.model : (this.options.createRoleModel?.(role) ?? this.options.model);
   }
 
   private mainAgent(mode: "submit" | "continue"): CoordinationAgent {
     const options = this.options;
     return createAttachedApplicationAgent({
-      version: VERSION,
+      version: options.version ?? SUBAGENT_VERSION,
       mode,
       read: (sessionId) => options.store.read(sessionId),
       // steering 输入已经带有 Session 自己的 inputId，沿用它作为本轮的持久身份。
@@ -521,25 +464,20 @@ function runIds(snapshot: CoordinationSnapshot): readonly string[] {
   return snapshot.tasks.flatMap((task) => (task.output?.runId === undefined ? [] : [task.output.runId]));
 }
 
-/**
- * 进程结束后停在非终态的任务，结果未知，投影为 recovery-required。
- *
- * 协调记录本身不被改写；核对外部影响之后用 /delegations resolve 记录结论。
- */
-function interruptedTask(task: MaybeCodeDelegationTask): MaybeCodeDelegationTask {
+function interruptedTask(task: DelegationTask, recoveryHint = "核对外部影响后记录恢复结论"): DelegationTask {
   if (["completed", "failed", "cancelled", "recovery-required"].includes(task.status)) return task;
   return {
     ...task,
     status: "recovery-required",
-    detail: `进程已结束，持久记录停在 ${task.status}，结果未知：核对外部影响后使用 /delegations resolve 记录结论`,
+    detail: `进程已结束，持久记录停在 ${task.status}，结果未知。${recoveryHint}`,
   };
 }
 
 function toolRecords(events: readonly SessionEvent[]): {
-  records: readonly MaybeCodeDelegationToolRecord[];
+  records: readonly DelegationToolRecord[];
   truncated: boolean;
 } {
-  const records: MaybeCodeDelegationToolRecord[] = [];
+  const records: DelegationToolRecord[] = [];
   let truncated = false;
   for (const event of events) {
     if (event.type !== "tool.completed" && event.type !== "tool.failed") continue;

@@ -11,20 +11,23 @@ import {
 import { runtimeHooks, resolveRunBudget, type Model } from "@sortedyuan/may/core";
 import { codingRuntimeInstructions, getShellToolInfo } from "@sortedyuan/coding-tools";
 import { createApplicationAgent, type CoordinationAgent, type CoordinationTask } from "../index.js";
-import type { AutoCompactionMode as MaybeCodeAutoCompactionMode } from "@sortedyuan/may/history-memory";
 import { subagentInstructions } from "./subagent-instructions.js";
 import type { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import { withRequestBudget } from "./subagent-budget.js";
-import { HistoryReferenceMemory, createModelContextSummarizer } from "@sortedyuan/may/history-memory";
-import type { MaybeCodeSubagentRole } from "./subagents.js";
+import {
+  HistoryReferenceMemory,
+  createModelContextSummarizer,
+  type AutoCompactionMode,
+} from "@sortedyuan/history-memory";
+import type { SubagentRole } from "./subagents.js";
 import { SUBAGENT_DEFAULT_MAX_STEPS } from "./subagents.js";
-import { VERSION } from "./subagent-constants.js";
-import type { SubagentHostOptions } from "./subagent-host.js";
+import { SUBAGENT_VERSION } from "./subagent-constants.js";
+import type { SubagentHostOptions } from "./subagent-types.js";
 import type { SubagentRequest } from "./subagent-request.js";
 
 /** 主会话与子 Agent 共用的自动压缩链构造。 */
 function automaticCompactionStrategies(
-  mode: MaybeCodeAutoCompactionMode,
+  mode: AutoCompactionMode,
   summary: ContextCompactionStrategy,
   historyReference: ContextCompactionStrategy,
   native: ContextCompactionStrategy | undefined,
@@ -46,18 +49,23 @@ export interface ChildAgentHost {
   readonly options: SubagentHostOptions;
   readonly fileGuard: SharedWorkspaceFileGuard;
   readonly activeRequest: () => SubagentRequest | undefined;
-  readonly roleModel: (role: MaybeCodeSubagentRole) => Model;
+  readonly roleModel: (role: SubagentRole) => Model;
   readonly depthOf: (task: CoordinationTask) => number;
 }
 
-export function createChildAgent(role: MaybeCodeSubagentRole, host: ChildAgentHost): CoordinationAgent {
+export function createChildAgent(role: SubagentRole, host: ChildAgentHost): CoordinationAgent {
   const options = host.options;
+  const version = options.version ?? SUBAGENT_VERSION;
   const memories = new Map<string, HistoryReferenceMemory>();
   const scoped = createApplicationAgent({
-    version: VERSION,
+    version,
     store: options.store,
     delegation: role.delegateTo.length > 0,
-    onOpen: (application, execution) => memories.get(execution.task.sessionId)!.attach(application),
+    onOpen: (application, execution) => {
+      const memory = memories.get(execution.task.sessionId);
+      if (memory === undefined) throw new Error(`Missing history memory for session ${execution.task.sessionId}`);
+      memory.attach(application);
+    },
     definition: ({ tools, execution }) => {
       const request = host.activeRequest();
       if (request === undefined) throw new Error("The sub-agent request is no longer active");
@@ -174,9 +182,10 @@ export function createChildAgent(role: MaybeCodeSubagentRole, host: ChildAgentHo
               order: 60,
             }),
           );
-          if (options.prepareInstructions !== undefined) {
-            context.on(runtimeHooks.runBefore, () => options.prepareInstructions!(), { order: -100 });
-            context.on(applicationHooks.inputReceived, () => options.prepareInstructions!(), { order: -100 });
+          const prepareInstructions = options.prepareInstructions;
+          if (prepareInstructions !== undefined) {
+            context.on(runtimeHooks.runBefore, () => prepareInstructions.call(options), { order: -100 });
+            context.on(applicationHooks.inputReceived, () => prepareInstructions.call(options), { order: -100 });
           }
         },
       });
@@ -211,7 +220,7 @@ export function createChildAgent(role: MaybeCodeSubagentRole, host: ChildAgentHo
         runBudget: roleBudget,
         traceAttributes: {
           ...(options.traceAttributes ?? {}),
-          "may.agent.name": "maybecode-subagent",
+          "may.agent.name": options.agentName ?? "may-subagent",
           "may.task.role": role.name,
         },
         closeReason: "Sub-agent Session is closing",
@@ -219,7 +228,7 @@ export function createChildAgent(role: MaybeCodeSubagentRole, host: ChildAgentHo
     },
   });
   return {
-    version: VERSION,
+    version,
     async execute(execution, context) {
       try {
         const output = await scoped.execute(execution, context);

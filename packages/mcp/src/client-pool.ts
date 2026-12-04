@@ -9,8 +9,8 @@ import { taskFailure } from "./tasks.js";
 import type { McpAppOpenOptions } from "./apps.js";
 import type { McpInteractionOwner } from "./interactions.js";
 import type { McpTaskWaitOptions, McpTaskUpdateOptions } from "./task-runtime.js";
+import type { McpClientPool, OpenMcpClientPoolOptions } from "./pool-types.js";
 import type {
-  McpClientPool,
   McpOperationOptions,
   McpReadOptions,
   McpCompletionParams,
@@ -19,7 +19,6 @@ import type {
   McpServerStatus,
   McpServerCatalog,
   McpServerOptions,
-  OpenMcpClientPoolOptions,
 } from "./types.js";
 
 interface MutableMcpServerStatus {
@@ -225,11 +224,13 @@ export class DefaultMcpClientPool implements McpClientPool {
   }
   async forgetTask(serverId: string, id: string, owner: McpInteractionOwner): Promise<void> {
     if (this.closed) throw new McpClientPoolClosedError();
-    const record = (await this.listTasks(owner)).find(
+    const journal = this.options.taskJournal;
+    if (journal === undefined) throw taskFailure(serverId, "task not owned by this Session");
+    const record = (await journal.list(owner)).find(
       (record) => record.id === id && record.binding.serverId === serverId,
     );
     if (record === undefined) throw taskFailure(serverId, "task not owned by this Session");
-    await this.options.taskJournal!.forget(id, owner, record.binding, this.lifetime.signal);
+    await journal.forget(id, owner, record.binding, this.lifetime.signal);
   }
 
   private connection(serverId: string): McpConnection {

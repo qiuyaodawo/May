@@ -12,6 +12,12 @@ execution, history and state, model, store, permission, and composition services
 delegation tools, and instructions. The created Hook restores request records
 and initializes coordination; closing cancels active children before cleanup.
 
+Set `dataDirectory` to choose where the request graph is stored. By default the
+plugin uses the parent of the Session store directory or `~/.may` for an
+in-memory store. Hosts can supply `closingMessage`, `recoveryHint`, and
+`agentName` for cancellation, recovery, and child tracing. Keep `version` set to
+the value recorded in existing coordination stores when reopening requests.
+
 `beforeToolExecute(execution)` is forwarded to every child application. It runs
 after tool permission approval and before execution, allowing main and child
 Agents to share request preparation and its failures.

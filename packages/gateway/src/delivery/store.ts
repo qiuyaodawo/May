@@ -1,5 +1,5 @@
-import { replaceJournalFile, withFileAccess } from "@sortedyuan/may/storage";
-import { access, open, readFile, type FileHandle } from "node:fs/promises";
+import { AsyncStateSerializer } from "@sortedyuan/may/core";
+import { AppendOnlyJsonlJournal } from "@sortedyuan/may/storage";
 import { digest, validateId } from "./identity.js";
 
 /** @experimental */
@@ -72,63 +72,39 @@ interface CursorRecord {
 /** @experimental */
 export type ChannelRecord = InboxRecord | DeliveryRecord | CursorRecord;
 
+const journalOptions = {
+  maxBytes: 32 * 1024 * 1024,
+  skipEmptyLines: true,
+  parse(value: unknown): ChannelRecord {
+    validateRecord(value as ChannelRecord);
+    return value as ChannelRecord;
+  },
+};
+
 /** @experimental */
 export class ChannelStore {
   private records = new Map<string, ChannelRecord>();
-  private tail: Promise<void> = Promise.resolve();
-  private size = 0;
+  private readonly operations = new AsyncStateSerializer();
   private closing: Promise<void> | undefined;
-  private constructor(
-    private file: FileHandle | undefined,
-    private readonly path: string,
-  ) {}
+  private constructor(private readonly journal: AppendOnlyJsonlJournal<ChannelRecord>) {}
   static async inspect(path: string): Promise<ChannelRecord[]> {
-    await access(path);
-    const bytes = await withFileAccess(path, "shared", () => readFile(path));
-    if (bytes.length > 32 * 1024 * 1024) throw new Error("Channel journal exceeds size limit");
-    const records = new Map<string, ChannelRecord>();
-    const end = bytes.lastIndexOf(10) + 1;
-    for (const line of bytes.subarray(0, end).toString("utf8").split("\n").filter(Boolean)) {
-      const record = JSON.parse(line) as ChannelRecord;
-      validateRecord(record);
-      records.set(record.id, record);
-    }
-    return [...records.values()];
+    const records = await AppendOnlyJsonlJournal.inspect(path, journalOptions);
+    return [...new Map(records.map((record) => [record.id, record])).values()];
   }
   static async open(path: string): Promise<ChannelStore> {
-    let file: FileHandle | undefined;
+    const { journal, records } = await AppendOnlyJsonlJournal.open(path, {
+      ...journalOptions,
+      writerLock: `${path}.lock`,
+    });
+    const store = new ChannelStore(journal);
+    for (const record of records) store.records.set(record.id, record);
     try {
-      const store = await withFileAccess(path, "exclusive", async () => {
-        file = await open(path, "a+", 0o600);
-        const opened = new ChannelStore(file, path);
-        if ((await file.stat()).size > 32 * 1024 * 1024) throw new Error("Channel journal exceeds size limit");
-        const bytes = await file.readFile();
-        if (bytes.length > 32 * 1024 * 1024)
-          throw new Error("Channel journal is full; archive stopped host data before continuing");
-        const end = bytes.lastIndexOf(10) + 1;
-        for (const line of bytes.subarray(0, end).toString("utf8").split("\n").filter(Boolean)) {
-          const record = JSON.parse(line) as ChannelRecord;
-          validateRecord(record);
-          opened.records.set(record.id, record);
-        }
-        if (end !== bytes.length) {
-          const repair = await open(path, "r+");
-          try {
-            await repair.truncate(end);
-            await repair.sync();
-          } finally {
-            await repair.close();
-          }
-        }
-        opened.size = end;
-        return opened;
-      });
       for (const record of store.values())
         if (record.kind === "delivery" && record.status === "sending")
           await store.put({ ...record, status: "unknown" });
       return store;
     } catch (error) {
-      await file?.close();
+      await store.close();
       throw error;
     }
   }
@@ -147,72 +123,28 @@ export class ChannelStore {
     } catch (error) {
       return Promise.reject(error);
     }
-    const operation = this.tail.then(async () => {
-      const line = JSON.stringify(copy) + "\n",
-        length = Buffer.byteLength(line);
-      if (this.size + length > 32 * 1024 * 1024) {
+    return this.operations.run(async () => {
+      await this.journal.append(copy, () => {
         const records = new Map(this.records);
         records.set(copy.id, copy);
-        const checkpoint = [...records.values()].map((value) => JSON.stringify(value) + "\n").join("");
-        if (Buffer.byteLength(checkpoint) > 32 * 1024 * 1024)
-          throw new Error("Channel state limit reached; archive stopped host data");
-        await this.replaceJournal(checkpoint);
-      } else {
-        await withFileAccess(this.path, "exclusive", async () => {
-          const file = await this.ensureFile();
-          await file.writeFile(line);
-          await file.sync();
-        });
-        this.size += length;
-      }
+        return records.values();
+      });
       this.records.set(copy.id, copy);
     });
-    this.tail = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    return operation;
   }
   remove(ids: readonly string[]): Promise<void> {
     if (this.closing) return Promise.reject(new Error("Channel store is closed"));
     for (const id of ids) validateId(id);
-    const operation = this.tail.then(async () => {
+    return this.operations.run(async () => {
       const remaining = new Map(this.records);
       for (const id of ids) remaining.delete(id);
       if (remaining.size === this.records.size) return;
-      const checkpoint = [...remaining.values()].map((record) => JSON.stringify(record) + "\n").join("");
-      await this.replaceJournal(checkpoint);
+      await this.journal.replace(remaining.values());
       this.records = remaining;
     });
-    this.tail = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    return operation;
   }
   close(): Promise<void> {
-    return (this.closing ??= (async () => {
-      try {
-        await this.tail;
-      } finally {
-        const handle = this.file;
-        this.file = undefined;
-        if (handle !== undefined) await handle.close();
-      }
-    })());
-  }
-  private async ensureFile(): Promise<FileHandle> {
-    if (this.file === undefined) {
-      this.file = await open(this.path, "a+", 0o600);
-    }
-    return this.file;
-  }
-  private async replaceJournal(checkpoint: string): Promise<void> {
-    const handle = this.file;
-    this.file = undefined;
-    if (handle !== undefined) await handle.close();
-    this.file = await replaceJournalFile(this.path, checkpoint);
-    this.size = Buffer.byteLength(checkpoint);
+    return (this.closing ??= this.operations.close().then(() => this.journal.close()));
   }
 }
 /** @experimental */

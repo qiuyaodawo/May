@@ -1,4 +1,5 @@
-import { ToolUsageError, type JsonSchema, type Tool, type Usage } from "@sortedyuan/may/core";
+import type { JsonSchema, Tool, Usage } from "@sortedyuan/may/core";
+import { ProviderError } from "../errors.js";
 import { cancelResponseBody } from "../http.js";
 
 /** @experimental */
@@ -11,25 +12,28 @@ export interface KimiFormulaToolsOptions {
 }
 
 /** @experimental */
-export class KimiFormulaError extends ToolUsageError {
-  override readonly code = "KIMI_FORMULA_ERROR";
+export class KimiFormulaError extends ProviderError<"KIMI_FORMULA_ERROR"> {
+  readonly usage: Usage;
+
   constructor(
     message: string,
     readonly status?: string | number,
     readonly fiberId?: string,
     options?: ErrorOptions & { readonly usage?: Usage },
   ) {
-    super(message, options?.usage ?? {}, options);
-    this.name = "KimiFormulaError";
+    super("KIMI_FORMULA_ERROR", message, { ...options, toolUsage: options?.usage ?? {} });
+    this.usage = this.toolUsage ?? {};
   }
 }
 
 /** @experimental */
-export class KimiFormulaRawInputError extends Error {
-  readonly code = "KIMI_FORMULA_RAW_INPUT_REQUIRED";
-  constructor() {
-    super("Kimi Formula requires the original tool argument string in context.rawInput");
-    this.name = "KimiFormulaRawInputError";
+export class KimiFormulaRawInputError extends ProviderError<"KIMI_FORMULA_RAW_INPUT_REQUIRED"> {
+  constructor(options?: ErrorOptions) {
+    super(
+      "KIMI_FORMULA_RAW_INPUT_REQUIRED",
+      "Kimi Formula requires the original tool argument string in context.rawInput",
+      options,
+    );
   }
 }
 

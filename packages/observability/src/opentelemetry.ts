@@ -27,9 +27,14 @@ import {
   type TraceSpanStartOptions,
   type Tracer,
 } from "@sortedyuan/may/core";
-import { registerObserverLimits } from "./observer-limits.js";
 import { boundedAttributes, telemetryLimits, type TelemetryLimits } from "./limits.js";
-import { metricAttributes, SpanMetrics } from "./metrics.js";
+import { metricAttributes } from "./metrics.js";
+import {
+  appendSpanEvent,
+  createSpanObservers,
+  notifySpanObservers,
+  reportObservabilityError,
+} from "./span-observers.js";
 import type {
   FinishedTraceSpan,
   MetricRecorder,
@@ -109,11 +114,7 @@ export class OpenTelemetryTracer implements Tracer {
   private readonly observers: readonly SpanObserver[];
   constructor(private readonly options: OpenTelemetryTracerOptions) {
     this.limits = telemetryLimits(options.limits);
-    if (options.observer !== undefined) registerObserverLimits(options.observer, this.limits);
-    this.observers = [
-      options.observer,
-      options.metrics === undefined ? undefined : new SpanMetrics(options.metrics),
-    ].filter((value): value is SpanObserver => value !== undefined);
+    this.observers = createSpanObservers(options.observer, options.metrics, this.limits);
   }
   recordMetric(record: MetricRecord): void {
     this.options.metrics?.record(record);
@@ -150,7 +151,7 @@ export class OpenTelemetryTracer implements Tracer {
     });
     const events: TraceSpanEventData[] = [];
     const start = { name, context, startTime, attributes, ...omitUndefined({ parentSpanId: parent?.spanId }) };
-    this.observe((observer) => observer.onStart(start));
+    notifySpanObservers(this.observers, (observer) => observer.onStart(start), this.options.onError);
     let ended = false;
     return {
       context,
@@ -164,8 +165,7 @@ export class OpenTelemetryTracer implements Tracer {
         if (!eventName || eventName.length > 128) throw new TypeError("Invalid span event name");
         const data = boundedAttributes(values, this.limits);
         const timestamp = Date.now();
-        events.push(Object.freeze({ name: eventName, timestamp, attributes: data }));
-        if (events.length > this.limits.maxEvents) events.shift();
+        appendSpanEvent(events, { name: eventName, timestamp, attributes: data }, this.limits.maxEvents);
         native.addEvent(eventName, otelAttributes(data), timestamp);
       },
       end: (end = {}) => {
@@ -175,7 +175,7 @@ export class OpenTelemetryTracer implements Tracer {
           try {
             attributes = boundedAttributes({ ...attributes, ...end.attributes }, this.limits);
           } catch (error) {
-            this.reportError(error);
+            reportObservabilityError(this.options.onError, error);
           }
         }
         const endTime = Date.now();
@@ -200,25 +200,9 @@ export class OpenTelemetryTracer implements Tracer {
           events: Object.freeze([...events]),
           ...omitUndefined({ error: end.error }),
         });
-        this.observe((observer) => observer.onEnd(finished));
+        notifySpanObservers(this.observers, (observer) => observer.onEnd(finished), this.options.onError);
       },
     };
-  }
-  private reportError(error: unknown): void {
-    try {
-      this.options.onError?.(error);
-    } catch {
-      // 遥测错误处理器失败时保持 Agent 执行。
-    }
-  }
-  private observe(callback: (observer: SpanObserver) => void): void {
-    for (const observer of this.observers) {
-      try {
-        callback(observer);
-      } catch (error) {
-        this.reportError(error);
-      }
-    }
   }
 }
 

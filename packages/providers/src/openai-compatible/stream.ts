@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AssistantMessage, Citation, ModelEvent, ToolCall, Usage } from "@sortedyuan/may/core";
 import type { OpenAICompatibleChunk, OpenAICompatibleToolCallDelta } from "./protocol.js";
-import { readSseData } from "./http.js";
+import { readSseData } from "../http.js";
 import type { ServerToolOrigin } from "../web-search.js";
 
 /** @experimental */
@@ -123,16 +123,18 @@ export async function* streamOpenAICompatibleResponse(
   if (hasReasoningContent) {
     message.content.push({ type: "reasoning", text: reasoning });
   }
-  for (const citation of citations)
+  for (const { url, range } of citations) {
     if (
-      typeof citation.url !== "string" ||
-      !Number.isSafeInteger(citation.range!.start) ||
-      !Number.isSafeInteger(citation.range!.end) ||
-      citation.range!.start < 0 ||
-      citation.range!.end < citation.range!.start ||
-      citation.range!.end > text.length
+      typeof url !== "string" ||
+      range === undefined ||
+      !Number.isSafeInteger(range.start) ||
+      !Number.isSafeInteger(range.end) ||
+      range.start < 0 ||
+      range.end < range.start ||
+      range.end > text.length
     )
       throw options.protocolError("Invalid url_citation range");
+  }
   if (text !== "") message.content.push({ type: "text", text, ...(citations.length ? { citations } : {}) });
   if (toolCalls.length > 0) message.toolCalls = toolCalls;
   if (searchResults.length > 0) {
@@ -290,18 +292,12 @@ function convertUsage(
       throw options.protocolError(`${options.providerName} usage.${field} must be a non-negative safe integer`);
     return value as number;
   };
-  const promptTokens: unknown = usage.prompt_tokens;
-  if (promptTokens !== undefined && promptTokens !== null) {
-    converted.inputTokens = token(promptTokens, "prompt_tokens")!;
-  }
-  const completionTokens: unknown = usage.completion_tokens;
-  if (completionTokens !== undefined && completionTokens !== null) {
-    converted.outputTokens = token(completionTokens, "completion_tokens")!;
-  }
-  const totalTokens: unknown = usage.total_tokens;
-  if (totalTokens !== undefined && totalTokens !== null) {
-    converted.totalTokens = token(totalTokens, "total_tokens")!;
-  }
+  const promptTokens = token(usage.prompt_tokens, "prompt_tokens");
+  const completionTokens = token(usage.completion_tokens, "completion_tokens");
+  const totalTokens = token(usage.total_tokens, "total_tokens");
+  if (promptTokens !== undefined) converted.inputTokens = promptTokens;
+  if (completionTokens !== undefined) converted.outputTokens = completionTokens;
+  if (totalTokens !== undefined) converted.totalTokens = totalTokens;
   const cachedReadTokens = token(
     usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens,
     "cached_tokens",

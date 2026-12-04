@@ -2,12 +2,26 @@ import { assertJson } from "./validation.js";
 import type {
   EvalCase,
   EvalError,
+  EvalExperiment,
   EvalPhase,
+  EvalVariant,
   EvaluationResult,
   EvaluationRevision,
   TaskVerdict,
   TrialState,
 } from "./types.js";
+
+export function requireTrialCase(experiment: EvalExperiment, caseId: string): EvalCase {
+  const item = experiment.cases.find((value) => value.id === caseId);
+  if (item === undefined) throw new Error(`Unknown trial case: ${caseId}`);
+  return item;
+}
+
+export function requireTrialVariant(experiment: EvalExperiment, variantId: string): EvalVariant {
+  const variant = experiment.variants.find((value) => value.id === variantId);
+  if (variant === undefined) throw new Error(`Unknown trial variant: ${variantId}`);
+  return variant;
+}
 
 class PhaseLimitError extends Error {
   readonly code = "phase-timeout";

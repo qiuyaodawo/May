@@ -13,7 +13,7 @@ import {
   createSecretObfuscatorPlugin,
   createToolInputRepairPlugin,
   createToolLoopGuardPlugin,
-} from "@sortedyuan/may/core/plugins";
+} from "@sortedyuan/may/plugin/built-ins";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import {
@@ -284,31 +284,35 @@ test("tool plugins restore secrets locally, repair aliased inputs, and stop repe
   });
   const store = new InMemorySessionStore();
   const app = await AgentApplication.open({
-    store,
-    model: new OpenAIChatCompletionsModel({ model: "local", apiKey: "", baseURL: url }),
-    tools: [
-      {
-        name: "read_data",
-        description: "Read registered data",
-        workspaceEffect: "read",
-        inputSchema: {
-          type: "object",
-          additionalProperties: false,
-          required: ["value", "token", "page"],
-          properties: { value: { type: "integer" }, token: { type: "string" }, page: { type: "number" } },
+    session: { store },
+    runtime: {
+      model: new OpenAIChatCompletionsModel({ model: "local", apiKey: "", baseURL: url }),
+      tools: [
+        {
+          name: "read_data",
+          description: "Read registered data",
+          workspaceEffect: "read",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["value", "token", "page"],
+            properties: { value: { type: "integer" }, token: { type: "string" }, page: { type: "number" } },
+          },
+          async execute(input) {
+            executed.push(input);
+            return { token: input.token, detail: patterned };
+          },
         },
-        async execute(input) {
-          executed.push(input);
-          return { token: input.token, detail: patterned };
-        },
-      },
-    ],
-    permissionPolicy: () => "allow",
-    plugins: [
-      createSecretObfuscatorPlugin({ secrets: [secret], patterns: [/wire-private-\d+/u] }),
-      createToolInputRepairPlugin({ aliases: { old_read: "read_data" } }),
-      createToolLoopGuardPlugin({ ignorePagination: true }),
-    ],
+      ],
+    },
+    permissions: { permissionPolicy: () => "allow" },
+    plugins: {
+      items: [
+        createSecretObfuscatorPlugin({ secrets: [secret], patterns: [/wire-private-\d+/u] }),
+        createToolInputRepairPlugin({ aliases: { old_read: "read_data" } }),
+        createToolLoopGuardPlugin({ ignorePagination: true }),
+      ],
+    },
   });
   t.after(() => app.close());
   const run = await app.submit({ input: `Use ${secret}. Literal text: __MAY_SECRET_1__.` });
@@ -349,20 +353,22 @@ test("checkpoint and rewind replace the actual outbound exploration while preser
       .catch((error) => response.destroy(error));
   });
   const app = await AgentApplication.open({
-    store: new InMemorySessionStore(),
-    model: new OpenAIChatCompletionsModel({ model: "local", baseURL: url }),
-    tools: [
-      {
-        name: "read_evidence",
-        description: "Read evidence for the test",
-        inputSchema: { type: "object" },
-        async execute() {
-          return exploratoryText;
+    session: { store: new InMemorySessionStore() },
+    runtime: {
+      model: new OpenAIChatCompletionsModel({ model: "local", baseURL: url }),
+      tools: [
+        {
+          name: "read_evidence",
+          description: "Read evidence for the test",
+          inputSchema: { type: "object" },
+          async execute() {
+            return exploratoryText;
+          },
         },
-      },
-    ],
-    permissionPolicy: () => "allow",
-    plugins: [createContextCheckpointPlugin()],
+      ],
+    },
+    permissions: { permissionPolicy: () => "allow" },
+    plugins: { items: [createContextCheckpointPlugin()] },
   });
   t.after(() => app.close());
   const submission = await app.submit({ input: "Investigate" });
@@ -390,20 +396,22 @@ test("denial feedback reaches the actual model request and persists in the sessi
   const home = await createTestDirectory(t, "permission-feedback");
   const store = new FileSessionStore(join(home, "sessions"));
   const app = await AgentApplication.open({
-    store,
-    model: new OpenAIChatCompletionsModel({ model: "local", baseURL: url }),
-    tools: [
-      {
-        name: "write_data",
-        description: "Request writing data to a file",
-        inputSchema: { type: "object" },
-        workspaceEffect: "write",
-        async execute() {
-          assert.fail("The denied tool must not run");
+    session: { store },
+    runtime: {
+      model: new OpenAIChatCompletionsModel({ model: "local", baseURL: url }),
+      tools: [
+        {
+          name: "write_data",
+          description: "Request writing data to a file",
+          inputSchema: { type: "object" },
+          workspaceEffect: "write",
+          async execute() {
+            assert.fail("The denied tool must not run");
+          },
         },
-      },
-    ],
-    permissionPolicy: () => "ask",
+      ],
+    },
+    permissions: { permissionPolicy: () => "ask" },
   });
   t.after(() => app.close());
   const submission = await app.submit({ input: "Write data" });

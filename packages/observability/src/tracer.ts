@@ -20,7 +20,12 @@ import type {
 } from "./types.js";
 import { boundedAttributes, telemetryLimits, type TelemetryLimits } from "./limits.js";
 import { registerObserverLimits } from "./observer-limits.js";
-import { SpanMetrics } from "./metrics.js";
+import {
+  appendSpanEvent,
+  createSpanObservers,
+  notifySpanObservers,
+  reportObservabilityError,
+} from "./span-observers.js";
 
 /** @experimental */
 export interface BasicTracerOptions {
@@ -61,17 +66,13 @@ export class BasicTracer implements Tracer {
     this.processor = options.processor;
     this.limits = telemetryLimits(options.limits);
     registerObserverLimits(options.processor, this.limits);
-    if (options.observer !== undefined) registerObserverLimits(options.observer, this.limits);
     this.resourceAttributes = snapshotAttributes(options.resourceAttributes ?? {});
     this.sampler = options.sampler ?? alwaysOnSampler;
     this.clock = options.clock ?? Date.now;
     this.idGenerator = options.idGenerator ?? randomTraceIdGenerator;
     this.onError = options.onError;
     this.metrics = options.metrics;
-    this.observers = [
-      options.observer,
-      options.metrics === undefined ? undefined : new SpanMetrics(options.metrics),
-    ].filter((value): value is SpanObserver => value !== undefined);
+    this.observers = createSpanObservers(options.observer, options.metrics, this.limits);
   }
 
   recordMetric(record: import("@sortedyuan/may/core").MetricRecord): void {
@@ -163,8 +164,9 @@ class BasicTraceSpan implements TraceSpan {
     this.attributes = { ...options.attributes };
     this.observers = options.observers;
     this.limits = options.limits;
-    for (const observer of this.observers) {
-      try {
+    notifySpanObservers(
+      this.observers,
+      (observer) => {
         observer.onStart(
           omitUndefined({
             name: this.name,
@@ -174,10 +176,9 @@ class BasicTraceSpan implements TraceSpan {
             parentSpanId: this.parentSpanId,
           }),
         );
-      } catch (error) {
-        reportError(this.onError, error);
-      }
-    }
+      },
+      this.onError,
+    );
   }
 
   setAttributes(attributes: TraceAttributes): void {
@@ -190,14 +191,15 @@ class BasicTraceSpan implements TraceSpan {
     if (typeof name !== "string" || name.trim() === "" || name.length > 128) {
       throw new TypeError("span event name must be a non-empty string");
     }
-    this.events.push(
-      Object.freeze({
+    appendSpanEvent(
+      this.events,
+      {
         name,
         timestamp: this.clock(),
         attributes: boundedAttributes(attributes, this.limits),
-      }),
+      },
+      this.limits.maxEvents,
     );
-    if (this.events.length > this.limits.maxEvents) this.events.shift();
   }
 
   end(options: TraceSpanEndOptions = {}): void {
@@ -208,7 +210,7 @@ class BasicTraceSpan implements TraceSpan {
       try {
         Object.assign(this.attributes, boundedAttributes({ ...this.attributes, ...options.attributes }, this.limits));
       } catch (error) {
-        reportError(this.onError, error);
+        reportObservabilityError(this.onError, error);
       }
     }
     const endTime = this.clock();
@@ -226,18 +228,12 @@ class BasicTraceSpan implements TraceSpan {
       ...(options.error === undefined ? {} : { error: Object.freeze({ ...options.error }) }),
     });
 
-    for (const observer of this.observers) {
-      try {
-        observer.onEnd(span);
-      } catch (error) {
-        reportError(this.onError, error);
-      }
-    }
+    notifySpanObservers(this.observers, (observer) => observer.onEnd(span), this.onError);
     if (!this.sampled) return;
     try {
       this.processor.onEnd(span);
     } catch (error) {
-      reportError(this.onError, error);
+      reportObservabilityError(this.onError, error);
     }
   }
 }
@@ -283,12 +279,4 @@ function snapshotAttributes(attributes: TraceAttributes): TraceAttributes {
     result[name] = Array.isArray(value) ? Object.freeze([...value]) : value;
   }
   return Object.freeze(result);
-}
-
-function reportError(handler: ObservabilityErrorHandler | undefined, error: unknown): void {
-  try {
-    handler?.(error);
-  } catch {
-    // 遥测错误处理器失败时保持 Agent 执行。
-  }
 }

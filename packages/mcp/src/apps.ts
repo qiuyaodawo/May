@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { ToolExecutor } from "@sortedyuan/may/core";
 import type { Tool, ReadResourceResult } from "@modelcontextprotocol/client";
 import { McpCapabilityError } from "./errors.js";
-import { assertMcpContentSize } from "./content.js";
-import { freezeTree, object } from "./tasks.js";
+import { assertMcpContentSize, freezeTree } from "./value-support.js";
+import { object } from "./tasks.js";
 import type { McpInteractionOwner } from "./interactions.js";
 import type { McpOperationOptions, McpToolOutput } from "./types.js";
 

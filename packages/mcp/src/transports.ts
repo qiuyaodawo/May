@@ -12,11 +12,12 @@ import { taskHeaderValue } from "./task-wire.js";
 
 export function createMcpTransport(options: McpServerOptions, oauth?: McpOAuthManager) {
   if (options.transport === "streamable-http") {
-    if (options.auth !== undefined && oauth === undefined) {
+    const oauthBinding = options.auth === undefined ? undefined : oauth;
+    if (options.auth !== undefined && oauthBinding === undefined) {
       throw new McpConfigurationError(`MCP server "${options.id}" requires an OAuth credential manager`);
     }
     return new StreamableHTTPClientTransport(new URL(options.url), {
-      ...(options.auth === undefined ? {} : { authProvider: oauth!.binding(options) }),
+      ...omitUndefined({ authProvider: oauthBinding?.binding(options) }),
       onInsufficientScope: "throw",
       requestInit: omitUndefined({ headers: options.headers, redirect: "error" }),
       // Do not resume streams or replay an operation with an uncertain outcome.
@@ -54,9 +55,9 @@ export function createMcpTransport(options: McpServerOptions, oauth?: McpOAuthMa
           ...omitUndefined({ signal }),
           redirect: "error",
         });
-        if (response.status === 403 && options.auth !== undefined) {
+        if (response.status === 403 && oauthBinding !== undefined) {
           try {
-            await oauth!.requireConsent(options, response);
+            await oauthBinding.requireConsent(options, response);
           } catch (error) {
             await response.body?.cancel().catch(() => {});
             throw error;

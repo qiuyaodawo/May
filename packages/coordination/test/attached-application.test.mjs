@@ -34,24 +34,25 @@ async function suspendedApplication(t, sessionId) {
   const store = new InMemorySessionStore();
   const entered = Promise.withResolvers();
   const application = await AgentApplication.open({
-    sessionId,
-    store,
-    model: model(),
-    plugins: [
-      {
-        id: "verification.suspend-run",
-        version: "1.0.0",
-        requiresHooks: [runtimeHooks.runStarted],
-        setup(context) {
-          context.on(runtimeHooks.runStarted, async (_event, { signal }) => {
-            entered.resolve();
-            signal.throwIfAborted();
-            await once(signal, "abort");
-            signal.throwIfAborted();
-          });
+    session: { store, sessionId },
+    runtime: { model: model() },
+    plugins: {
+      items: [
+        {
+          id: "verification.suspend-run",
+          version: "1.0.0",
+          requiresHooks: [runtimeHooks.runStarted],
+          setup(context) {
+            context.on(runtimeHooks.runStarted, async (_event, { signal }) => {
+              entered.resolve();
+              signal.throwIfAborted();
+              await once(signal, "abort");
+              signal.throwIfAborted();
+            });
+          },
         },
-      },
-    ],
+      ],
+    },
   });
   t.after(() => application.close());
   return { application, store, entered: entered.promise };
@@ -82,7 +83,10 @@ test("attached recovery retains the host input identity after a yielded turn", a
     for (const [index, event] of events.entries()) {
       await store.append({ ...event, sessionId, seq: index + 1, timestamp: index });
     }
-    const application = await AgentApplication.open({ sessionId, store, resume: true, model: model() });
+    const application = await AgentApplication.open({
+      session: { sessionId, store, resume: true },
+      runtime: { model: model() },
+    });
     t.after(() => application.close());
     const worker = createAttachedApplicationAgent({
       version: "v1",

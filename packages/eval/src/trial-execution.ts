@@ -1,6 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { resolveRunBudget } from "@sortedyuan/may/core";
 import type { EvalRegistry } from "./registry.js";
+import type { EvalRunnerOptions } from "./runner-options.js";
 import {
   createEvidenceSink,
   errorRecord,
@@ -11,7 +12,15 @@ import {
   scopedSink,
 } from "./trial-evidence.js";
 import { MetricsAccumulator, addMetricOverrides, measured } from "./trial-metrics.js";
-import { addError, applyRevision, now, timed, validateResult } from "./trial-state.js";
+import {
+  addError,
+  applyRevision,
+  now,
+  requireTrialCase,
+  requireTrialVariant,
+  timed,
+  validateResult,
+} from "./trial-state.js";
 import { assertJson } from "./validation.js";
 import type {
   EvalExecution,
@@ -20,7 +29,6 @@ import type {
   EvalExperiment,
   EvalMetrics,
   EvalPhase,
-  EvalRunnerOptions,
   EvalStore,
   EvalTrial,
   EvaluationResult,
@@ -40,8 +48,8 @@ export async function executeTrial(
   trial: EvalTrial,
   experiment: EvalExperiment,
 ): Promise<void> {
-  const item = experiment.cases.find((value) => value.id === trial.caseId)!;
-  const variant = experiment.variants.find((value) => value.id === trial.variantId)!;
+  const item = requireTrialCase(experiment, trial.caseId);
+  const variant = requireTrialVariant(experiment, trial.variantId);
   const environmentAdapter = registry.environment(item.environment);
   const metrics = new MetricsAccumulator(variant, item);
   const grader = new MetricsAccumulator(variant, item);
@@ -220,7 +228,7 @@ export async function executeTrial(
     }
   };
   try {
-    environment = await phase("prepare", item.limits.prepareTimeoutMs, (signal) => {
+    const preparedEnvironment = await phase("prepare", item.limits.prepareTimeoutMs, (signal) => {
       pendingPrepare = environmentAdapter
         .prepare({ trial, case: item, variant, options: item.environment.options ?? {}, signal })
         .then(async (prepared) => {
@@ -234,6 +242,7 @@ export async function executeTrial(
         });
       return pendingPrepare;
     });
+    environment = preparedEnvironment;
     state = { ...state, environmentId: environment.id };
     for (const [key, required] of Object.entries(item.requiredCapabilities ?? {}))
       if (required && !environment.capabilities[key as keyof typeof environment.capabilities])
@@ -253,7 +262,7 @@ export async function executeTrial(
             case: item,
             variant,
             options: variant.execution.options ?? {},
-            target: environment!.executionTarget,
+            target: preparedEnvironment.executionTarget,
             runBudget: resolveRunBudget(item.limits.runBudget, variant.runBudget),
             evidenceSink: sink,
             emit,
@@ -296,11 +305,13 @@ export async function executeTrial(
       });
     if (result.status !== "cancelled" && (result.status !== "limited" || item.evaluateAfterLimit === true)) {
       const target = await phase("freeze", item.limits.evaluationTimeoutMs, (signal) => {
-        pendingFreeze = environment!.freeze(signal);
+        pendingFreeze = preparedEnvironment.freeze(signal);
         return pendingFreeze;
       });
       state = { ...state, evaluationTarget: target };
-      await phase("evaluate", item.limits.evaluationTimeoutMs, (signal) => runEvaluators(target, result!, signal));
+      await phase("evaluate", item.limits.evaluationTimeoutMs, (signal) =>
+        runEvaluators(target, completedExecution, signal),
+      );
     }
   } catch (error) {
     const reason = errorRecord(currentPhase, error);
@@ -308,10 +319,11 @@ export async function executeTrial(
     if ((currentPhase as EvalPhase) === "execute") {
       const status = reason.code === "phase-timeout" ? "limited" : options.signal?.aborted ? "cancelled" : "failed";
       state = { ...state, executionStatus: status };
-      if (execution !== undefined) {
+      const failedExecution = execution;
+      if (failedExecution !== undefined) {
         try {
           terminationConfirmed = (
-            await timed("cleanup", item.limits.cleanupTimeoutMs, undefined, (signal) => execution!.cancel(signal))
+            await timed("cleanup", item.limits.cleanupTimeoutMs, undefined, (signal) => failedExecution.cancel(signal))
           ).confirmed;
         } catch (cancelError) {
           terminationConfirmed = false;
@@ -325,18 +337,19 @@ export async function executeTrial(
           name: "TerminationError",
           message: "Execution termination could not be confirmed; its environment is retained",
         });
+      const failedEnvironment = environment;
       if (
         status === "limited" &&
         terminationConfirmed &&
         item.evaluateAfterLimit === true &&
-        environment !== undefined
+        failedEnvironment !== undefined
       ) {
         try {
           const target = await phase(
             "freeze",
             item.limits.evaluationTimeoutMs,
             (signal) => {
-              pendingFreeze = environment!.freeze(signal);
+              pendingFreeze = failedEnvironment.freeze(signal);
               return pendingFreeze;
             },
             false,
@@ -438,9 +451,9 @@ export async function executeTrial(
       state = { ...addError(state, errorRecord("cleanup", error)), infrastructureStatus: "failed" };
     }
     const elapsed = state.phases.find((value) => value.phase === "execute")?.durationMs;
-    const evaluationDurations = state.phases
-      .filter((value) => value.phase === "evaluate" && value.durationMs !== undefined)
-      .map((value) => value.durationMs!);
+    const evaluationDurations = state.phases.flatMap(({ phase, durationMs }) =>
+      phase === "evaluate" && durationMs !== undefined ? [durationMs] : [],
+    );
     if (evaluationDurations.length > 0)
       gradingMetrics = {
         ...gradingMetrics,

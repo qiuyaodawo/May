@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { defineAgent } from "@sortedyuan/may";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { OpenAIChatCompletionsModel } from "@sortedyuan/providers/openai-compatible";
-import { BasicTracer, DiagnosticsStore } from "../../../observability/dist/index.js";
+import { BasicTracer, DiagnosticsStore } from "@sortedyuan/observability";
 import { createApplicationAgent } from "../../dist/index.js";
 import { CoordinationWorker } from "../../dist/remote-worker.js";
 

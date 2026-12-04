@@ -9,7 +9,7 @@ import {
   OpenAIChatCompletionsModel,
   createCapabilityValidatedModel,
   createModelCapabilityResolver,
-} from "../../../providers/dist/index.js";
+} from "@sortedyuan/providers";
 import { FileSharedBudget } from "../../../coordination/dist/index.js";
 import { SubagentRequestLedger, withRequestBudget } from "../../dist/delegation/subagent-budget.js";
 

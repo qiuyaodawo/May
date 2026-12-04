@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import test from "node:test";
 import { PermissionToolExecutor } from "@sortedyuan/may/permissions";
-import { DiagnosticsStore } from "../../observability/dist/index.js";
+import { DiagnosticsStore } from "@sortedyuan/observability";
 import { EvalTrialBudget } from "../dist/agent-budget.js";
 import { createEvalTaskAssessment, evalMetrics } from "../dist/eval-agent-metrics.js";
 import { EvalTelemetryCollector } from "../dist/telemetry.js";

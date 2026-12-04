@@ -8,11 +8,11 @@ import type {
   Tool,
 } from "@modelcontextprotocol/client";
 import { omitUndefined } from "@sortedyuan/may/core";
-import { assertMcpContentSize } from "./content.js";
+import { assertMcpContentSize } from "./value-support.js";
 import { MCP_TASKS_EXTENSION, object, taskFailure } from "./tasks.js";
 
 interface Pending {
-  finish(value?: Record<string, unknown>, error?: Error): void;
+  finish(result: Record<string, unknown> | Error): void;
   progress(params: Record<string, unknown>): void;
 }
 
@@ -73,29 +73,22 @@ export class McpTaskWire {
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout>;
       const abort = () =>
-        entry.finish(
-          undefined,
-          taskFailure(this.serverId(), "local task request cancelled; remote outcome may be unknown"),
-        );
+        entry.finish(taskFailure(this.serverId(), "local task request cancelled; remote outcome may be unknown"));
       const reset = () => {
         clearTimeout(timer);
         timer = setTimeout(
-          () =>
-            entry.finish(
-              undefined,
-              taskFailure(this.serverId(), "task request timeout; remote outcome may be unknown"),
-            ),
+          () => entry.finish(taskFailure(this.serverId(), "task request timeout; remote outcome may be unknown")),
           timeout,
         );
       };
       const entry: Pending = {
-        finish: (value, error) => {
+        finish: (result) => {
           if (!this.pending.delete(id)) return;
           clearTimeout(timer);
           signal.removeEventListener("abort", abort);
           controller.abort("Task wire leg settled");
-          if (error !== undefined) reject(error);
-          else resolve(value!);
+          if (result instanceof Error) reject(result);
+          else resolve(result);
         },
         progress: (params) => {
           if (method !== "tools/call" || typeof params.progress !== "number" || !Number.isFinite(params.progress))
@@ -119,14 +112,11 @@ export class McpTaskWire {
         .send(message, {
           requestSignal: signal,
           onRequestStreamEnd: () =>
-            entry.finish(
-              undefined,
-              taskFailure(this.serverId(), "task response stream ended; operation is not replayed"),
-            ),
+            entry.finish(taskFailure(this.serverId(), "task response stream ended; operation is not replayed")),
           ...omitUndefined({ headers }),
         })
         .catch(() =>
-          entry.finish(undefined, taskFailure(this.serverId(), "task transport failed; remote outcome may be unknown")),
+          entry.finish(taskFailure(this.serverId(), "task transport failed; remote outcome may be unknown")),
         );
     });
   }
@@ -136,14 +126,14 @@ export class McpTaskWire {
     const entry = this.pending.get(response.id);
     if (entry === undefined) return true; // Deliberately discard a late extension response.
     if ("error" in response)
-      entry.finish(undefined, taskFailure(this.serverId(), `task RPC failed (code ${response.error.code})`));
+      entry.finish(taskFailure(this.serverId(), `task RPC failed (code ${response.error.code})`));
     else {
       try {
         assertMcpContentSize(response.result);
         if (!object(response.result)) throw new Error();
         entry.finish(response.result);
       } catch {
-        entry.finish(undefined, taskFailure(this.serverId(), "invalid task RPC response"));
+        entry.finish(taskFailure(this.serverId(), "invalid task RPC response"));
       }
     }
     return true;
@@ -163,7 +153,7 @@ export class McpTaskWire {
   }
   close(): void {
     for (const entry of this.pending.values())
-      entry.finish(undefined, taskFailure(this.serverId(), "task connection closed; remote work is not cancelled"));
+      entry.finish(taskFailure(this.serverId(), "task connection closed; remote work is not cancelled"));
   }
 }
 

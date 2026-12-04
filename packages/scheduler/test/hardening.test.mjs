@@ -1,34 +1,28 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createTestDirectory } from "@sortedyuan/test-support";
 import { Scheduler } from "../dist/index.js";
 import { SqliteSchedulerStore } from "../dist/sqlite-store.js";
 import { job, setup } from "./fixtures/scheduler-setup.mjs";
 
-test("SqliteSchedulerStore durably persists ownership application_id and user_version without dirty journal", async (t) => {
+test("SqliteSchedulerStore records the OS lock owner and can reopen after release", async (t) => {
   const dir = await createTestDirectory(t, "scheduler/ownership-stamp");
   const dbPath = join(dir, "scheduler.sqlite");
-  const lockPath = `${dbPath}.scheduler-lock.sqlite`;
+  const lockPath = `${dbPath}.lock`;
 
   const first = SqliteSchedulerStore.open(dbPath);
-  assert.throws(() => SqliteSchedulerStore.open(dbPath), /active owner/u);
-  first.close();
-
-  assert.equal(existsSync(`${lockPath}-journal`), false, "ownership journal must not linger after close");
-  const inspect = new DatabaseSync(lockPath, { readOnly: true });
   try {
-    assert.equal(inspect.prepare("PRAGMA application_id").get().application_id, 0x4d41594c);
-    assert.equal(inspect.prepare("PRAGMA user_version").get().user_version, 1);
+    assert.throws(() => SqliteSchedulerStore.open(dbPath), /active owner/u);
+    const owner = JSON.parse(readFileSync(`${lockPath}.owner`, "utf8"));
+    assert.equal(owner.pid, process.pid);
   } finally {
-    inspect.close();
+    first.close();
   }
 
   const second = SqliteSchedulerStore.open(dbPath);
   try {
-    assert.equal(existsSync(`${lockPath}-journal`), false, "reopen of stamped lock must not create hot journal");
     assert.throws(() => SqliteSchedulerStore.open(dbPath), /active owner/u);
   } finally {
     second.close();

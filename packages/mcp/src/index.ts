@@ -2,6 +2,7 @@ export * from "./client.js";
 export * from "./errors.js";
 export * from "./names.js";
 export * from "./types.js";
+export type { McpClientPool, OpenMcpClientPoolOptions } from "./pool-types.js";
 export { validateMcpServerOptions } from "./transports.js";
 export * from "./credentials.js";
 export * from "./oauth.js";

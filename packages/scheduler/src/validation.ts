@@ -13,8 +13,8 @@ function object(value: unknown, keys: readonly string[]): Record<string, unknown
   }
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== "string" || !keys.includes(key)) throw new TypeError(`Unknown field: ${String(key)}`);
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-    if (!descriptor.enumerable || !("value" in descriptor))
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor?.enumerable || !("value" in descriptor))
       throw new TypeError("Fields must be enumerable data properties");
   }
   return value as Record<string, unknown>;
@@ -64,8 +64,8 @@ export function cloneJson<T>(value: T, maxDepth = 128): T {
       if (Object.getPrototypeOf(item) !== Object.prototype)
         throw new TypeError("JSON objects must have the plain object prototype");
       for (const key of Reflect.ownKeys(item)) {
-        const descriptor = Object.getOwnPropertyDescriptor(item, key)!;
-        if (typeof key !== "string" || !descriptor.enumerable || !("value" in descriptor))
+        const descriptor = Object.getOwnPropertyDescriptor(item, key);
+        if (typeof key !== "string" || !descriptor?.enumerable || !("value" in descriptor))
           throw new TypeError("JSON objects require string data properties");
         validate(descriptor.value, depth + 1);
       }
@@ -122,7 +122,10 @@ export function validateJobUpdate(input: UpdateJobInput): void {
   object(input, ["enabled", "trigger", "task", "misfire"]);
   if (Object.keys(input).length === 0) throw new TypeError("Job update must contain at least one field");
   if ("enabled" in input && typeof input.enabled !== "boolean") throw new TypeError("Job enabled must be boolean");
-  if ("trigger" in input) validateTrigger(input.trigger!);
+  if ("trigger" in input) {
+    if (input.trigger === undefined) throw new TypeError("trigger must be an object");
+    validateTrigger(input.trigger);
+  }
   if ("task" in input) validateTask(input.task);
   if ("misfire" in input) validateMisfire(input.misfire);
 }
@@ -140,10 +143,19 @@ export function validateEvent(input: SchedulerEvent): void {
 export function validateExecutionQuery(query: ExecutionQuery): void {
   object(query, ["jobId", "status", "afterSeq", "limit"]);
   if ("jobId" in query) validateId(query.jobId);
-  if ("status" in query && !["pending", "dispatching", "submitted", "failed", "skipped"].includes(query.status!))
+  if (
+    "status" in query &&
+    (query.status === undefined || !["pending", "dispatching", "submitted", "failed", "skipped"].includes(query.status))
+  )
     throw new TypeError("Invalid execution status");
-  if ("afterSeq" in query && (!Number.isSafeInteger(query.afterSeq) || query.afterSeq! < 0))
+  if (
+    "afterSeq" in query &&
+    (query.afterSeq === undefined || !Number.isSafeInteger(query.afterSeq) || query.afterSeq < 0)
+  )
     throw new TypeError("afterSeq must be a non-negative safe integer");
-  if ("limit" in query && (!Number.isSafeInteger(query.limit) || query.limit! < 1 || query.limit! > 1000))
+  if (
+    "limit" in query &&
+    (query.limit === undefined || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 1000)
+  )
     throw new TypeError("limit must be 1-1000");
 }

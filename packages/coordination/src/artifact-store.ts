@@ -162,7 +162,9 @@ export class FileArtifactStore {
       }
       return { ...current, artifacts: [...current.artifacts, artifact] };
     });
-    return state.artifacts.find((entry) => entry.id === artifact.id)!;
+    const stored = state.artifacts.find((entry) => entry.id === artifact.id);
+    if (!stored) throw new Error("Published artifact is missing from the store");
+    return stored;
   }
 
   private async read(requesterTaskId: string, id: string): Promise<ArtifactReference & { readonly text: string }> {
@@ -220,8 +222,8 @@ function artifactTools(scoped: TaskArtifacts): readonly Tool[] {
       },
       parse(value: unknown): ArtifactContent {
         const input = fields(value, ["name", "text", "mimeType"]);
-        validateContent(input as unknown as ArtifactContent);
-        return input as unknown as ArtifactContent;
+        validateContent(input);
+        return input;
       },
       async execute(input, call) {
         call.signal.throwIfAborted();
@@ -264,15 +266,22 @@ function fields(value: unknown, allowed: readonly string[]): Record<string, unkn
   return value as Record<string, unknown>;
 }
 
-function validateContent(content: ArtifactContent): void {
+function validateContent(content: unknown): asserts content is ArtifactContent {
   if (
     !content ||
+    typeof content !== "object" ||
+    !("name" in content) ||
+    !("text" in content) ||
     typeof content.name !== "string" ||
     !/^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,127}$/u.test(content.name) ||
     typeof content.text !== "string"
   )
     throw new TypeError("Artifact requires a simple name and text");
-  if (content.mimeType !== undefined && !/^(text\/[a-z0-9.+-]+|application\/(json|xml))$/u.test(content.mimeType))
+  if (
+    "mimeType" in content &&
+    content.mimeType !== undefined &&
+    (typeof content.mimeType !== "string" || !/^(text\/[a-z0-9.+-]+|application\/(json|xml))$/u.test(content.mimeType))
+  )
     throw new TypeError("Artifact mimeType must describe UTF-8 text");
 }
 

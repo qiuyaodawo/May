@@ -2,10 +2,8 @@ import type { TaskStatus } from "../index.js";
 import type { AgentApplicationEvent, AgentRun } from "@sortedyuan/may";
 import type { RunResult, Usage } from "@sortedyuan/may/core";
 
-/** 各个 MaybeCode 界面看到的委派任务。
- * @experimental
- */
-export interface MaybeCodeDelegationTask {
+/** @experimental */
+export interface DelegationTask {
   readonly id: string;
   readonly parentTaskId?: string;
   /** 执行本任务的已注册角色。 */
@@ -27,20 +25,19 @@ export interface MaybeCodeDelegationTask {
 }
 
 /** @experimental */
-export type MaybeCodeDelegationStatus =
-  "running" | "completed" | "failed" | "cancelled" | "recovery-required" | "interrupted";
+export type DelegationStatus = "running" | "completed" | "failed" | "cancelled" | "recovery-required" | "interrupted";
 
 /** 整次请求的状态：主 Run、全部子任务与请求用量。
  * @experimental
  */
-export interface MaybeCodeDelegationState {
+export interface DelegationState {
   readonly requestId: string;
-  readonly status: MaybeCodeDelegationStatus;
+  readonly status: DelegationStatus;
   /** 本请求在主 Session 中执行过的真实 Run 身份。 */
   readonly mainRunIds: readonly string[];
   readonly startedAt: number;
   readonly updatedAt: number;
-  readonly tasks: readonly MaybeCodeDelegationTask[];
+  readonly tasks: readonly DelegationTask[];
   readonly budget?: {
     readonly modelCalls: number;
     readonly totalTokens: number;
@@ -54,7 +51,7 @@ export interface MaybeCodeDelegationState {
 /** 一次请求中的一个真实 Run，保留自己的身份与结果。
  * @experimental
  */
-export interface MaybeCodeRequestRun {
+export interface DelegationRequestRun {
   readonly runId: string;
   readonly sessionId: string;
   /** 本请求内主 Run 的序号，从 0 开始。 */
@@ -63,15 +60,15 @@ export interface MaybeCodeRequestRun {
 }
 
 /** @experimental */
-export interface MaybeCodeRun extends AgentRun {
+export interface DelegationRun extends AgentRun {
   readonly requestId: string;
-  runs(): Promise<readonly MaybeCodeRequestRun[]>;
+  runs(): Promise<readonly DelegationRequestRun[]>;
 }
 
 /** 子 Agent Session 的工具记录，用于按任务查看。
  * @experimental
  */
-export interface MaybeCodeDelegationToolRecord {
+export interface DelegationToolRecord {
   readonly step: number;
   readonly name: string;
   readonly status: "completed" | "failed" | "recovered" | "interrupted";
@@ -79,18 +76,18 @@ export interface MaybeCodeDelegationToolRecord {
 }
 
 /** @experimental */
-export interface MaybeCodeDelegationToolRecords {
+export interface DelegationToolRecords {
   readonly taskId: string;
   readonly sessionId: string;
-  readonly records: readonly MaybeCodeDelegationToolRecord[];
+  readonly records: readonly DelegationToolRecord[];
   readonly truncated: boolean;
 }
 
 /** @experimental */
-export type MaybeCodeDelegationEvent =
-  | { readonly type: "delegation.started"; readonly state: MaybeCodeDelegationState }
-  | { readonly type: "delegation.updated"; readonly state: MaybeCodeDelegationState }
-  | { readonly type: "delegation.finished"; readonly state: MaybeCodeDelegationState }
+export type DelegationEvent =
+  | { readonly type: "delegation.started"; readonly state: DelegationState }
+  | { readonly type: "delegation.updated"; readonly state: DelegationState }
+  | { readonly type: "delegation.finished"; readonly state: DelegationState }
   | {
       readonly type: "delegation.event";
       readonly taskId: string;
@@ -103,11 +100,11 @@ export type MaybeCodeDelegationEvent =
 /** 一次用户请求及其真实 Run 与子任务，跨进程重启保留。
  * @experimental
  */
-export interface MaybeCodeDelegationRequest {
+export interface DelegationRequest {
   readonly requestId: string;
-  readonly status: MaybeCodeDelegationStatus;
+  readonly status: DelegationStatus;
   readonly startedAt: number;
   readonly finishedAt?: number;
   readonly mainRunIds: readonly string[];
-  readonly tasks: readonly MaybeCodeDelegationTask[];
+  readonly tasks: readonly DelegationTask[];
 }

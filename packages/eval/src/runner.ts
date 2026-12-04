@@ -1,11 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { EvalRegistry } from "./registry.js";
+import type { EvalRunnerOptions } from "./runner-options.js";
 import { createEvalReport, type EvalReport } from "./report.js";
 import { createEvidenceSink, errorRecord, sanitizeEvent, sanitizeState, scopedSink } from "./trial-evidence.js";
 import { executeTrial } from "./trial-execution.js";
 import { MetricsAccumulator, measured, mergeMetrics } from "./trial-metrics.js";
-import { addError, applyRevision, now, timed, validateResult } from "./trial-state.js";
+import {
+  addError,
+  applyRevision,
+  now,
+  requireTrialCase,
+  requireTrialVariant,
+  timed,
+  validateResult,
+} from "./trial-state.js";
 import {
   createEvalPlan,
   validateExperiment,
@@ -16,7 +25,6 @@ import {
 import type {
   EvalExperiment,
   EvalPlan,
-  EvalRunnerOptions,
   EvalStore,
   EvalTrial,
   EvaluationResult,
@@ -79,17 +87,18 @@ export class EvalRunner {
           ),
         };
         await this.store.writeTrial(experimentId, sanitizeState(state, experiment.evidencePolicy?.redact));
-        const item = plan.experiment.cases.find((value) => value.id === original.trial.caseId)!;
-        const variant = plan.experiment.variants.find((value) => value.id === original.trial.variantId)!;
+        const item = requireTrialCase(plan.experiment, original.trial.caseId);
+        const variant = requireTrialVariant(plan.experiment, original.trial.variantId);
         const adapter = this.registry.environment(item.environment);
         let confirmed = !original.phases.some((value) => value.phase === "execute");
         if (!confirmed) {
           const executionAdapter = this.registry.execution(variant.execution);
-          if (executionAdapter.recover !== undefined) {
+          const recover = executionAdapter.recover?.bind(executionAdapter);
+          if (recover !== undefined) {
             try {
               confirmed = (
                 await timed("cleanup", item.limits.cleanupTimeoutMs, undefined, (signal) =>
-                  executionAdapter.recover!({ state: original, case: item, variant, signal }),
+                  recover({ state: original, case: item, variant, signal }),
                 )
               ).confirmed;
             } catch (error) {
@@ -97,6 +106,7 @@ export class EvalRunner {
             }
           }
         }
+        const recoverEnvironment = adapter.recover?.bind(adapter);
         if (!confirmed) {
           state = addError(state, {
             phase: "cleanup",
@@ -104,7 +114,7 @@ export class EvalRunner {
             name: "RecoveryError",
             message: "The interrupted execution must be confirmed terminated by its host before environment cleanup",
           });
-        } else if (adapter.recover === undefined) {
+        } else if (recoverEnvironment === undefined) {
           state = addError(state, {
             phase: "cleanup",
             code: "recovery-unavailable",
@@ -114,7 +124,7 @@ export class EvalRunner {
         } else {
           try {
             await timed("cleanup", item.limits.cleanupTimeoutMs, undefined, (signal) =>
-              adapter.recover!({
+              recoverEnvironment({
                 trial: original.trial,
                 case: item,
                 variant,
@@ -170,7 +180,7 @@ export class EvalRunner {
       const plan = await this.store.readPlan(experimentId);
       const experiment = this.runtimeExperiment(plan, runtimeExperiment);
       const state = await this.finishedTrial(experimentId, trialId);
-      const item = plan.experiment.cases.find((value) => value.id === state.trial.caseId)!;
+      const item = requireTrialCase(plan.experiment, state.trial.caseId);
       const reference = item.evaluators.find((value) => value.id === evaluatorId);
       if (reference === undefined) throw new Error("Evaluator is not part of this case");
       const latest = state.evaluations.filter((value) => value.evaluatorId === evaluatorId).at(-1);
@@ -214,10 +224,11 @@ export class EvalRunner {
       const plan = await this.store.readPlan(experimentId);
       const experiment = this.runtimeExperiment(plan, runtimeExperiment);
       const state = await this.finishedTrial(experimentId, trialId);
-      const item = plan.experiment.cases.find((value) => value.id === state.trial.caseId)!;
-      const variant = plan.experiment.variants.find((value) => value.id === state.trial.variantId)!;
+      const item = requireTrialCase(plan.experiment, state.trial.caseId);
+      const variant = requireTrialVariant(plan.experiment, state.trial.variantId);
       const reference = item.evaluators.find((value) => value.id === evaluatorId);
-      if (reference === undefined || state.evaluationTarget === undefined || state.execution === undefined)
+      const { evaluationTarget, execution } = state;
+      if (reference === undefined || evaluationTarget === undefined || execution === undefined)
         throw new Error("Trial has no retained evaluation target");
       const revision =
         (state.evaluations.filter((value) => value.evaluatorId === evaluatorId).at(-1)?.revision ?? 0) + 1;
@@ -239,8 +250,8 @@ export class EvalRunner {
               case: item,
               variant,
               options: reference.options ?? {},
-              target: state.evaluationTarget!,
-              execution: state.execution!,
+              target: evaluationTarget,
+              execution,
               evidenceSink: scopedSink(sink, `${evaluatorId}:${revision}`),
               emit: async (event) => {
                 if (!acceptingWrites) throw new Error("The evaluation telemetry writer has closed");
@@ -284,10 +295,11 @@ export class EvalRunner {
       } catch (error) {
         let retained = addError(state, errorRecord("evaluate", error));
         let lateResult: EvaluationResult | undefined;
-        if (pending !== undefined) {
+        const pendingEvaluation = pending;
+        if (pendingEvaluation !== undefined) {
           try {
             await timed("cleanup", item.limits.cleanupTimeoutMs, undefined, async () => {
-              lateResult = await pending!.catch(() => undefined);
+              lateResult = await pendingEvaluation.catch(() => undefined);
             });
           } catch (cleanupError) {
             retained = addError(retained, errorRecord("cleanup", cleanupError));
@@ -328,7 +340,8 @@ export class EvalRunner {
     let cursor = 0;
     const worker = async () => {
       while (cursor < plan.trials.length && !this.options.signal?.aborted) {
-        const trial = plan.trials[cursor++]!;
+        const trial = plan.trials[cursor++];
+        if (trial === undefined) throw new Error("Trial plan contains an empty entry");
         if ((await this.store.readTrial(experiment.id, trial.id)) === undefined)
           await executeTrial(this.trialExecutionContext(), trial, experiment);
       }

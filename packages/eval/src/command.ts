@@ -33,7 +33,8 @@ export function createCommandExecutionAdapter(options: CommandExecutionAdapterOp
         if (active === undefined) return true;
         const outcome = await active.result;
         if (options.confirmTermination === undefined) return false;
-        const confirmed = await options.confirmTermination({ context, command: command!, outcome, signal });
+        if (command === undefined) throw new Error("Active trial is missing its command");
+        const confirmed = await options.confirmTermination({ context, command, outcome, signal });
         if (typeof confirmed !== "boolean") throw new TypeError("Command termination verifier must return a boolean");
         return outcome.processTerminationConfirmed && confirmed;
       }

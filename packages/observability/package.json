@@ -23,7 +23,8 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*.test.mjs test/plugin/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*.test.mjs test/plugin/*.test.mjs",
     "test:coverage": "pnpm run build && node ../../scripts/run-node-tests.mjs --experimental-test-coverage test/*.test.mjs test/plugin/*.test.mjs"
   },
   "dependencies": {
@@ -36,6 +37,7 @@
     "@sortedyuan/may": "workspace:*"
   },
   "devDependencies": {
+    "@sortedyuan/providers": "workspace:*",
     "@sortedyuan/test-support": "workspace:*",
     "@types/node": "^22.0.0"
   },

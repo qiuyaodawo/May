@@ -1,13 +1,7 @@
-/** @experimental */
-export class AnthropicError extends Error {
-  readonly code: string;
+import { ProviderError } from "../errors.js";
 
-  constructor(code: string, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = new.target.name;
-    this.code = code;
-  }
-}
+/** @experimental */
+export class AnthropicError extends ProviderError {}
 
 /** @experimental */
 export class AnthropicApiError extends AnthropicError {
@@ -22,8 +16,9 @@ export class AnthropicApiError extends AnthropicError {
     providerType?: string;
     requestId?: string;
     retryAfterMs?: number;
+    cause?: unknown;
   }) {
-    super("ANTHROPIC_API_ERROR", options.message);
+    super("ANTHROPIC_API_ERROR", options.message, options.cause === undefined ? undefined : { cause: options.cause });
     this.status = options.status;
     this.providerType = options.providerType;
     this.requestId = options.requestId;
@@ -36,8 +31,12 @@ export class AnthropicStreamError extends AnthropicError {
   readonly providerType: string | undefined;
   readonly requestId: string | undefined;
 
-  constructor(options: { message: string; providerType?: string; requestId?: string }) {
-    super("ANTHROPIC_STREAM_ERROR", options.message);
+  constructor(options: { message: string; providerType?: string; requestId?: string; cause?: unknown }) {
+    super(
+      "ANTHROPIC_STREAM_ERROR",
+      options.message,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
     this.providerType = options.providerType;
     this.requestId = options.requestId;
   }
@@ -54,8 +53,8 @@ export class AnthropicProtocolError extends AnthropicError {
 export class AnthropicFinishReasonError extends AnthropicError {
   readonly finishReason: string;
 
-  constructor(finishReason: string) {
-    super("ANTHROPIC_INCOMPLETE_RESPONSE", `Anthropic stopped with finish reason "${finishReason}"`);
+  constructor(finishReason: string, options?: ErrorOptions) {
+    super("ANTHROPIC_INCOMPLETE_RESPONSE", `Anthropic stopped with finish reason "${finishReason}"`, options);
     this.finishReason = finishReason;
   }
 }

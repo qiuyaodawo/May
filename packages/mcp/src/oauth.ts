@@ -22,11 +22,12 @@ export class McpAuthenticationError extends MayError {
   constructor(
     readonly serverId: string,
     required = false,
+    loginHint?: string,
   ) {
     super(
       required ? "MCP_AUTHENTICATION_REQUIRED" : "MCP_AUTHENTICATION_FAILED",
       required
-        ? `MCP server "${serverId}" requires login or additional consent; run maybecode mcp login ${serverId}`
+        ? `MCP server "${serverId}" requires login or additional consent${loginHint === undefined ? "" : `; ${loginHint}`}`
         : `MCP server "${serverId}" authentication failed (sensitive details withheld)`,
     );
   }
@@ -55,12 +56,20 @@ export interface McpLoginOptions {
   readonly timeoutMs?: number;
 }
 
+/** @experimental */
+export interface McpOAuthManagerOptions {
+  readonly loginHint?: (serverId: string) => string;
+}
+
 /**
  * Owns credentials and OAuth flows, not UI, model access, or tool authorization.
  * @experimental
  */
 export class McpOAuthManager {
-  constructor(readonly store: McpCredentialStore) {}
+  constructor(
+    readonly store: McpCredentialStore,
+    private readonly options: McpOAuthManagerOptions = {},
+  ) {}
 
   async status(server: McpHttpServerOptions) {
     const state = await this.read(server);
@@ -75,7 +84,7 @@ export class McpOAuthManager {
   /** Opaque grant generation; validates stored credentials before serving private caches. */
   async authorizationIdentity(server: McpHttpServerOptions): Promise<string> {
     const token = await this.binding(server).token();
-    if (token === undefined) throw new McpAuthenticationError(server.id, true);
+    if (token === undefined) throw this.authenticationRequired(server.id);
     const state = await this.read(server);
     const grant = state.issuer === undefined ? undefined : state.grants[state.issuer];
     return createHash("sha256")
@@ -88,7 +97,7 @@ export class McpOAuthManager {
     return {
       token: async () => {
         let state = await this.read(server);
-        if (state.pendingScope !== undefined) throw new McpAuthenticationError(server.id, true);
+        if (state.pendingScope !== undefined) throw this.authenticationRequired(server.id);
         let grant = state.issuer === undefined ? undefined : state.grants[state.issuer];
         if (grant?.expiresAt !== undefined && grant.expiresAt <= Date.now() + 10_000) {
           await this.authorize(server);
@@ -114,7 +123,7 @@ export class McpOAuthManager {
       state.pendingScope = computeScopeUnion(granted, state.pendingScope, challenge.scope) ?? "";
       await this.store.set(this.key(server), state);
     });
-    throw new McpAuthenticationError(server.id, true);
+    throw this.authenticationRequired(server.id);
   }
 
   async login(server: McpHttpServerOptions, options: McpLoginOptions): Promise<void> {
@@ -156,7 +165,7 @@ export class McpOAuthManager {
               const received = await callback.result;
               if (received.status === "rejected") throw received.reason;
               const parameters = received.value;
-              const discovery = await provider.discoveryState!();
+              const discovery = provider.discoveryState();
               validateAuthorizationResponseIssuer({
                 iss: parameters.get("iss") ?? undefined,
                 expectedIssuer: discovery?.authorizationServerMetadata?.issuer,
@@ -164,13 +173,14 @@ export class McpOAuthManager {
                   discovery?.authorizationServerMetadata?.authorization_response_iss_parameter_supported === true,
               });
               // Only inspect callback error fields after issuer validation. Never display their values.
-              if (parameters.has("error") || !parameters.get("code")) throw new McpAuthenticationError(server.id);
+              const authorizationCode = parameters.get("code");
+              if (parameters.has("error") || !authorizationCode) throw new McpAuthenticationError(server.id);
               await auth(
                 provider,
                 omitUndefined({
                   serverUrl: server.url,
                   fetchFn,
-                  authorizationCode: parameters.get("code")!,
+                  authorizationCode,
                   iss: parameters.get("iss") ?? undefined,
                   scope,
                 }),
@@ -236,7 +246,7 @@ export class McpOAuthManager {
     return this.store
       .exclusive(this.key(server), async () => {
         const state = await this.read(server);
-        if (state.pendingScope !== undefined) throw new McpAuthenticationError(server.id, true);
+        if (state.pendingScope !== undefined) throw this.authenticationRequired(server.id);
         const provider = this.provider(server, state, state.redirectUrl ?? "http://127.0.0.1:1/oauth/callback");
         const scope = computeScopeUnion(
           oauthSettings(server).scopes?.join(" "),
@@ -263,7 +273,7 @@ export class McpOAuthManager {
     redirectUrl: string,
     csrf?: string,
     onUrl?: (url: URL) => void | Promise<void>,
-  ): OAuthClientProvider {
+  ) {
     const settings = oauthSettings(server);
     let discovery: OAuthDiscoveryState | undefined;
     let verifier: string | undefined;
@@ -271,7 +281,7 @@ export class McpOAuthManager {
     const currentIssuer = (candidate?: string) =>
       candidate ?? discovery?.authorizationServerMetadata?.issuer ?? discovery?.authorizationServerUrl ?? state.issuer;
     const grant = (issuer: string): Grant => (state.grants[issuer] ??= {});
-    const provider: OAuthClientProvider = {
+    return {
       redirectUrl,
       ...omitUndefined({ clientMetadataUrl: settings.clientMetadataUrl }),
       clientMetadata: {
@@ -283,7 +293,7 @@ export class McpOAuthManager {
         token_endpoint_auth_method: "none",
       },
       state: () => {
-        if (csrf === undefined) throw new McpAuthenticationError(server.id, true);
+        if (csrf === undefined) throw this.authenticationRequired(server.id);
         return csrf;
       },
       clientInformation: (ctx) => {
@@ -337,7 +347,7 @@ export class McpOAuthManager {
         if (onUrl === undefined) {
           state.pendingScope = url.searchParams.get("scope") ?? "";
           await persist();
-          throw new McpAuthenticationError(server.id, true);
+          throw this.authenticationRequired(server.id);
         }
         await onUrl(url);
       },
@@ -378,8 +388,7 @@ export class McpOAuthManager {
         }
         await persist();
       },
-    };
-    return provider;
+    } satisfies OAuthClientProvider;
   }
 
   private async read(server: McpHttpServerOptions): Promise<Credentials> {
@@ -436,6 +445,10 @@ export class McpOAuthManager {
     signal?.throwIfAborted();
     if (error instanceof MayError) throw error;
     throw new McpAuthenticationError(server.id);
+  }
+
+  private authenticationRequired(serverId: string): McpAuthenticationError {
+    return new McpAuthenticationError(serverId, true, this.options.loginHint?.(serverId));
   }
 }
 

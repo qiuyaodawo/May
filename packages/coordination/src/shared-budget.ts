@@ -1,91 +1,36 @@
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
-import { isDeepStrictEqual } from "node:util";
-import type { Model, ModelEvent, Usage } from "@sortedyuan/may/core";
+import { resolvePriceSchedule, type TokenPriceSchedule, type UsageCost, type UsagePricer } from "@sortedyuan/may/core";
+import type { Model, Usage } from "@sortedyuan/may/core";
+import { ResourceJournal, resourceId } from "./resource-journal.js";
+import { wrapBudgetModel } from "./shared-budget-model.js";
 import {
-  ModelResponseValidationError,
-  omitUndefined,
-  priceUsage,
-  resolvePriceSchedule,
-  resolveUsageTotals,
-  validateUsageCost,
-  type TokenPrices,
-  type TokenPriceSchedule,
-  type UsageCost,
-  type UsagePricer,
-} from "@sortedyuan/may/core";
-import { ResourceJournal, amount, count, resourceId } from "./resource-journal.js";
+  sharedBudgetTotals,
+  type ExternalCallResult,
+  type ModelReservation,
+  type SharedBudgetLimits,
+  type SharedBudgetOptions,
+  type SharedBudgetSnapshot,
+  type SharedBudgetTotals,
+} from "./shared-budget-types.js";
+import {
+  estimatedTotals,
+  usageTotals,
+  validateBudgetSnapshot,
+  validateLimits,
+  validateReservation,
+} from "./shared-budget-validation.js";
 
-/** @experimental */
-export interface SharedBudgetLimits {
-  readonly maxModelCalls: number;
-  readonly maxTotalTokens?: number;
-  readonly maxCostUsd?: number;
-  readonly tokenPrices?: TokenPrices;
-  readonly pricing?: TokenPriceSchedule;
-}
-
-/** @experimental */
-export interface SharedBudgetOptions {
-  readonly usagePricer?: UsagePricer;
-}
-
-/** Host-selected upper estimate. Provider output limits must be configured separately.
- * @experimental
- */
-export interface ModelReservation {
-  readonly totalTokens: number;
-  readonly costUsd?: number;
-}
-
-/** @experimental */
-export interface SharedBudgetCall {
-  readonly id: string;
-  readonly status: "pending" | "settled" | "unknown";
-  readonly reservation: ModelReservation;
-  readonly usage?: Usage;
-  readonly totalTokens?: number;
-  readonly costUsd?: number;
-  readonly cost?: UsageCost;
-  /** 未取得 provider 上报的 usage、按预留值保守估计结账时为 true。 */
-  readonly estimated?: boolean;
-  readonly exceededReservation?: boolean;
-  readonly reconciliation?: string;
-}
-
-/** @experimental */
-export interface SharedBudgetSnapshot {
-  readonly format: 1;
-  readonly revision: number;
-  readonly id: string;
-  readonly limits: SharedBudgetLimits;
-  readonly calls: readonly SharedBudgetCall[];
-}
-
-/** @experimental */
-export interface SharedBudgetTotals {
-  readonly modelCalls: number;
-  /** Includes pending/unknown reservations; not merely completed calls. */
-  readonly totalTokens: number;
-  readonly costUsd: number;
-  readonly blocked: boolean;
-  /**
-   * 每次调用都按 provider 上报的 usage 结账时为 true。
-   *
-   * 按预留值计账的估计值与没有 usage 的调用都会使它变成 false，
-   * 因此用量统计不会把估计值当成完整统计。
-   */
-  readonly usageComplete: boolean;
-  readonly costComplete?: boolean;
-}
-
-/** 不经过 Model 接口发起的调用的结果。
- * @experimental
- */
-export interface ExternalCallResult {
-  /** provider 上报的 usage；缺失时按预留值计账并标记为估计值。 */
-  readonly usage?: Usage;
-}
+export {
+  sharedBudgetTotals,
+  type ExternalCallResult,
+  type ModelReservation,
+  type SharedBudgetCall,
+  type SharedBudgetLimits,
+  type SharedBudgetOptions,
+  type SharedBudgetSnapshot,
+  type SharedBudgetTotals,
+} from "./shared-budget-types.js";
 
 /** Team-wide, single-host model-call accounting, independent of individual Run budgets.
  * @experimental
@@ -110,7 +55,7 @@ export class FileSharedBudget {
     validateLimits(limits, options);
     return ResourceJournal.inspect(
       join(resolve(directory), `${createHash("sha256").update(id).digest("hex")}.budget.jsonl`),
-      (state: SharedBudgetSnapshot) => validate(state, id, limits, options.usagePricer),
+      (state: SharedBudgetSnapshot) => validateBudgetSnapshot(state, id, limits, options.usagePricer),
     );
   }
 
@@ -131,7 +76,7 @@ export class FileSharedBudget {
     const journal = await ResourceJournal.open(
       join(resolve(directory), `${createHash("sha256").update(id).digest("hex")}.budget.jsonl`),
       initial,
-      (state) => validate(state, id, frozen, options.usagePricer),
+      (state) => validateBudgetSnapshot(state, id, frozen, options.usagePricer),
     );
     try {
       const snapshot = await journal.snapshot();
@@ -163,113 +108,20 @@ export class FileSharedBudget {
   wrapModel(model: Model, options: { readonly reservation: ModelReservation }): Model {
     const reservation = Object.freeze({ ...options.reservation });
     validateReservation(reservation, this.limits);
-    const budget = this;
-    return {
-      get limits() {
-        return model.limits;
+    return wrapBudgetModel(model, reservation, {
+      limits: this.limits,
+      usagePricer: this.usagePricer,
+      begin: (id) => this.beginCall(id),
+      end: (id) => {
+        this.active.delete(id);
       },
-      get reportsAttempts() {
-        return model.reportsAttempts;
+      reserve: (id, requested) => this.reserve(id, requested),
+      settle: (id, usage, estimated, cost) => this.settle(id, usage, estimated, cost),
+      markUnknown: (id) => this.markUnknown(id),
+      markFailed: () => {
+        this.failed = true;
       },
-      get supportsRequestRecording() {
-        return model.supportsRequestRecording === true;
-      },
-      get capabilityVersion() {
-        return model.capabilityVersion;
-      },
-      get configuration() {
-        return model.configuration;
-      },
-      ...omitUndefined({ preflight: model.preflight?.bind(model) }),
-      // Native compaction would be a hidden provider call without usage; deliberately not forwarded.
-      async *stream(request, streamOptions): AsyncIterable<ModelEvent> {
-        streamOptions.signal.throwIfAborted();
-        const id = streamOptions.modelCallId;
-        if (id === undefined) throw new Error("Shared budget requires a stable modelCallId");
-        if (budget.active.has(id)) throw new Error("Model call already active");
-        budget.active.add(id);
-        let settled = false;
-        let reserved = false;
-        let validationError: ModelResponseValidationError | undefined;
-        try {
-          await budget.reserve(id, reservation);
-          reserved = true;
-          streamOptions.signal.throwIfAborted();
-          for await (const event of model.stream(request, streamOptions)) {
-            if (event.type === "response.completed") {
-              if (settled) {
-                settled = false;
-                throw new Error("Model emitted multiple completion events");
-              }
-              const snapshot = await budget.settle(id, event.usage);
-              settled = true;
-              if (sharedBudgetTotals(snapshot).blocked)
-                throw new Error("Shared budget exceeded; model result was not released to tools");
-              const cost = snapshot.calls.find((call) => call.id === id)?.cost;
-              if (
-                cost !== undefined &&
-                (budget.limits.pricing !== undefined ||
-                  budget.limits.tokenPrices !== undefined ||
-                  budget.usagePricer !== undefined ||
-                  event.usage?.reportedCost !== undefined)
-              ) {
-                yield { ...event, cost };
-                continue;
-              }
-            }
-            yield event;
-          }
-          if (!settled) throw new Error("Model stream ended without accounted usage");
-        } catch (error) {
-          if (error instanceof ModelResponseValidationError) {
-            validationError = error;
-            if (reserved && !settled && error.usage !== undefined) {
-              let cost = error.cost;
-              const priced =
-                budget.limits.pricing !== undefined ||
-                budget.limits.tokenPrices !== undefined ||
-                budget.usagePricer !== undefined ||
-                error.usage.reportedCost !== undefined;
-              try {
-                const preparedCost = priced
-                  ? (cost ??
-                    priceUsage(error.usage, budget.limits.pricing ?? budget.limits.tokenPrices, budget.usagePricer))
-                  : undefined;
-                cost = preparedCost ?? cost;
-                const snapshot = await budget.settle(id, error.usage, false, preparedCost);
-                settled = true;
-                if (priced) cost = snapshot.calls.find((call) => call.id === id)?.cost;
-                validationError = new ModelResponseValidationError(
-                  error.message,
-                  omitUndefined({ cause: error, usage: error.usage, cost }),
-                );
-                if (sharedBudgetTotals(snapshot).blocked)
-                  throw new Error("Shared budget exceeded after an invalid model response");
-              } catch (accountingError) {
-                validationError = validationAccountingError(error, accountingError, cost);
-              }
-              throw validationError;
-            }
-          }
-          throw error;
-        } finally {
-          try {
-            if (reserved && !settled) {
-              try {
-                await budget.markUnknown(id);
-              } catch (error) {
-                budget.failed = true;
-                throw validationError === undefined
-                  ? error
-                  : validationAccountingError(validationError, error, validationError.cost);
-              }
-            }
-          } finally {
-            budget.active.delete(id);
-          }
-        }
-      },
-    };
+    });
   }
 
   /**
@@ -310,8 +162,7 @@ export class FileSharedBudget {
     operation: () => Promise<T>,
   ): Promise<T> {
     resourceId(id, "model call id");
-    if (this.active.has(id)) throw new Error("Model call already active");
-    this.active.add(id);
+    this.beginCall(id);
     try {
       await this.reserve(id, reservation);
       let settled = false;
@@ -364,6 +215,11 @@ export class FileSharedBudget {
     return this.journal.close();
   }
 
+  private beginCall(id: string): void {
+    if (this.active.has(id)) throw new Error("Model call already active");
+    this.active.add(id);
+  }
+
   private async reserve(id: string, reservation: ModelReservation): Promise<void> {
     if (this.failed) throw new Error("Shared budget write outcome unknown; reopen before continuing");
     resourceId(id, "model call id");
@@ -372,11 +228,15 @@ export class FileSharedBudget {
         throw new Error("Model call already reserved; inspect/reconcile instead of replaying it");
       const totals = sharedBudgetTotals(state);
       if (totals.blocked) throw new Error(budgetBlockedMessage(state, totals));
+      if (state.limits.maxCostUsd !== undefined && reservation.costUsd === undefined)
+        throw new Error("A shared cost budget requires a per-call cost reservation");
       if (
         totals.modelCalls + 1 > state.limits.maxModelCalls ||
         (state.limits.maxTotalTokens !== undefined &&
           totals.totalTokens + reservation.totalTokens > state.limits.maxTotalTokens) ||
-        (state.limits.maxCostUsd !== undefined && totals.costUsd + reservation.costUsd! > state.limits.maxCostUsd)
+        (state.limits.maxCostUsd !== undefined &&
+          reservation.costUsd !== undefined &&
+          totals.costUsd + reservation.costUsd > state.limits.maxCostUsd)
       )
         throw new Error("Shared budget has insufficient unreserved capacity");
       return { ...state, calls: [...state.calls, { id, status: "pending", reservation }] };
@@ -421,39 +281,6 @@ export class FileSharedBudget {
   }
 }
 
-/** @experimental */
-export function sharedBudgetTotals(snapshot: SharedBudgetSnapshot): SharedBudgetTotals {
-  // 预留超出只在账本设有 token 或成本上限时才阻塞：没有上限时真实用量就是事实。
-  const bounded = snapshot.limits.maxTotalTokens !== undefined || snapshot.limits.maxCostUsd !== undefined;
-  const totals = snapshot.calls.reduce(
-    (sum, call) => ({
-      modelCalls: sum.modelCalls + 1,
-      totalTokens: sum.totalTokens + (call.status === "settled" ? call.totalTokens! : call.reservation.totalTokens),
-      costUsd: sum.costUsd + (call.status === "settled" ? call.costUsd! : (call.reservation.costUsd ?? 0)),
-      blocked: sum.blocked || call.status === "unknown" || (bounded && call.exceededReservation === true),
-    }),
-    { modelCalls: 0, totalTokens: 0, costUsd: 0, blocked: false },
-  );
-  return {
-    ...totals,
-    usageComplete: snapshot.calls.every(
-      (call) => call.status === "settled" && call.estimated !== true && resolveUsageTotals(call.usage).complete,
-    ),
-    costComplete: snapshot.calls.every(
-      (call) =>
-        call.status === "settled" &&
-        call.estimated !== true &&
-        call.cost?.complete === true &&
-        call.cost.currency === "USD",
-    ),
-    blocked:
-      totals.blocked ||
-      totals.modelCalls > snapshot.limits.maxModelCalls ||
-      (snapshot.limits.maxTotalTokens !== undefined && totals.totalTokens > snapshot.limits.maxTotalTokens) ||
-      (snapshot.limits.maxCostUsd !== undefined && totals.costUsd > snapshot.limits.maxCostUsd),
-  };
-}
-
 function budgetBlockedMessage(state: SharedBudgetSnapshot, totals: SharedBudgetTotals): string {
   if (state.calls.some((call) => call.status === "unknown")) {
     return "Shared budget has unknown model usage; reconcile it before continuing";
@@ -465,132 +292,4 @@ function budgetBlockedMessage(state: SharedBudgetSnapshot, totals: SharedBudgetT
     return `Shared budget token limit reached (${totals.totalTokens}/${state.limits.maxTotalTokens} tokens)`;
   }
   return `Shared budget cost limit reached (${totals.costUsd}/${state.limits.maxCostUsd} USD)`;
-}
-
-function validateLimits(limits: SharedBudgetLimits, options: SharedBudgetOptions): void {
-  count(limits.maxModelCalls, "maxModelCalls");
-  if (limits.maxModelCalls > 10_000) throw new RangeError("maxModelCalls exceeds the local ledger bound of 10000");
-  if (limits.maxTotalTokens !== undefined) count(limits.maxTotalTokens, "maxTotalTokens");
-  if (limits.tokenPrices !== undefined && limits.pricing !== undefined)
-    throw new TypeError("Configure pricing or tokenPrices independently");
-  const pricing = resolvePriceSchedule(limits.pricing ?? limits.tokenPrices);
-  if (options.usagePricer !== undefined && typeof options.usagePricer !== "function")
-    throw new TypeError("usagePricer must be a function");
-  if (limits.maxCostUsd !== undefined) {
-    amount(limits.maxCostUsd, "maxCostUsd");
-    if (pricing === undefined && options.usagePricer === undefined)
-      throw new Error("A shared cost budget requires explicit pricing, tokenPrices, or usagePricer");
-    if (pricing !== undefined && pricing.currency !== "USD")
-      throw new Error("A shared cost budget requires USD pricing");
-  }
-}
-
-function validateReservation(reservation: ModelReservation, limits: SharedBudgetLimits): void {
-  count(reservation.totalTokens, "reservation.totalTokens");
-  if (reservation.costUsd !== undefined) amount(reservation.costUsd, "reservation.costUsd");
-  if (limits.maxCostUsd !== undefined && reservation.costUsd === undefined)
-    throw new Error("A shared cost budget requires a per-call cost reservation");
-}
-
-function usageTotals(
-  usage: Usage | undefined,
-  limits: SharedBudgetLimits,
-  pricer?: UsagePricer,
-  preparedCost?: UsageCost,
-): { totalTokens: number; costUsd: number; cost: UsageCost } {
-  const totals = resolveUsageTotals(usage);
-  const totalTokens = totals.totalTokens;
-  if (totalTokens === undefined || !totals.complete)
-    throw new Error("Shared budget usage is unavailable; host reconciliation is required");
-  const cost =
-    preparedCost === undefined
-      ? priceUsage(usage, limits.pricing ?? limits.tokenPrices, pricer)
-      : validateUsageCost(preparedCost);
-  const priced = cost.complete && cost.currency === "USD" && cost.amount !== undefined;
-  if (limits.maxCostUsd !== undefined && !priced)
-    throw new Error("Shared cost budget usage is unavailable; complete USD accounting is required");
-  const costUsd = priced ? cost.amount! : 0;
-  amount(costUsd, "model cost");
-  return { totalTokens, costUsd, cost };
-}
-
-function validationAccountingError(
-  error: ModelResponseValidationError,
-  accountingError: unknown,
-  cost?: UsageCost,
-): ModelResponseValidationError {
-  return new ModelResponseValidationError(
-    error.message,
-    omitUndefined({
-      cause: new AggregateError([error, accountingError], "Model response validation and budget accounting failed"),
-      usage: error.usage,
-      cost,
-    }),
-  );
-}
-
-function estimatedTotals(reservation: ModelReservation): { totalTokens: number; costUsd: number; cost: UsageCost } {
-  return {
-    totalTokens: reservation.totalTokens,
-    costUsd: reservation.costUsd ?? 0,
-    cost: omitUndefined({
-      amount: reservation.costUsd,
-      currency: "USD",
-      kind: "estimated",
-      complete: false,
-      source: "reservation",
-      missingReasons: ["provider-usage-missing"],
-    }),
-  };
-}
-
-function validate(state: SharedBudgetSnapshot, id: string, limits: SharedBudgetLimits, pricer?: UsagePricer): void {
-  if (
-    !state ||
-    state.format !== 1 ||
-    !Number.isSafeInteger(state.revision) ||
-    state.revision < 0 ||
-    state.id !== id ||
-    !isDeepStrictEqual(state.limits, limits) ||
-    !Array.isArray(state.calls) ||
-    state.calls.length > limits.maxModelCalls
-  )
-    throw new Error("Invalid shared budget journal or changed limits");
-  const ids = new Set<string>();
-  for (const call of state.calls) {
-    resourceId(call.id, "model call id");
-    validateReservation(call.reservation, limits);
-    if (ids.has(call.id) || !["pending", "settled", "unknown"].includes(call.status))
-      throw new Error("Invalid shared budget call");
-    if (call.estimated !== undefined && (typeof call.estimated !== "boolean" || call.status !== "settled")) {
-      throw new Error("Invalid shared budget estimate");
-    }
-    ids.add(call.id);
-    if (call.status === "settled") {
-      const actual =
-        call.estimated === true
-          ? estimatedTotals(call.reservation)
-          : pricer === undefined
-            ? usageTotals(call.usage, limits)
-            : storedUsageTotals(call, limits);
-      if (call.totalTokens !== actual.totalTokens || call.costUsd !== actual.costUsd)
-        throw new Error("Inconsistent shared budget usage");
-      if (call.cost !== undefined && !isDeepStrictEqual(call.cost, actual.cost))
-        throw new Error("Inconsistent shared budget pricing result");
-    }
-  }
-}
-
-function storedUsageTotals(
-  call: SharedBudgetCall,
-  limits: SharedBudgetLimits,
-): { totalTokens: number; costUsd: number; cost: UsageCost } {
-  const totals = resolveUsageTotals(call.usage);
-  if (!totals.complete || totals.totalTokens === undefined || call.cost === undefined)
-    throw new Error("Shared budget custom pricing receipt is unavailable");
-  const cost = validateUsageCost(call.cost);
-  const priced = cost.complete && cost.currency === "USD" && cost.amount !== undefined;
-  if (limits.maxCostUsd !== undefined && !priced)
-    throw new Error("Shared cost budget requires complete USD accounting");
-  return { totalTokens: totals.totalTokens, costUsd: priced ? cost.amount! : 0, cost };
 }

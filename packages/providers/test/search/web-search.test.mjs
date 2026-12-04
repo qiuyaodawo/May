@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { ToolUsageError } from "@sortedyuan/may/core";
+import { MayError } from "@sortedyuan/may/core";
 import { KimiFormulaError } from "../../dist/kimi/formula.js";
 import {
   AnthropicModel,
@@ -9,6 +9,7 @@ import {
   KimiModel,
   OpenAIChatCompletionsModel,
   ProviderConfigurationError,
+  ProviderError,
   ServerToolStateMismatchError,
   createKimiFormulaTools,
   builtinAdapterCapabilities,
@@ -48,7 +49,8 @@ test("Kimi Formula errors expose explicit usage receipts and preserve error deta
   const usage = { completeness: { status: "partial", reason: "host-search-outcome-unknown" } };
   const cause = new Error("connection interrupted");
   const error = new KimiFormulaError("unknown outcome", "pending", "fiber", { usage, cause });
-  assert.ok(error instanceof ToolUsageError);
+  assert.ok(error instanceof ProviderError);
+  assert.ok(error instanceof MayError);
   assert.deepEqual(error.usage, usage);
   assert.notEqual(error.usage, usage);
   assert.equal(error.cause, cause);

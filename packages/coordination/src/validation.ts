@@ -1,4 +1,4 @@
-import { resolveRunBudget } from "@sortedyuan/may/core";
+import { deepFreeze as freeze, resolveRunBudget } from "@sortedyuan/may/core";
 import type { CoordinationLimits, HandoffSpec, TaskMessageSpec, TaskOutput, TaskSpec } from "./types.js";
 
 export function copy<T>(value: T): T {
@@ -16,13 +16,7 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export function freeze<T>(value: T): T {
-  if (value !== null && typeof value === "object") {
-    for (const child of Object.values(value)) freeze(child);
-    Object.freeze(value);
-  }
-  return value;
-}
+export { freeze };
 
 export function name(value: unknown, label: string): asserts value is string {
   if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/u.test(value)) {
@@ -98,7 +92,9 @@ export function validateGraph(tasks: readonly TaskSpec[], maxTasks: number, maxI
   while (pending.size > 0) {
     let progress = false;
     for (const id of pending) {
-      const deps = nodes.get(id)!.dependsOn ?? [];
+      const node = nodes.get(id);
+      if (!node) throw new Error(`Unknown task: ${id}`);
+      const deps = node.dependsOn ?? [];
       if (deps.some((dep) => !nodes.has(dep))) throw new Error(`Unknown dependency: ${id}`);
       if (deps.some((dep) => pending.has(dep))) continue;
       pending.delete(id);

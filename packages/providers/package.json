@@ -41,6 +41,14 @@
     "./openai-compatible/http": {
       "types": "./dist/openai-compatible/http.d.ts",
       "import": "./dist/openai-compatible/http.js"
+    },
+    "./presets": {
+      "types": "./dist/presets.d.ts",
+      "import": "./dist/presets.js"
+    },
+    "./search-backends": {
+      "types": "./dist/search-backends.d.ts",
+      "import": "./dist/search-backends.js"
     }
   },
   "files": [
@@ -51,7 +59,8 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*.test.mjs test/*/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*.test.mjs test/*/*.test.mjs",
     "test:integration": "pnpm run build && node ../../scripts/run-node-tests.mjs test/anthropic/integration/*.test.mjs test/deepseek/integration/*.test.mjs test/gemini/integration/*.test.mjs test/request-recording/integration/*.test.mjs",
     "test:integration:search": "pnpm run build && node ../../scripts/run-node-tests.mjs test/search/integration/*.test.mjs",
     "test:integration:openai": "pnpm run build && node ../../scripts/run-node-tests.mjs --test-name-pattern=\"responses|chat\" test/search/integration/*.test.mjs",
@@ -59,8 +68,10 @@
     "test:coverage": "pnpm run build && node ../../scripts/run-node-tests.mjs --experimental-test-coverage test/*.test.mjs test/*/*.test.mjs"
   },
   "dependencies": {
+    "@sortedyuan/config": "workspace:*",
     "@sortedyuan/may": "workspace:*",
-    "eventsource-parser": "3.1.1"
+    "eventsource-parser": "3.1.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@sortedyuan/test-support": "workspace:*",

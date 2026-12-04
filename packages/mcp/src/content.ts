@@ -2,21 +2,11 @@ import type { ContentBlock, ResourceContents } from "@modelcontextprotocol/clien
 import type { ContentPart, UserMessage } from "@sortedyuan/may/core";
 import { McpContentError } from "./errors.js";
 import type { McpPromptExpansion, McpResourceRead, McpToolOutput } from "./types.js";
+import { assertMcpContentSize, MCP_CONTENT_MAX_BYTES } from "./value-support.js";
 
-/** @experimental */
-export const MCP_CONTENT_MAX_BYTES = 8 * 1024 * 1024;
+export { assertMcpContentSize, MCP_CONTENT_MAX_BYTES } from "./value-support.js";
 /** @experimental */
 export const MCP_CONTENT_MAX_ITEMS = 128;
-
-/**
- * Fail closed rather than silently truncate a schema-valid result or binary.
- * @experimental
- */
-export function assertMcpContentSize(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value), "utf8") > MCP_CONTENT_MAX_BYTES) {
-    throw new McpContentError("MCP content exceeds the 8 MiB host limit");
-  }
-}
 
 function count(items: readonly unknown[]): void {
   if (items.length > MCP_CONTENT_MAX_ITEMS) throw new McpContentError("MCP content exceeds the 128-item host limit");
@@ -34,7 +24,8 @@ function provenance(source: Record<string, unknown>): ContentPart {
 }
 
 function binary(data: string, mimeType: string): ContentPart {
-  const mediaType = mimeType.split(";", 1)[0]!.trim().toLowerCase();
+  const delimiter = mimeType.indexOf(";");
+  const mediaType = (delimiter === -1 ? mimeType : mimeType.slice(0, delimiter)).trim().toLowerCase();
   if (
     data.length % 4 !== 0 ||
     /[^A-Za-z0-9+/=]/u.test(data) ||

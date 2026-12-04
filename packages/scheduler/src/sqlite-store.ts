@@ -1,12 +1,12 @@
 import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { acquireFileLockSync, hasErrorCode, type FileLockSync } from "@sortedyuan/may/storage";
 
 import type { SchedulerStore } from "./types.js";
 import { validateId, validateStoredJson } from "./validation.js";
 
 const APPLICATION_ID = 0x4d415953;
-const LOCK_APPLICATION_ID = 0x4d41594c;
 const SCHEMA_VERSION = 1;
 const COLLECTIONS = new Set(["jobs", "executions", "events", "meta"]);
 const SCHEMA_SQL = `CREATE TABLE scheduler_records (
@@ -19,7 +19,7 @@ const SCHEMA_SQL = `CREATE TABLE scheduler_records (
 /** @experimental */
 export class SqliteSchedulerStore implements SchedulerStore {
   readonly #database: DatabaseSync;
-  readonly #ownership: DatabaseSync;
+  readonly #ownership: FileLockSync;
   readonly #get: StatementSync;
   readonly #list: StatementSync;
   readonly #put: StatementSync;
@@ -27,7 +27,7 @@ export class SqliteSchedulerStore implements SchedulerStore {
   #closed = false;
   #transactionDepth = 0;
 
-  private constructor(database: DatabaseSync, ownership: DatabaseSync) {
+  private constructor(database: DatabaseSync, ownership: FileLockSync) {
     this.#database = database;
     this.#ownership = ownership;
     this.#get = database.prepare("SELECT value FROM scheduler_records WHERE collection = ? AND id = ?");
@@ -40,34 +40,31 @@ export class SqliteSchedulerStore implements SchedulerStore {
 
   static open(path: string): SqliteSchedulerStore {
     const canonicalPath = normalizePath(path);
-    const ownershipPath = `${canonicalPath}.scheduler-lock.sqlite`;
-    validateOwnershipFile(ownershipPath);
-    let ownership: DatabaseSync | undefined;
+    let ownership: FileLockSync | undefined;
     let database: DatabaseSync | undefined;
     try {
-      ownership = new DatabaseSync(ownershipPath, { timeout: 0 });
       try {
-        ownership.exec("PRAGMA locking_mode = EXCLUSIVE");
-        ownership.exec("BEGIN EXCLUSIVE");
+        ownership = acquireFileLockSync(`${canonicalPath}.lock`);
       } catch (error) {
-        if (isBusy(error))
+        if (hasErrorCode(error, "ELOCKED"))
           throw new Error(`Scheduler storage already has an active owner: ${canonicalPath}`, { cause: error });
         throw error;
       }
-      validateOwnershipDatabase(ownership);
       database = new DatabaseSync(canonicalPath, { timeout: 0 });
       initializeDatabase(database);
       database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA trusted_schema = OFF");
       return new SqliteSchedulerStore(database, ownership);
     } catch (error) {
       const failures: unknown[] = [error];
-      for (const connection of [database, ownership]) {
-        if (connection === undefined) continue;
-        try {
-          connection.close();
-        } catch (cleanupError) {
-          failures.push(cleanupError);
-        }
+      try {
+        database?.close();
+      } catch (cleanupError) {
+        failures.push(cleanupError);
+      }
+      try {
+        ownership?.release();
+      } catch (cleanupError) {
+        failures.push(cleanupError);
       }
       if (failures.length > 1)
         throw new AggregateError(failures, "Scheduler storage failed to open and release its resources");
@@ -145,7 +142,7 @@ export class SqliteSchedulerStore implements SchedulerStore {
     try {
       this.#database.close();
     } finally {
-      this.#ownership.close();
+      this.#ownership.release();
     }
   }
 
@@ -171,30 +168,6 @@ function normalizePath(path: string): string {
       throw new Error("Scheduler database must be a regular file with one filesystem link");
   }
   return process.platform === "win32" ? canonical.toLowerCase() : canonical;
-}
-
-function validateOwnershipFile(path: string): void {
-  const info = lstatSync(path, { throwIfNoEntry: false });
-  if (info === undefined) return;
-  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) {
-    throw new Error("Scheduler ownership database must be a regular file with one filesystem link");
-  }
-}
-
-function validateOwnershipDatabase(database: DatabaseSync): void {
-  const applicationId = database.prepare("PRAGMA application_id").get()?.application_id;
-  const version = database.prepare("PRAGMA user_version").get()?.user_version;
-  const objects = database.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all();
-  if (
-    objects.length !== 0 ||
-    !((applicationId === 0 && version === 0) || (applicationId === LOCK_APPLICATION_ID && version === SCHEMA_VERSION))
-  ) {
-    throw new Error("Unsupported scheduler ownership database");
-  }
-  if (applicationId === 0 && version === 0) {
-    database.exec(`PRAGMA application_id = ${LOCK_APPLICATION_ID}; PRAGMA user_version = ${SCHEMA_VERSION}; COMMIT`);
-    database.exec("BEGIN EXCLUSIVE");
-  }
 }
 
 function initializeDatabase(database: DatabaseSync): void {
@@ -227,8 +200,4 @@ function validateCollection(collection: string): void {
 function decode<T>(value: unknown): T {
   if (typeof value !== "string") throw new TypeError("Scheduler record must contain JSON text");
   return validateStoredJson(JSON.parse(value) as T);
-}
-
-function isBusy(error: unknown): boolean {
-  return error instanceof Error && "errcode" in error && (error.errcode === 5 || error.errcode === 6);
 }

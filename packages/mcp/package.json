@@ -31,21 +31,20 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*.test.mjs test/plugin/*.test.mjs",
+    "test": "pnpm --filter @sortedyuan/coding-tools run build && pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*.test.mjs test/plugin/*.test.mjs",
     "test:browser": "pnpm run build && node ../../scripts/run-node-tests.mjs test/browser/*.test.mjs",
-    "test:coverage": "pnpm run build && node ../../scripts/run-node-tests.mjs --experimental-test-coverage test/*.test.mjs test/plugin/*.test.mjs"
+    "test:coverage": "pnpm --filter @sortedyuan/coding-tools run build && pnpm run build && node ../../scripts/run-node-tests.mjs --experimental-test-coverage test/*.test.mjs test/plugin/*.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
     "@modelcontextprotocol/server": "2.0.0",
-    "@sortedyuan/may": "workspace:*",
-    "@sortedyuan/observability": "workspace:*",
-    "write-file-atomic": "7.0.1"
+    "@sortedyuan/may": "workspace:*"
   },
   "devDependencies": {
+    "@sortedyuan/coding-tools": "workspace:*",
     "@sortedyuan/test-support": "workspace:*",
     "@types/node": "^22.0.0",
-    "@types/write-file-atomic": "4.0.3",
     "playwright": "1.63.0"
   },
   "engines": {

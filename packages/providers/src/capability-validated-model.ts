@@ -96,12 +96,15 @@ export class CapabilityValidatedModel implements Model {
                 : [{ role: "system", content: [{ type: "text", text: snapshot.instructions }] }, ...snapshot.messages],
             tools: [],
           };
-          this.validate(request, capabilities, { ...this.options, unknownPolicy: this.unknownPolicy });
+          const validation = this.validate(request, capabilities, {
+            ...this.options,
+            unknownPolicy: this.unknownPolicy,
+          });
           if (capability?.status !== "known")
             this.validation = {
               status: "unknown",
               issues: [
-                ...this.validation!.issues,
+                ...validation.issues,
                 {
                   field: "contextCompactor",
                   capability: "contextCompaction",
@@ -202,7 +205,9 @@ export class CapabilityValidatedModel implements Model {
   async *stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent> {
     request = this.effectiveRequest(request);
     await this.preflight(request, options);
-    const capabilities = this.capabilities!;
+    const capabilities = this.capabilities;
+    if (capabilities === undefined)
+      throw new ModelProtocolError("Model capability preflight did not resolve capabilities");
     let completed = false;
     let verified = false;
     let responseValidated = false;
@@ -244,9 +249,11 @@ export class CapabilityValidatedModel implements Model {
     request: ModelRequest,
     capabilities: ModelCapabilities,
     options: ModelRequestValidationOptions,
-  ): void {
-    this.validation = validateModelRequest(request, capabilities, options);
-    if (this.validation.status === "invalid") throw new ModelRequestValidationError(this.validation);
+  ): ModelRequestValidationResult {
+    const validation = validateModelRequest(request, capabilities, options);
+    this.validation = validation;
+    if (validation.status === "invalid") throw new ModelRequestValidationError(validation);
+    return validation;
   }
   private effectiveRequest(request: ModelRequest): ModelRequest {
     return request.responseFormat === undefined && this.responseFormat !== undefined

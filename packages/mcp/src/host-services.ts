@@ -87,8 +87,10 @@ export class McpHostServiceRunner {
 
   async roots(binding: McpInputBinding, signal: AbortSignal): Promise<{ roots: Root[] }> {
     const context = this.context(binding, signal);
+    const rootsForRequest = this.services.roots;
+    if (rootsForRequest === undefined) throw hostFailure(this.serverId, "roots are not enabled");
     await binding.beforeRetry();
-    const candidates = await this.services.roots!(context);
+    const candidates = await rootsForRequest.call(this.services, context);
     hostBounded(candidates, this.serverId);
     if (!Array.isArray(candidates) || candidates.length > 32)
       throw hostFailure(this.serverId, "root list exceeds host limits");
@@ -114,7 +116,7 @@ export class McpHostServiceRunner {
         throw hostFailure(this.serverId, "invalid root name");
       roots.push(omitUndefined({ uri, name: root.name }));
     }
-    const reviewed = await this.review(binding, signal, {
+    const reviewed = await this.review(context, {
       mode: "review",
       kind: "roots",
       editable: false,
@@ -141,9 +143,12 @@ export class McpHostServiceRunner {
     signal: AbortSignal,
   ): Promise<CreateMessageResult | CreateMessageResultWithTools> {
     const context = this.context(binding, signal);
+    const sampling = this.services.sampling;
+    if (sampling === undefined) throw hostFailure(this.serverId, "sampling is not enabled");
+    const supportsTools = sampling.supportsTools === true;
     if (++binding.samplingCalls > 4) throw hostFailure(this.serverId, "sampling exceeds four calls per flow");
-    const initial = await this.samplingParams(raw);
-    const input = await this.review(binding, signal, {
+    const initial = await this.samplingParams(raw, supportsTools);
+    const input = await this.review(context, {
       mode: "review",
       kind: "sampling.request",
       editable: true,
@@ -152,7 +157,7 @@ export class McpHostServiceRunner {
       data: initial,
     });
     if (input === undefined) throw hostFailure(this.serverId, "sampling request declined or cancelled");
-    const params = await this.samplingParams(input);
+    const params = await this.samplingParams(input, supportsTools);
     if (binding.samplingTokens + params.maxTokens > 16_384)
       throw hostFailure(this.serverId, "sampling flow token budget exceeded");
     binding.samplingTokens += params.maxTokens;
@@ -160,11 +165,11 @@ export class McpHostServiceRunner {
     signal.throwIfAborted();
     await binding.beforeSampling?.(params.maxTokens);
     signal.throwIfAborted();
-    const result = await this.services.sampling!.createMessage(params, context);
+    const result = await sampling.createMessage(params, context);
     signal.throwIfAborted();
     await binding.beforeRetry();
     const validated = await this.samplingResult(result, params);
-    const approved = await this.review(binding, signal, {
+    const approved = await this.review(context, {
       mode: "review",
       kind: "sampling.response",
       editable: true,
@@ -181,7 +186,7 @@ export class McpHostServiceRunner {
     return output;
   }
 
-  private async samplingParams(raw: unknown): Promise<CreateMessageRequestParams> {
+  private async samplingParams(raw: unknown, supportsTools: boolean): Promise<CreateMessageRequestParams> {
     hostBounded(raw, this.serverId, 48 * 1024);
     const parsed = specTypeSchemas.CreateMessageRequestParams["~standard"].validate(raw);
     if (parsed.issues !== undefined) throw hostFailure(this.serverId, "invalid sampling request");
@@ -200,10 +205,7 @@ export class McpHostServiceRunner {
         (part) => part.type === "tool_use" || part.type === "tool_result",
       ),
     );
-    if (
-      (value.tools !== undefined || value.toolChoice !== undefined || historyUsesTools) &&
-      !this.services.sampling!.supportsTools
-    )
+    if ((value.tools !== undefined || value.toolChoice !== undefined || historyUsesTools) && !supportsTools)
       throw hostFailure(this.serverId, "sampling tools are not enabled");
     if (
       (value.tools?.length ?? 0) > 32 ||
@@ -244,20 +246,16 @@ export class McpHostServiceRunner {
     });
   }
 
-  private async review(
-    binding: McpInputBinding,
-    signal: AbortSignal,
-    params: McpHostReviewParams,
-  ): Promise<unknown | undefined> {
+  private async review(context: McpHostRequestContext, params: McpHostReviewParams): Promise<unknown | undefined> {
     const response = await this.broker.review(
       this.serverId,
-      binding.id,
-      binding.owner!,
+      context.requestId,
+      context.owner,
       params,
-      signal,
-      binding.expiresAt,
+      context.signal,
+      context.expiresAt,
     );
-    signal.throwIfAborted();
+    context.signal.throwIfAborted();
     if (response.action !== "accept") return undefined;
     return response.content === undefined ? params.data : JSON.parse(response.content.json as string);
   }

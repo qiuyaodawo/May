@@ -20,7 +20,8 @@ export function mountMcpApp(container: HTMLElement, sandboxUrl: string, channel:
   if (!Number.isSafeInteger(lifetime) || lifetime <= 0 || lifetime > 3_600_000)
     throw new Error("Invalid MCP App lifetime");
   const document = container.ownerDocument;
-  const host = document.defaultView!;
+  const host = document.defaultView;
+  if (host === null) throw new Error("MCP Apps require a document attached to a browsing context");
   const url = new URL(sandboxUrl);
   if (
     url.origin === host.location.origin ||

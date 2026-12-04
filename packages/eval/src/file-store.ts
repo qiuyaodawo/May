@@ -1,11 +1,15 @@
-import { randomUUID, createHash } from "node:crypto";
-import { closeSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { open, mkdir, unlink, stat, lstat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { open, mkdir, stat, lstat, readFile } from "node:fs/promises";
 import { resolve, join, relative, isAbsolute, dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { Ajv } from "ajv";
-import { validateUsageCost } from "@sortedyuan/may/core";
-import { hasErrorCode } from "@sortedyuan/may/storage";
+import { AsyncStateSerializer, validateUsageCost } from "@sortedyuan/may/core";
+import {
+  acquireFileLock,
+  hasErrorCode,
+  withFileAccess,
+  writeFileDurable,
+  type FileLock,
+} from "@sortedyuan/may/storage";
 import type {
   EvalStore,
   EvalPlan,
@@ -17,12 +21,17 @@ import type {
 } from "./types.js";
 import { assertJson, validateIdentifier } from "./validation.js";
 
+interface ExperimentWriter {
+  readonly lock: FileLock;
+  readonly events: Map<string, AsyncStateSerializer>;
+  release?: Promise<void>;
+}
+
 /** @experimental */
 export class FileEvalStore implements EvalStore {
   readonly directory: string;
-  private readonly owned = new Map<string, DatabaseSync>();
+  private readonly owned = new Map<string, ExperimentWriter>();
   private readonly eventCounts = new Map<string, { count: number; bytes: number }>();
-  private readonly eventQueues = new Map<string, Promise<void>>();
   constructor(options: { readonly directory: string }) {
     this.directory = resolve(options.directory);
   }
@@ -33,48 +42,44 @@ export class FileEvalStore implements EvalStore {
     const directory = this.experimentPath(experimentId);
     await mkdir(directory, { recursive: true });
     await this.checkDirectory(directory);
-    const path = join(directory, "writer-lock.sqlite");
+    let lock: FileLock;
     try {
-      const metadata = await lstat(path);
-      if (!metadata.isFile() || metadata.isSymbolicLink())
-        throw new Error("Writer ownership requires a regular SQLite file");
+      lock = await acquireFileLock(join(directory, "writer.lock"));
     } catch (error) {
-      if (!hasErrorCode(error, "ENOENT")) throw error;
+      if (hasErrorCode(error, "ELOCKED")) throw new Error("Experiment already has an active writer", { cause: error });
+      throw error;
     }
-    const ownership = new DatabaseSync(path, { timeout: 0 });
+    const writer: ExperimentWriter = { lock, events: new Map() };
+    this.owned.set(experimentId, writer);
+    return () => (writer.release ??= this.releaseWriter(experimentId, writer));
+  }
+  private async releaseWriter(experimentId: string, writer: ExperimentWriter): Promise<void> {
     try {
-      ownership.exec("BEGIN EXCLUSIVE");
-    } catch (error) {
-      ownership.close();
-      throw new Error("Experiment already has an active writer or invalid ownership database", { cause: error });
-    }
-    this.owned.set(experimentId, ownership);
-    return async () => {
-      if (this.owned.get(experimentId) !== ownership) return;
-      const pending = [...this.eventQueues]
-        .filter(([key]) => key.startsWith(`${experimentId}:`))
-        .map(([, value]) => value);
-      const completed = await Promise.allSettled(pending);
-      ownership.close();
+      await Promise.all([...writer.events.values()].map((queue) => queue.close()));
+      await writer.lock.release();
+    } finally {
       this.owned.delete(experimentId);
-      const failure = completed.find((value): value is PromiseRejectedResult => value.status === "rejected");
-      if (failure !== undefined) throw failure.reason;
-    };
+      for (const key of this.eventCounts.keys()) if (key.startsWith(`${experimentId}:`)) this.eventCounts.delete(key);
+    }
   }
   async createPlan(plan: EvalPlan): Promise<void> {
-    this.requireWriter(plan.experiment.id);
+    await this.requireWriter(plan.experiment.id).lock.assertHeld();
     if (!validatePlan(plan)) throw new TypeError(`Invalid experiment plan: ${JSON.stringify(validatePlan.errors)}`);
     const encoded = this.encode(plan);
     const path = join(this.experimentPath(plan.experiment.id), "plan.json");
-    this.withRecordAccess(path, () => {
-      const handle = openSync(path, "wx");
-      try {
-        writeFileSync(handle, encoded);
-        fsyncSync(handle);
-      } finally {
-        closeSync(handle);
-      }
-    });
+    await withFileAccess(path, "exclusive", () =>
+      writeFileDurable(path, encoded, {
+        async beforeReplace() {
+          try {
+            await lstat(path);
+          } catch (error) {
+            if (hasErrorCode(error, "ENOENT")) return;
+            throw error;
+          }
+          throw Object.assign(new Error(`Experiment plan already exists: ${path}`), { code: "EEXIST" });
+        },
+      }),
+    );
   }
   async readPlan(experimentId: string): Promise<EvalPlan> {
     const value = (await this.readJson(join(this.experimentPath(experimentId), "plan.json"))) as EvalPlan;
@@ -97,7 +102,7 @@ export class FileEvalStore implements EvalStore {
     return value;
   }
   async writeTrial(experimentId: string, state: TrialState): Promise<void> {
-    this.requireWriter(experimentId);
+    await this.requireWriter(experimentId).lock.assertHeld();
     validateIdentifier(state.trial.id, "trialId");
     if (state.trial.experimentId !== experimentId) throw new Error("Trial experiment does not match");
     if (!validateState(state)) throw new TypeError(`Invalid trial state: ${JSON.stringify(validateState.errors)}`);
@@ -131,20 +136,19 @@ export class FileEvalStore implements EvalStore {
     return values.filter((value): value is TrialState => value !== undefined);
   }
   async appendEvent(experimentId: string, trialId: string, event: EvalExecutionEvent): Promise<void> {
-    const key = `${experimentId}:${trialId}`;
-    const pending = (this.eventQueues.get(key) ?? Promise.resolve())
-      .catch(() => undefined)
-      .then(() => this.appendEventRecord(experimentId, trialId, event));
-    this.eventQueues.set(key, pending);
-    try {
-      await pending;
-    } finally {
-      if (this.eventQueues.get(key) === pending) this.eventQueues.delete(key);
+    const writer = this.requireWriter(experimentId);
+    validateIdentifier(trialId, "trialId");
+    let queue = writer.events.get(trialId);
+    if (queue === undefined) {
+      queue = new AsyncStateSerializer();
+      writer.events.set(trialId, queue);
     }
+    await queue.run(async () => {
+      await writer.lock.assertHeld();
+      await this.appendEventRecord(experimentId, trialId, event);
+    });
   }
   private async appendEventRecord(experimentId: string, trialId: string, event: EvalExecutionEvent): Promise<void> {
-    this.requireWriter(experimentId);
-    validateIdentifier(trialId, "trialId");
     const directory = join(this.experimentPath(experimentId), "events");
     await mkdir(directory, { recursive: true });
     await this.checkDirectory(directory);
@@ -202,7 +206,7 @@ export class FileEvalStore implements EvalStore {
     reference: EvidenceReference,
     content: string,
   ): Promise<EvidenceReference> {
-    this.requireWriter(experimentId);
+    await this.requireWriter(experimentId).lock.assertHeld();
     validateIdentifier(trialId, "trialId");
     if (typeof reference.id !== "string" || !reference.id || reference.id.length > 512)
       throw new TypeError("Invalid evidence id");
@@ -225,7 +229,7 @@ export class FileEvalStore implements EvalStore {
     return { ...reference, path: relative(this.experimentPath(experimentId), path).replaceAll("\\", "/") };
   }
   async appendTrial(experimentId: string, trial: EvalTrial, fingerprints: EvalFingerprints): Promise<void> {
-    this.requireWriter(experimentId);
+    await this.requireWriter(experimentId).lock.assertHeld();
     const plan = await this.readPlan(experimentId);
     if (trial.experimentId !== experimentId || plan.trials.some((value) => value.id === trial.id))
       throw new Error("Invalid retry trial identity");
@@ -235,8 +239,11 @@ export class FileEvalStore implements EvalStore {
       fingerprints: { ...plan.fingerprints, [trial.id]: fingerprints },
     });
   }
-  private requireWriter(experimentId: string): void {
-    if (!this.owned.has(experimentId)) throw new Error("Acquire the experiment writer before modifying the store");
+  private requireWriter(experimentId: string): ExperimentWriter {
+    const writer = this.owned.get(experimentId);
+    if (writer === undefined || writer.release !== undefined)
+      throw new Error("Acquire the experiment writer before modifying the store");
+    return writer;
   }
   private experimentPath(experimentId: string): string {
     validateIdentifier(experimentId, "experimentId");
@@ -265,51 +272,19 @@ export class FileEvalStore implements EvalStore {
   }
   private async readJson(path: string): Promise<unknown> {
     await this.checkDirectory(dirname(path));
-    const contents = this.withRecordAccess(path, () => {
-      if (statSync(path).size > 33_554_432) throw new RangeError("Eval record exceeds 32 MiB");
-      return readFileSync(path, "utf8");
+    const contents = await withFileAccess(path, "shared", async () => {
+      const info = await lstat(path);
+      if (!info.isFile() || info.isSymbolicLink()) throw new Error("Eval record must be a regular file");
+      if (info.size > 33_554_432) throw new RangeError("Eval record exceeds 32 MiB");
+      return readFile(path, "utf8");
     });
     const value: unknown = JSON.parse(contents);
     assertJson(value);
     return value;
   }
-  private withRecordAccess<T>(path: string, operation: () => T): T {
-    const directory = dirname(path);
-    if (!lstatSync(directory).isDirectory()) throw new Error("Eval record directory must be a regular directory");
-    const lockPath = join(directory, "record-access.sqlite");
-    try {
-      const metadata = lstatSync(lockPath);
-      if (!metadata.isFile() || metadata.isSymbolicLink())
-        throw new Error("Record access requires a regular SQLite file");
-    } catch (error) {
-      if (!hasErrorCode(error, "ENOENT")) throw error;
-    }
-    const lock = new DatabaseSync(lockPath, { timeout: 5_000 });
-    try {
-      lock.exec("BEGIN IMMEDIATE");
-      const result = operation();
-      lock.exec("COMMIT");
-      return result;
-    } finally {
-      lock.close();
-    }
-  }
   private async atomicWrite(path: string, value: unknown): Promise<void> {
     const encoded = this.encode(value);
-    const temporary = `${path}.${randomUUID()}.writing`;
-    const handle = await open(temporary, "wx");
-    try {
-      await handle.writeFile(encoded);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
-      this.withRecordAccess(path, () => renameSync(temporary, path));
-    } catch (error) {
-      await unlink(temporary);
-      throw error;
-    }
+    await withFileAccess(path, "exclusive", () => writeFileDurable(path, encoded));
   }
 }
 

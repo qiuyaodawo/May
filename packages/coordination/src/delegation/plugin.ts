@@ -5,11 +5,11 @@ import {
   applicationServices,
   contextBudgetFromModel,
   withDefaultCompactionThreshold,
+  type AgentApplicationPermissionOptions,
 } from "@sortedyuan/may";
-import { definePlugin, defineService } from "@sortedyuan/may/plugin";
-import { goalsService } from "@sortedyuan/may/goals/plugin";
-import { mcpService } from "@sortedyuan/mcp/plugin";
-import type { AutoCompactionMode } from "@sortedyuan/may/history-memory";
+import { definePlugin, defineService, type ServiceToken } from "@sortedyuan/may/plugin";
+import { goalsService } from "@sortedyuan/goals/plugin";
+import type { AutoCompactionMode } from "@sortedyuan/history-memory";
 import type { ContextBudget, ContextCompactionStrategy } from "@sortedyuan/may/context";
 import { omitUndefined, type Model, type Tool, type TraceAttributes } from "@sortedyuan/may/core";
 import type { SkillRegistry } from "@sortedyuan/may/skills";
@@ -25,10 +25,11 @@ import { withRequestBudget } from "./subagent-budget.js";
 import {
   defaultSubagentConfiguration,
   SUBAGENT_TOOL_NAMES,
-  type MaybeCodeSubagentConfiguration,
-  type MaybeCodeSubagentRole,
+  type SubagentConfiguration,
+  type SubagentRole,
 } from "./subagents.js";
-import type { MaybeCodeDelegationRequest } from "./delegation.js";
+import type { DelegationRequest } from "./delegation.js";
+import type { DelegationHostBehavior } from "./subagent-types.js";
 
 /** @experimental */
 export interface DelegationAccess {
@@ -86,24 +87,25 @@ export function createWorkspaceFilesPlugin(options: {
 }
 
 /** @experimental */
-export interface DelegationPluginOptions {
+export interface DelegationPluginOptions extends DelegationHostBehavior {
   readonly workspace: string;
   readonly execution?: CodingExecutionEnvironment;
   readonly fetch?: FetchToolOptions;
   readonly requestRecording?: "off" | "required";
   readonly providerBodyRecording?: boolean;
-  readonly configuration?: MaybeCodeSubagentConfiguration;
+  readonly configuration?: SubagentConfiguration;
   readonly dataDirectory?: string;
-  readonly createRoleModel?: (role: MaybeCodeSubagentRole) => Model | undefined;
-  readonly contextBudgetFor?: (role: MaybeCodeSubagentRole) => ContextBudget | undefined;
+  readonly createRoleModel?: (role: SubagentRole) => Model | undefined;
+  readonly contextBudgetFor?: (role: SubagentRole) => ContextBudget | undefined;
   readonly instructions: string;
   readonly instructionsSource?: () => string;
   readonly projectInstructionsSource?: () => string;
   readonly prepareInstructions?: () => Promise<void>;
-  readonly beforeToolExecute?: import("@sortedyuan/may").AgentApplicationOptions["beforeToolExecute"];
+  readonly beforeToolExecute?: AgentApplicationPermissionOptions["beforeToolExecute"];
   readonly permissionModeSource?: () => string;
   readonly skills?: SkillRegistry;
   readonly toolSource?: () => Iterable<Tool>;
+  readonly externalTools?: ServiceToken<{ readonly tools: Iterable<Tool> }>;
   readonly contextBudget?: ContextBudget;
   readonly compactionStrategy?: ContextCompactionStrategy;
   readonly autoCompactionMode?: AutoCompactionMode;
@@ -112,7 +114,7 @@ export interface DelegationPluginOptions {
 }
 
 interface RequestState {
-  readonly requests: readonly MaybeCodeDelegationRequest[];
+  readonly requests: readonly DelegationRequest[];
 }
 
 /** @experimental */
@@ -138,7 +140,7 @@ export function createDelegationPlugin(options: DelegationPluginOptions) {
       { service: goalsService },
       { service: applicationServices.tracer },
       { service: applicationServices.skills },
-      { service: mcpService },
+      ...(options.externalTools === undefined ? [] : [{ service: options.externalTools }]),
     ],
     requiresHooks: [applicationHooks.created, applicationHooks.beforeClose],
     state: { version: 1, initial: { requests: [] } },
@@ -182,14 +184,16 @@ export function createDelegationPlugin(options: DelegationPluginOptions) {
           const goals = context.optional(goalsService);
           const wrapChildModel = (model: Model) => goals?.wrapModel(model, { includeInstructions: false }) ?? model;
           const model = wrapChildModel(rawModel);
-          const mcp = context.optional(mcpService);
+          const externalTools =
+            options.externalTools === undefined ? undefined : context.optional(options.externalTools);
           const contextBudget = withDefaultCompactionThreshold(options.contextBudget ?? contextBudgetFromModel(model));
+          const createRoleModel = options.createRoleModel;
           host = new SubagentHost({
             configuration: options.configuration ?? defaultSubagentConfiguration(),
             workspace: resolve(options.workspace),
             dataDirectory:
               options.dataDirectory ??
-              (store.directory === undefined ? join(homedir(), ".may", "maybecode") : dirname(store.directory)),
+              (store.directory === undefined ? join(homedir(), ".may") : dirname(store.directory)),
             sessionId: application.sessionId,
             application,
             store,
@@ -203,6 +207,10 @@ export function createDelegationPlugin(options: DelegationPluginOptions) {
             ...omitUndefined({
               execution: options.execution,
               fetch: options.fetch,
+              closingMessage: options.closingMessage,
+              recoveryHint: options.recoveryHint,
+              agentName: options.agentName,
+              version: options.version,
               instructionsSource: options.instructionsSource,
               projectInstructionsSource: options.projectInstructionsSource,
               prepareInstructions: options.prepareInstructions,
@@ -216,18 +224,18 @@ export function createDelegationPlugin(options: DelegationPluginOptions) {
               tracer: context.optional(applicationServices.tracer),
               traceAttributes: options.traceAttributes,
             }),
-            ...(options.createRoleModel === undefined
+            ...(createRoleModel === undefined
               ? {}
               : {
-                  createRoleModel: (role: MaybeCodeSubagentRole) => {
-                    const selected = options.createRoleModel!(role);
+                  createRoleModel: (role) => {
+                    const selected = createRoleModel(role);
                     return selected === undefined ? undefined : wrapChildModel(selected);
                   },
                 }),
-            ...(options.toolSource === undefined && mcp === undefined
+            ...(options.toolSource === undefined && externalTools === undefined
               ? {}
               : {
-                  toolSource: () => [...(options.toolSource?.() ?? []), ...(mcp?.tools ?? [])],
+                  toolSource: () => [...(options.toolSource?.() ?? []), ...(externalTools?.tools ?? [])],
                 }),
             loadRequests: async () => {
               const saved = context.state.get<RequestState>().requests;
@@ -239,7 +247,7 @@ export function createDelegationPlugin(options: DelegationPluginOptions) {
               const value = event.value as { version?: unknown; requests?: unknown };
               if (value.version !== 1 || !Array.isArray(value.requests))
                 throw new TypeError("Unsupported delegation request state");
-              return value.requests as MaybeCodeDelegationRequest[];
+              return value.requests as DelegationRequest[];
             },
             saveRequests: async (requests) => {
               const saved = requests.slice(0, 16);

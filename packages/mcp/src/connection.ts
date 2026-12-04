@@ -1,20 +1,17 @@
 import { openConnectionApp } from "./connection-apps.js";
-import { listMcpCatalog } from "./connection-catalog.js";
-import { createTools, describeToolError, formatProgress } from "./connection-tools.js";
+import { catalogSubscription, listMcpCatalog } from "./connection-catalog.js";
+import { LegacyIsolation } from "./connection-legacy.js";
+import { ConnectionRequests, endMcpSpan } from "./connection-requests.js";
+import { ConnectionTasks } from "./connection-tasks.js";
+import { createTools } from "./connection-tools.js";
 import { randomUUID } from "node:crypto";
-import {
-  StreamableHTTPClientTransport,
-  type CallToolResult,
-  type Client,
-  type RequestOptions,
-  type Tool as ProtocolTool,
-} from "@modelcontextprotocol/client";
+import { StreamableHTTPClientTransport, type Tool as ProtocolTool } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import {
+  BackgroundTaskGroup,
   endTraceSpan,
   omitUndefined,
   startTraceSpan,
-  traceError,
   type Tool,
   type ToolExecutionContext,
   type TraceAttributes,
@@ -24,11 +21,8 @@ import {
 import {
   McpCatalogError,
   McpCapabilityError,
-  McpContentError,
   McpStaleToolError,
   McpConnectionError,
-  McpToolCallError,
-  McpToolReportedError,
   McpToolsListError,
 } from "./errors.js";
 import {
@@ -41,24 +35,22 @@ import {
   type McpAppOpenOptions,
 } from "./apps.js";
 import { McpCapabilities } from "./capabilities.js";
-import { McpHostClient, mcpOwner } from "./host-client.js";
-import { hostCapabilities, hostFailure } from "./host-services.js";
-import { McpTaskRuntime, type McpTaskWaitOptions, type McpTaskUpdateOptions } from "./task-runtime.js";
+import { McpHostClient } from "./host-client.js";
+import { hostCapabilities } from "./host-services.js";
+import type { McpTaskWaitOptions, McpTaskUpdateOptions } from "./task-runtime.js";
 import { MCP_TASKS_EXTENSION, taskFailure } from "./tasks.js";
-import type { McpInteractionOwner } from "./interactions.js";
-import { assertMcpContentSize, mcpToolResultContent } from "./content.js";
 import { McpAuthenticationError } from "./oauth.js";
 import { McpCredentialStoreError } from "./credentials.js";
 import { createMcpTransport, safeMcpTransportError, validateMcpServerOptions } from "./transports.js";
 import { BoundedStderrBuffer, errorMessage, requestOptions, sanitizeDiagnosticText } from "./transport-support.js";
 import { fingerprint, freezeTree } from "./value-support.js";
+import type { OpenMcpClientPoolOptions } from "./pool-types.js";
 import type {
   McpOperationOptions,
   McpServerStatus,
   McpServerCatalog,
   McpServerOptions,
   McpToolOutput,
-  OpenMcpClientPoolOptions,
 } from "./types.js";
 
 const DEFAULT_CLIENT_INFO = { name: "may-mcp-client", version: "0.1.0" };
@@ -74,21 +66,19 @@ export class McpConnection {
   private readonly installedTools = new Map<string, string>();
   private stale = true;
   catalogSubscription: NonNullable<McpServerStatus["catalogSubscription"]> = "not-advertised";
-  private activeCalls = 0;
+  private readonly requests: ConnectionRequests;
   private closing = false;
   private connected = false;
   private lastTransportError: Error | undefined;
   private catalog: McpServerCatalog | undefined;
   private isolatedLegacy = false;
   private parentGuard: (() => Promise<void>) | undefined;
-  private readonly legacyOperations = new Set<Promise<unknown>>();
-  private taskRuntime: McpTaskRuntime | undefined;
-  private readonly taskOperations = new Set<Promise<unknown>>();
+  private readonly legacyIsolation: LegacyIsolation<McpConnection>;
+  private readonly tasks: ConnectionTasks;
   private appOpening = 0;
   private readonly appSessions = new Set<McpAppSession>();
   private closeResult: Promise<void> | undefined;
-  private readonly background = new Set<Promise<void>>();
-  private backgroundFailure: Error | undefined;
+  private readonly background = new BackgroundTaskGroup();
 
   private constructor(
     readonly options: McpServerOptions,
@@ -101,36 +91,64 @@ export class McpConnection {
     private readonly poolOptions: OpenMcpClientPoolOptions,
   ) {
     this.capabilities = new McpCapabilities(client, options, (method, options, work) =>
-      this.runCapability(method, options, work),
+      this.requests.runCapability(method, options, work),
     );
-    if (options.tasks && poolOptions.taskJournal !== undefined)
-      this.taskRuntime = new McpTaskRuntime(options.id, client, poolOptions.taskJournal, async (name) => {
+    this.legacyIsolation = new LegacyIsolation({
+      serverId: options.id,
+      currentCatalog: () => this.catalog,
+      isStale: () => this.stale,
+      checkAuthorization: () => this.checkAuthorization(),
+      protocolVersion: () => this.protocolVersion(),
+      open: async (signal, changed, guard) => {
+        const isolated = await McpConnection.open(
+          { ...options, protocolMode: "legacy" },
+          { ...poolOptions, signal },
+          () => {},
+          changed,
+        );
+        isolated.isolatedLegacy = true;
+        isolated.parentGuard = guard;
+        return isolated;
+      },
+    });
+    this.tasks = new ConnectionTasks(
+      options,
+      client,
+      poolOptions.taskJournal,
+      async (name) => {
         this.throwIfClosed();
         await this.checkAuthorization();
         const definition = this.catalog?.tools.find((tool) => tool.name === name);
         if (this.stale || definition === undefined) throw new McpStaleToolError(options.id);
-        const destination =
-          options.transport === "streamable-http"
-            ? [
-                "streamable-http",
-                new URL(options.url).href,
-                Object.entries(options.headers ?? {})
-                  .map(([name, value]) => [name.toLowerCase(), value])
-                  .sort(),
-                this.authorizationIdentity,
-              ]
-            : ["stdio", options.command, options.args, options.cwd, options.env];
-        return {
-          definition,
-          binding: {
-            serverId: options.id,
-            protocolVersion: "2026-07-28",
-            endpointIdentity: fingerprint(destination),
-            toolName: name,
-            toolDefinitionHash: fingerprint(definition),
-          },
-        };
-      });
+        return definition;
+      },
+      () => this.authorizationIdentity,
+      (method, options, work, timeout) => this.requests.runCapability(method, options, work, timeout),
+    );
+    this.requests = new ConnectionRequests(
+      options,
+      client,
+      this.tasks,
+      this.lifetime.signal,
+      tracer,
+      traceAttributes,
+      onAvailability,
+      {
+        throwIfClosed: () => this.throwIfClosed(),
+        checkAuthorization: () => this.checkAuthorization(),
+        isCurrentTool: (definition, generation) =>
+          generation === this.generation &&
+          !this.stale &&
+          this.installedTools.get(definition.name) === fingerprint(definition),
+        isStale: () => this.stale,
+        isIsolated: () => this.isolatedLegacy,
+        needsLegacyIsolation: () => this.needsLegacyIsolation(),
+        isolate: (signal, work) =>
+          this.legacyIsolation.run(signal, (connection, childSignal) =>
+            work(connection.requests, connection.generation, childSignal),
+          ),
+      },
+    );
   }
 
   static async open(
@@ -217,7 +235,9 @@ export class McpConnection {
           : { attributes: { "process.pid": transport.pid } }),
       });
       if (options.transport === "streamable-http" && options.auth !== undefined) {
-        connection.authorizeIdentity = () => poolOptions.oauth!.authorizationIdentity(options);
+        const oauth = poolOptions.oauth;
+        if (oauth === undefined) throw new McpConnectionError(options.id, "OAuth credential manager is unavailable");
+        connection.authorizeIdentity = () => oauth.authorizationIdentity(options);
         connection.authorizationIdentity = await connection.authorizeIdentity();
       }
       connection.connected = true;
@@ -228,37 +248,17 @@ export class McpConnection {
           advertised?.extensions?.[MCP_TASKS_EXTENSION] === undefined)
       )
         throw taskFailure(options.id, "endpoint does not support the enabled 2026-07-28 Tasks extension");
-      const expected = {
-        toolsListChanged: advertised?.tools?.listChanged,
-        resourcesListChanged: advertised?.resources?.listChanged,
-        promptsListChanged: advertised?.prompts?.listChanged,
-      };
-      if (Object.values(expected).some(Boolean)) {
-        if (client.getProtocolEra() === "legacy") connection.catalogSubscription = "legacy";
-        else {
-          const subscription = client.autoOpenedSubscription;
-          connection.catalogSubscription =
-            subscription === undefined
-              ? "unavailable"
-              : Object.entries(expected).every(
-                    ([key, value]) => !value || subscription.honoredFilter[key as keyof typeof expected],
-                  )
-                ? "active"
-                : "partial";
-          if (subscription !== undefined)
-            connection.own(
-              subscription.closed.then(() => {
-                connection.catalogSubscription = "unavailable";
-                if (!connection.closed && !connection.closing) {
-                  connection.invalidate();
-                  onAvailability(
-                    new McpCatalogError(options.id, "catalog subscription ended; refresh or reconnect explicitly"),
-                  );
-                }
-              }),
-            );
+      const subscription = catalogSubscription(client, () => {
+        connection.catalogSubscription = "unavailable";
+        if (!connection.closed && !connection.closing) {
+          connection.invalidate();
+          onAvailability(
+            new McpCatalogError(options.id, "catalog subscription ended; refresh or reconnect explicitly"),
+          );
         }
-      }
+      });
+      connection.catalogSubscription = subscription.status;
+      if (subscription.closed !== undefined) connection.own(subscription.closed);
       return connection;
     } catch (error) {
       const safeError = safeMcpTransportError(error, options);
@@ -295,7 +295,7 @@ export class McpConnection {
   }
 
   get busy(): boolean {
-    return this.activeCalls > 0;
+    return this.requests.active;
   }
 
   install(definitions: readonly ProtocolTool[]): readonly Tool[] {
@@ -334,118 +334,14 @@ export class McpConnection {
     }
   }
 
-  async callTool(
+  callTool(
     definition: ProtocolTool,
     exposedName: string,
     input: Record<string, unknown>,
     context: ToolExecutionContext,
     generation: string,
   ): Promise<McpToolOutput> {
-    this.throwIfClosed();
-    context.signal.throwIfAborted();
-    if (
-      generation !== this.generation ||
-      this.stale ||
-      this.installedTools.get(definition.name) !== fingerprint(definition)
-    ) {
-      throw new McpStaleToolError(this.options.id);
-    }
-    this.activeCalls++;
-    const span = startTraceSpan(this.tracer, "may.mcp.tool.call", {
-      ...omitUndefined({ parent: context.traceContext }),
-      attributes: {
-        ...this.traceAttributes,
-        "may.step": context.step,
-        "may.tool.name": exposedName,
-        "may.tool.call_id": context.toolCallId,
-        "may.mcp.tool.remote_name": definition.name,
-      },
-    });
-
-    try {
-      await this.checkAuthorization();
-      context.signal.throwIfAborted();
-      const request = {
-        ...this.client.scope(
-          requestOptions(this.options, context.signal),
-          mcpOwner(context.scope, context.runId, context.toolCallId),
-          this.lifetime.signal,
-          async () => {
-            await this.checkAuthorization();
-            if (
-              generation !== this.generation ||
-              this.stale ||
-              this.installedTools.get(definition.name) !== fingerprint(definition)
-            )
-              throw new McpStaleToolError(this.options.id);
-          },
-        ),
-        resetTimeoutOnProgress: true,
-        toolDefinition: definition,
-        onprogress: (progress: Parameters<NonNullable<RequestOptions["onprogress"]>>[0]) =>
-          context.report({ type: "progress", message: formatProgress(progress), data: progress }),
-      };
-      const result = await this.client.runScoped(
-        request,
-        () =>
-          this.needsLegacyIsolation()
-            ? this.withLegacyIsolation(request.signal!, (connection, signal) =>
-                connection
-                  .callTool(definition, exposedName, input, { ...context, signal }, connection.generation)
-                  // The child has already validated the SDK result and thrown any tool error.
-                  .then((output) => ({ ...output, content: [...output.content] }) as CallToolResult),
-              )
-            : this.taskRuntime === undefined
-              ? this.client.callTool({ name: definition.name, arguments: input }, request)
-              : this.trackTask(() =>
-                  this.taskRuntime!.start(
-                    definition,
-                    input,
-                    this.taskOwner(mcpOwner(context.scope, context.runId, context.toolCallId)),
-                    request,
-                  ),
-                ),
-        this.isolatedLegacy,
-      );
-      context.signal.throwIfAborted();
-      await this.checkAuthorization();
-      assertMcpContentSize(result);
-      mcpToolResultContent(this.options.id, definition.name, result);
-      if (result.isError === true) {
-        throw new McpToolReportedError(this.options.id, definition.name, describeToolError(result));
-      }
-
-      this.onAvailability();
-      endTraceSpan(span, { status: "ok" });
-      return omitUndefined({
-        content: result.content,
-        _meta: result._meta,
-        structuredContent: result.structuredContent,
-      });
-    } catch (error) {
-      const safeError = safeMcpTransportError(error, this.options);
-      endMcpSpan(span, safeError, context.signal);
-      if (
-        context.signal.aborted ||
-        error instanceof McpToolReportedError ||
-        error instanceof McpContentError ||
-        error instanceof McpCapabilityError
-      ) {
-        throw error;
-      }
-      if (safeError instanceof McpAuthenticationError || safeError instanceof McpCredentialStoreError) {
-        this.onAvailability(safeError);
-        throw safeError;
-      }
-      throw new McpToolCallError(
-        this.options.id,
-        definition.name,
-        errorMessage(safeError),
-        safeError instanceof Error ? { cause: safeError } : undefined,
-      );
-    } finally {
-      this.activeCalls--;
-    }
+    return this.requests.callTool(definition, exposedName, input, context, generation);
   }
 
   private async checkAuthorization(): Promise<void> {
@@ -472,127 +368,6 @@ export class McpConnection {
       this.options.host?.legacyRequests === "isolated" &&
       this.client.getProtocolEra() === "legacy"
     );
-  }
-
-  private withLegacyIsolation<T>(
-    signal: AbortSignal,
-    work: (connection: McpConnection, signal: AbortSignal) => Promise<T>,
-  ): Promise<T> {
-    if (this.legacyOperations.size >= 8)
-      return Promise.reject(hostFailure(this.options.id, "legacy operation limit exceeded"));
-    const operation = (async () => {
-      const catalog = this.catalog;
-      if (catalog === undefined) throw hostFailure(this.options.id, "missing legacy catalog");
-      let isolated: McpConnection | undefined;
-      let changes = 0;
-      try {
-        // A new client/session (and for stdio a new process) is created BEFORE
-        // sending the user's operation. This is not replay or reconnect-on-error.
-        isolated = await McpConnection.open(
-          { ...this.options, protocolMode: "legacy" },
-          { ...this.poolOptions, signal },
-          () => {},
-          () => {
-            changes++;
-            isolated?.invalidate();
-          },
-        );
-        isolated.isolatedLegacy = true;
-        isolated.parentGuard = async () => {
-          signal.throwIfAborted();
-          await this.checkAuthorization();
-          if (this.stale || this.catalog === undefined || fingerprint(this.catalog) !== fingerprint(catalog))
-            throw new McpStaleToolError(this.options.id);
-        };
-        const stamp = changes;
-        const candidate = await isolated.discover(signal);
-        const { serverId: _id, revision: _revision, ...expected } = catalog;
-        if (
-          changes !== stamp ||
-          isolated.protocolVersion() !== this.protocolVersion() ||
-          fingerprint(candidate) !== fingerprint(expected)
-        )
-          throw hostFailure(this.options.id, "isolated legacy catalog differs; refresh before using it");
-        isolated.install(candidate.tools);
-        isolated.updateCatalog({ ...candidate, serverId: this.options.id, revision: catalog.revision });
-        await isolated.parentGuard();
-        return await work(isolated, signal);
-      } finally {
-        await isolated?.close();
-      }
-    })();
-    this.legacyOperations.add(operation);
-    return operation.finally(() => {
-      this.legacyOperations.delete(operation);
-    });
-  }
-
-  private async runCapability<T>(
-    method: string,
-    options: McpOperationOptions,
-    work: (request: RequestOptions, client: Client) => Promise<T>,
-    wholeTimeoutMs?: number,
-  ): Promise<T> {
-    this.throwIfClosed();
-    const signal = AbortSignal.any([this.lifetime.signal, ...(options.signal === undefined ? [] : [options.signal])]);
-    signal.throwIfAborted();
-    if (this.stale)
-      throw new McpCapabilityError(this.options.id, "catalog is stale; refresh or reconnect before using capabilities");
-    this.activeCalls++;
-    const span = startTraceSpan(
-      this.tracer,
-      `may.mcp.${method.replaceAll("/", ".")}`,
-      omitUndefined({
-        attributes: this.traceAttributes,
-        parent: options.traceContext,
-      }),
-    );
-    try {
-      await this.checkAuthorization();
-      signal.throwIfAborted();
-      const request = this.client.scope(
-        { ...requestOptions(this.options, signal), ...omitUndefined({ maxTotalTimeout: wholeTimeoutMs }) },
-        options.owner,
-        this.lifetime.signal,
-        async () => {
-          await this.checkAuthorization();
-          if (this.stale)
-            throw new McpCapabilityError(this.options.id, "catalog changed during interaction; start a new operation");
-        },
-      );
-      const result = await this.client.runScoped(
-        request,
-        () =>
-          this.needsLegacyIsolation() && ["resources/read", "prompts/get"].includes(method)
-            ? this.withLegacyIsolation(request.signal!, (connection, signal) =>
-                connection.runCapability(method, { ...options, signal }, work),
-              )
-            : work(request, this.client),
-        this.isolatedLegacy,
-      );
-      signal.throwIfAborted();
-      await this.checkAuthorization();
-      endTraceSpan(span, { status: "ok" });
-      return result;
-    } catch (error) {
-      const safe =
-        error instanceof McpCapabilityError || error instanceof McpContentError
-          ? error
-          : safeMcpTransportError(error, this.options);
-      endMcpSpan(span, safe, signal);
-      if (signal.aborted) throw error;
-      if (safe instanceof McpAuthenticationError || safe instanceof McpCredentialStoreError) this.onAvailability(safe);
-      if (
-        safe instanceof McpCapabilityError ||
-        safe instanceof McpContentError ||
-        safe instanceof McpAuthenticationError ||
-        safe instanceof McpCredentialStoreError
-      )
-        throw safe;
-      throw new McpCapabilityError(this.options.id, sanitizeDiagnosticText(errorMessage(safe), 2000));
-    } finally {
-      this.activeCalls--;
-    }
   }
 
   openApp(name: string, options: McpAppOpenOptions): Promise<McpAppSession> {
@@ -646,7 +421,11 @@ export class McpConnection {
       serverId: this.options.id,
       capabilities: this.capabilities,
       guard,
-      createTool: (definition) => createTools(this, [definition])[0]!,
+      createTool: (definition) => {
+        const [exposed] = createTools(this, [definition]);
+        if (exposed === undefined) throw appError();
+        return exposed;
+      },
       ownApp: (app) => {
         this.appSessions.add(app);
         app.signal.addEventListener("abort", () => this.appSessions.delete(app), { once: true });
@@ -659,52 +438,11 @@ export class McpConnection {
     id: string,
     options: McpOperationOptions & McpTaskWaitOptions & McpTaskUpdateOptions,
   ) {
-    if (options.retryAbandonedInputs !== undefined && typeof options.retryAbandonedInputs !== "boolean")
-      throw taskFailure(this.options.id, "invalid task input retry option");
-    if (
-      action === "wait" &&
-      options.timeoutMs !== undefined &&
-      (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1 || options.timeoutMs > 86_400_000)
-    )
-      throw taskFailure(this.options.id, "invalid local task wait budget");
-    const runtime = this.requireTaskRuntime();
-    const owner = this.taskOwner(options.owner);
-    return this.trackTask(() =>
-      this.runCapability(
-        `tasks/${action}`,
-        options,
-        (request) =>
-          action === "wait"
-            ? runtime.wait(id, owner, request, options)
-            : action === "update"
-              ? runtime.update(id, owner, request, options)
-              : runtime.get(id, owner, request),
-        action === "wait" ? (options.timeoutMs ?? 300_000) : undefined,
-      ),
-    );
+    return this.tasks.taskOperation(action, id, options);
   }
+
   cancelTask(id: string, options: McpOperationOptions) {
-    const runtime = this.requireTaskRuntime();
-    const owner = this.taskOwner(options.owner);
-    return this.trackTask(() =>
-      this.runCapability("tasks/cancel", options, (request) => runtime.cancel(id, owner, request)),
-    );
-  }
-  private trackTask<T>(work: () => Promise<T>): Promise<T> {
-    const operation = work();
-    this.taskOperations.add(operation);
-    return operation.finally(() => {
-      this.taskOperations.delete(operation);
-    });
-  }
-  private taskOwner(owner: McpInteractionOwner | undefined): McpInteractionOwner {
-    if (!owner?.workspaceId || !owner.sessionId)
-      throw taskFailure(this.options.id, "Tasks require a trusted workspace/Session owner");
-    return owner;
-  }
-  private requireTaskRuntime(): McpTaskRuntime {
-    if (this.taskRuntime === undefined) throw taskFailure(this.options.id, "Tasks are not enabled on this endpoint");
-    return this.taskRuntime;
+    return this.tasks.cancelTask(id, options);
   }
 
   close(): Promise<void> {
@@ -716,8 +454,8 @@ export class McpConnection {
     this.closed = true;
     this.lifetime.abort("MCP connection is closing");
     for (const app of this.appSessions) app.close();
-    await Promise.allSettled(this.legacyOperations);
-    await Promise.allSettled(this.taskOperations);
+    await this.legacyIsolation.drain();
+    await this.tasks.drain();
     const span = startTraceSpan(this.tracer, "may.mcp.disconnect", {
       attributes: this.traceAttributes,
     });
@@ -732,10 +470,10 @@ export class McpConnection {
           }
         })(),
       ]);
-      await Promise.all(this.background);
+      await this.background.idle();
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") throw failed.reason;
-      if (this.backgroundFailure !== undefined) throw this.backgroundFailure;
+      this.background.throwIfFailed();
       endTraceSpan(span, { status: "ok" });
     } catch (error) {
       const safeError = safeMcpTransportError(error, this.options);
@@ -761,7 +499,7 @@ export class McpConnection {
   }
 
   private throwIfClosed(): void {
-    if (this.backgroundFailure !== undefined) throw this.backgroundFailure;
+    this.background.throwIfFailed();
     if (this.closed) throw new McpConnectionError(this.options.id, "connection is closed; reconnect the server");
   }
 
@@ -784,24 +522,8 @@ export class McpConnection {
   }
 
   private own(operation: Promise<unknown>): void {
-    const task = operation.then(
-      () => {
-        this.background.delete(task);
-      },
-      (error: unknown) => {
-        this.backgroundFailure ??= error instanceof Error ? error : new Error(String(error));
-        this.background.delete(task);
-      },
-    );
-    this.background.add(task);
+    this.background.track(operation);
   }
-}
-
-function endMcpSpan(span: ReturnType<typeof startTraceSpan>, error: unknown, signal?: AbortSignal): void {
-  endTraceSpan(span, {
-    status: signal?.aborted === true ? "cancelled" : "error",
-    error: traceError(error),
-  });
 }
 
 async function closeQuietly(client: McpHostClient): Promise<void> {

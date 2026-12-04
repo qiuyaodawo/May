@@ -35,7 +35,7 @@ export function createMcpModelSampler(
     async createMessage(params, context) {
       const selection = await create(params.maxTokens, context);
       const maximum = selection.model.limits?.maxOutputTokens;
-      if (!Number.isSafeInteger(maximum) || maximum! < 1 || maximum! > params.maxTokens)
+      if (maximum === undefined || !Number.isSafeInteger(maximum) || maximum < 1 || maximum > params.maxTokens)
         throw hostFailure(context.serverId, "sampling model must declare and enforce the requested output-token bound");
       const messages = samplingMessages(params, context.serverId);
       const tools =
@@ -94,7 +94,7 @@ export function createMcpModelSampler(
           name: call.name,
           input: call.input as Record<string, unknown>,
         }));
-        const stopReason = calls.length ? "toolUse" : outputTokens >= maximum! ? "maxTokens" : "endTurn";
+        const stopReason = calls.length ? "toolUse" : outputTokens >= maximum ? "maxTokens" : "endTurn";
         if (params.tools !== undefined)
           return {
             role: "assistant",
@@ -111,13 +111,14 @@ export function createMcpModelSampler(
             stopReason,
             content: { type: "text", text: content.map((part) => (part as { text: string }).text).join("\n") },
           } satisfies CreateMessageResult;
-        if (content.length !== 1)
+        const [single] = content;
+        if (single === undefined || content.length !== 1)
           throw hostFailure(context.serverId, "base sampling cannot return mixed output blocks");
         return {
           role: "assistant",
           model: selection.name,
           stopReason,
-          content: content[0]!,
+          content: single,
         } satisfies CreateMessageResult;
       } finally {
         controller.abort("Sampling operation finished");

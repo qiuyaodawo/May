@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath } from "node:fs/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import writeFileAtomic from "write-file-atomic";
-import type { ContentPart, MediaSource } from "@sortedyuan/may/core";
-import { withFileAccess } from "@sortedyuan/may/storage";
+import type { ContentPart, ImageData, MediaSource } from "@sortedyuan/may/core";
+import { withFileAccess, writeFileDurable } from "@sortedyuan/may/storage";
+
+export type { ImageData, MediaCapabilities } from "@sortedyuan/may/core";
 
 /** @experimental */
 export interface ImageAttachment {
@@ -17,25 +18,12 @@ export interface ImageAttachment {
 export type DisplayPart =
   { readonly type: "text"; readonly text: string } | { readonly type: "image"; readonly image: ImageAttachment };
 /** @experimental */
-export interface ImageData {
-  readonly data: Uint8Array;
-  readonly mediaType: string;
-  readonly width: number;
-  readonly height: number;
-}
-/** @experimental */
 export interface SavedImage extends ImageData {
   readonly id: string;
   readonly path: string;
 }
 /** @experimental */
 export type MediaReader = (source: MediaSource, signal?: AbortSignal) => Promise<ImageData>;
-/** @experimental */
-export interface MediaCapabilities {
-  readonly images: boolean;
-  readonly maxImageBytes: number;
-  readonly mediaTypes: readonly string[];
-}
 /** @experimental */
 export const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
@@ -113,7 +101,7 @@ export class FileMediaStore {
     const realRoot = await realpath(resolve(this.directory));
     const canonicalPath = join(realRoot, fileName);
     const data = Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-    await withFileAccess(canonicalPath, "exclusive", () => writeFileAtomic(canonicalPath, data, { mode: 0o600 }));
+    await withFileAccess(canonicalPath, "exclusive", () => writeFileDurable(canonicalPath, data));
     return { ...image, id, path };
   }
   async verify(saved: SavedImage): Promise<ImageData> {

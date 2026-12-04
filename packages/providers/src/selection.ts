@@ -1,4 +1,4 @@
-import { resolveModelProfile, type MayConfig, type ResolveProviderOptions } from "@sortedyuan/may/config";
+import { resolveModelProfile, type MayConfig, type ResolveProviderOptions } from "@sortedyuan/config";
 import { omitUndefined, type ModelLimits } from "@sortedyuan/may/core";
 
 import { ProviderConfigurationError } from "./errors.js";
@@ -34,11 +34,12 @@ function modelLimits(
 
 function onlyModel(config: MayConfig): string {
   const models = Object.keys(config.models);
-  if (models.length === 0) {
+  const [model] = models;
+  if (model === undefined) {
     throw new ProviderConfigurationError(`No model profiles are configured in ${config.path}`);
   }
   if (models.length > 1) {
     throw new ProviderConfigurationError("Select a model with --model or configure defaultModel");
   }
-  return models[0]!;
+  return model;
 }

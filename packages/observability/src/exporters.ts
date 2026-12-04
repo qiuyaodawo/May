@@ -196,7 +196,8 @@ function localDate(timestamp: number): string {
 
 function retentionCutoff(today: string, retentionDays: number): string {
   const [year, month, day] = today.split("-").map(Number);
-  const cutoff = new Date(year!, month! - 1, day!);
+  if (year === undefined || month === undefined || day === undefined) throw new Error("Missing retention date");
+  const cutoff = new Date(year, month - 1, day);
   cutoff.setDate(cutoff.getDate() - (retentionDays - 1));
   return localDate(cutoff.getTime());
 }

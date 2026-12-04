@@ -37,10 +37,8 @@ for (const [boundary, expected] of [
     const continuationId = `${interrupted.tasks[0].dispatchId}:0`;
     assert.equal(inspectSessionRunOutcome(history, { continuationId }).status, expected);
     application = await AgentApplication.open({
-      sessionId: "attached-root",
-      resume: true,
-      store: sessions,
-      model: new OpenAIChatCompletionsModel({ apiKey: "unused-during-recovery", model: "gpt-4o" }),
+      session: { sessionId: "attached-root", resume: true, store: sessions },
+      runtime: { model: new OpenAIChatCompletionsModel({ apiKey: "unused-during-recovery", model: "gpt-4o" }) },
     });
     const worker = createAttachedApplicationAgent({
       version: "v1",

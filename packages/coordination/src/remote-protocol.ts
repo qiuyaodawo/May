@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { AgentApplicationEvent } from "@sortedyuan/may";
+import { sha256Json } from "@sortedyuan/may/core";
 import type { TaskExecution, TaskRecovery } from "./types.js";
 import { canonical, copy, freeze, validateOutput } from "./validation.js";
 
@@ -24,11 +25,7 @@ export interface JobView {
 }
 
 export function dispatchId(execution: TaskExecution): string {
-  return createHash("sha256")
-    .update(
-      canonical([execution.coordinationId, execution.task.id, execution.task.dispatchId, execution.task.turn ?? 0]),
-    )
-    .digest("hex");
+  return sha256Json([execution.coordinationId, execution.task.id, execution.task.dispatchId, execution.task.turn ?? 0]);
 }
 export function fingerprint(dispatch: Dispatch): string {
   const {

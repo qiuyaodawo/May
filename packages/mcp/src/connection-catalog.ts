@@ -4,7 +4,27 @@ import { omitUndefined } from "@sortedyuan/may/core";
 import { McpCatalogError } from "./errors.js";
 import type { McpHostClient } from "./host-client.js";
 import { namespaceMcpToolName } from "./names.js";
-import type { McpServerCatalog } from "./types.js";
+import type { McpServerCatalog, McpServerStatus } from "./types.js";
+
+export function catalogSubscription(
+  client: McpHostClient,
+  onClosed: () => void,
+): { status: NonNullable<McpServerStatus["catalogSubscription"]>; closed?: Promise<void> } {
+  const advertised = client.getServerCapabilities();
+  const expected = {
+    toolsListChanged: advertised?.tools?.listChanged,
+    resourcesListChanged: advertised?.resources?.listChanged,
+    promptsListChanged: advertised?.prompts?.listChanged,
+  };
+  if (!Object.values(expected).some(Boolean)) return { status: "not-advertised" };
+  if (client.getProtocolEra() === "legacy") return { status: "legacy" };
+  const subscription = client.autoOpenedSubscription;
+  if (subscription === undefined) return { status: "unavailable" };
+  const honored = Object.entries(expected).every(
+    ([key, value]) => !value || subscription.honoredFilter[key as keyof typeof expected],
+  );
+  return { status: honored ? "active" : "partial", closed: subscription.closed.then(onClosed) };
+}
 
 export async function listMcpCatalog(
   client: McpHostClient,

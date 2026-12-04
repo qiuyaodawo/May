@@ -1,16 +1,12 @@
-/**
- * Errors from any OpenAI-compatible chat endpoint. `provider` names the dialect, `code` keeps its prefix.
- * @experimental
- */
-export class OpenAICompatibleError extends Error {
-  readonly code: string;
+import { ProviderError } from "../errors.js";
+
+/** @experimental */
+export class OpenAICompatibleError extends ProviderError {
   readonly provider: string;
 
   constructor(provider: string, code: string, message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = new.target.name;
+    super(code, message, options);
     this.provider = provider;
-    this.code = code;
   }
 }
 
@@ -30,9 +26,15 @@ export class OpenAICompatibleApiError extends OpenAICompatibleError {
       providerType?: string;
       providerCode?: string | number;
       retryAfterMs?: number;
+      cause?: unknown;
     },
   ) {
-    super(provider, `${codePrefix}_API_ERROR`, options.message);
+    super(
+      provider,
+      `${codePrefix}_API_ERROR`,
+      options.message,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
     this.status = options.status;
     this.providerType = options.providerType;
     this.providerCode = options.providerCode;
@@ -51,8 +53,13 @@ export class OpenAICompatibleProtocolError extends OpenAICompatibleError {
 export class OpenAICompatibleFinishReasonError extends OpenAICompatibleError {
   readonly finishReason: string;
 
-  constructor(provider: string, codePrefix: string, finishReason: string) {
-    super(provider, `${codePrefix}_INCOMPLETE_RESPONSE`, `${provider} stopped with finish reason "${finishReason}"`);
+  constructor(provider: string, codePrefix: string, finishReason: string, options?: ErrorOptions) {
+    super(
+      provider,
+      `${codePrefix}_INCOMPLETE_RESPONSE`,
+      `${provider} stopped with finish reason "${finishReason}"`,
+      options,
+    );
     this.finishReason = finishReason;
   }
 }

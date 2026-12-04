@@ -12,7 +12,7 @@ export function evalIdentities(identities: EvalAgentIdentities): EvalIdentities 
 export function evalMetrics(metrics: EvalAgentMetrics): Partial<EvalMetrics> {
   const costGroups = metrics.costs;
   const currencies = new Set(costGroups.map((cost) => cost.currency));
-  const known = costGroups.filter((cost) => cost.amount !== undefined);
+  const amounts = costGroups.flatMap((cost) => (cost.amount === undefined ? [] : [cost.amount]));
   const complete =
     metrics.coverageComplete &&
     costGroups.length > 0 &&
@@ -51,11 +51,11 @@ export function evalMetrics(metrics: EvalAgentMetrics): Partial<EvalMetrics> {
       missingReasons: metrics.tokens.missingReasons,
     },
     cost: {
-      ...(known.length === 0 || currencies.size !== 1
+      ...(amounts.length === 0 || currencies.size !== 1
         ? {}
-        : { amount: known.reduce((sum, cost) => sum + cost.amount!, 0) }),
-      currency: currencies.size === 1 ? costGroups[0]!.currency : "USD",
-      kind: kinds.size === 1 ? costGroups[0]!.kind : "estimated",
+        : { amount: amounts.reduce((sum, amount) => sum + amount, 0) }),
+      currency: currencies.size === 1 ? (costGroups[0]?.currency ?? "USD") : "USD",
+      kind: kinds.size === 1 ? (costGroups[0]?.kind ?? "estimated") : "estimated",
       complete,
       missingReasons,
       ...omitUndefined({

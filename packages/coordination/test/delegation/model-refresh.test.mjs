@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { createTestDirectory } from "@sortedyuan/test-support";
-import { createBuiltinProviderAdapterRegistry, createModelCapabilityResolver } from "../../../providers/dist/index.js";
+import { createBuiltinProviderAdapterRegistry, createModelCapabilityResolver } from "@sortedyuan/providers";
 import { FileSharedBudget } from "../../../coordination/dist/index.js";
 import { SubagentRequestLedger, withRequestBudget } from "../../dist/delegation/subagent-budget.js";
 

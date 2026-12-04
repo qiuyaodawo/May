@@ -15,12 +15,9 @@ import {
   RetryingModel,
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,
-} from "../../providers/dist/index.js";
+} from "@sortedyuan/providers";
 import { OpenAIChatCompletionsModel } from "@sortedyuan/providers/openai-compatible";
-import {
-  localTelemetrySelection,
-  startLocalTelemetryService,
-} from "../../providers/test/fixtures/local-telemetry-service.mjs";
+import { localTelemetrySelection, startLocalTelemetryService } from "@sortedyuan/test-support/local-telemetry-service";
 
 test("actual provider retries have independent attempt spans and first output timings", async (t) => {
   let requests = 0;

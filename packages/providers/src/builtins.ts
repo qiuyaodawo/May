@@ -28,6 +28,7 @@ import { ProviderAdapterRegistry } from "./registry.js";
 import type { CapabilityValidatedModelOptions } from "./capability-validated-model.js";
 import { createModelCapabilityResolver } from "./capabilities.js";
 import type { ProviderAdapterFactory, ProviderModelSelection } from "./types.js";
+import type { BUILTIN_PROVIDER_PRESETS } from "./presets.js";
 
 const OPENAI_REASONING_SUMMARIES = new Set<OpenAIReasoningSummary>(["auto", "concise", "detailed"]);
 const THINKING_TYPES = new Set(["enabled", "disabled"] as const);
@@ -35,6 +36,19 @@ const ANTHROPIC_THINKING_TYPES = new Set(["enabled", "adaptive", "disabled"] as 
 const THINKING_DISPLAYS = new Set(["summarized", "omitted"] as const);
 const ANTHROPIC_CACHE_TTLS = new Set(["5m", "1h"] as const);
 const CACHE_POLICIES = new Set(["auto", "off"] as const);
+
+const adapters = {
+  "google-gemini": createGeminiModel,
+  "deepseek-chat": createDeepSeekModel,
+  "zhipu-chat": createZhipuModel,
+  "kimi-chat": createKimiModel,
+  "anthropic-messages": createAnthropicModel,
+  "openai-responses": createOpenAIModel,
+  "openai-chat-completions": createOpenAIChatCompletionsModel,
+} satisfies Record<
+  (typeof BUILTIN_PROVIDER_PRESETS)[number]["adapter"],
+  (selection: ProviderModelSelection, options: BuiltinProviderAdapterRegistryOptions) => Model
+>;
 
 /** @experimental */
 export interface BuiltinProviderAdapterRegistryOptions extends CapabilityValidatedModelOptions {
@@ -50,33 +64,12 @@ export function createBuiltinProviderAdapterRegistry(
     validateRequests: true,
     resolver: options.resolver ?? createModelCapabilityResolver(omitUndefined({ fetch: options.fetch })),
   });
-  const zhipu = factory((selection) => createZhipuModel(selection, options));
-  registry
-    .register(
-      "google-gemini",
-      factory((selection) => createGeminiModel(selection, options)),
-    )
-    .register(
-      "deepseek-chat",
-      factory((selection) => createDeepSeekModel(selection, options)),
-    )
-    .register("zhipu-chat", zhipu)
-    .register(
-      "kimi-chat",
-      factory((selection) => createKimiModel(selection, options)),
-    )
-    .register(
-      "anthropic-messages",
-      factory((selection) => createAnthropicModel(selection, options)),
-    )
-    .register(
-      "openai-responses",
-      factory((selection) => createOpenAIModel(selection, options)),
-    )
-    .register(
-      "openai-chat-completions",
-      factory((selection) => createOpenAIChatCompletionsModel(selection, options)),
+  for (const [name, create] of Object.entries(adapters)) {
+    registry.register(
+      name,
+      factory((selection) => create(selection, options)),
     );
+  }
   return registry;
 }
 

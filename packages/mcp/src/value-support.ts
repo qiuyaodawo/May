@@ -1,4 +1,15 @@
 import { createHash } from "node:crypto";
+import { McpContentError } from "./errors.js";
+
+/** @experimental */
+export const MCP_CONTENT_MAX_BYTES = 8 * 1024 * 1024;
+
+/** @experimental */
+export function assertMcpContentSize(value: unknown): void {
+  if (Buffer.byteLength(JSON.stringify(value), "utf8") > MCP_CONTENT_MAX_BYTES) {
+    throw new McpContentError("MCP content exceeds the 8 MiB host limit");
+  }
+}
 
 export function fingerprint(value: unknown): string {
   return createHash("sha256")
@@ -11,10 +22,4 @@ export function fingerprint(value: unknown): string {
     .digest("hex");
 }
 
-export function freezeTree<T>(value: T): T {
-  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) freezeTree(child);
-  }
-  return value;
-}
+export { deepFreeze as freezeTree } from "@sortedyuan/may/core";

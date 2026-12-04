@@ -107,10 +107,10 @@ export function inspectTaskSession(
   const turn = execution.task.turn ?? 0;
   const start = execution.task.sessionStartTurn ?? 0;
   const offset = turn - start;
-  if (events.length === 0)
+  const [created] = events;
+  if (created === undefined)
     return offset === 0 ? { status: "not-started" } : unknownTaskOutcome("Wakeup Session is missing");
   validateSessionHistory(execution.task.sessionId, events);
-  const created = events[0]!;
   if (
     created.type !== "session.created" ||
     (options.requireOwnership !== false && !isDeepStrictEqual(created.metadata?.coordination, taskIdentity(execution)))
@@ -205,7 +205,7 @@ export function coordinationInput(execution: TaskExecution): UserMessage {
               type: "json" as const,
               value: {
                 retry: omitUndefined({
-                  attempt: execution.task.attempt!,
+                  attempt: execution.task.attempt,
                   previousStatus: retry.task.status,
                   finding: retry.finding,
                   detail: retry.task.detail,

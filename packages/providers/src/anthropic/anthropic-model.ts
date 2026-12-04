@@ -1,6 +1,6 @@
-import { executeRecordedRequest, requestEndpoint } from "@sortedyuan/may/core";
+import { executeRecordedRequest, omitUndefined, requestEndpoint } from "@sortedyuan/may/core";
 import type { Message, Model, ModelEvent, ModelRequest, ModelStreamOptions } from "@sortedyuan/may/core";
-import { normalizeBaseURL, parseRetryAfterMs } from "../http.js";
+import { normalizeBaseURL, parseProviderHttpError } from "../http.js";
 import { compileCachePolicy, type CachePolicy } from "../cache-policy.js";
 import { toAnthropicRequestParts, toAnthropicThinking, toAnthropicTools } from "./convert.js";
 import { AnthropicApiError } from "./errors.js";
@@ -236,36 +236,10 @@ function cloneThinking(thinking: Readonly<AnthropicThinkingConfig> | undefined):
 }
 
 async function createApiError(response: Response): Promise<AnthropicApiError> {
-  const text = await response.text();
-  let message = text || `Anthropic request failed with status ${response.status}`;
-  let providerType: string | undefined;
-  let requestId = response.headers.get("request-id") ?? undefined;
-
-  try {
-    const parsed = JSON.parse(text) as {
-      error?: { message?: unknown; type?: unknown };
-      request_id?: unknown;
-    };
-    if (typeof parsed.error?.message === "string") {
-      message = parsed.error.message;
-    }
-    if (typeof parsed.error?.type === "string") {
-      providerType = parsed.error.type;
-    }
-    if (typeof parsed.request_id === "string") {
-      requestId = parsed.request_id;
-    }
-  } catch {
-    // Keep the response text as the error message when it is not JSON.
-  }
-
-  const options: ConstructorParameters<typeof AnthropicApiError>[0] = {
-    status: response.status,
-    message,
-  };
-  if (providerType !== undefined) options.providerType = providerType;
-  if (requestId !== undefined) options.requestId = requestId;
-  const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
-  if (retryAfterMs !== undefined) options.retryAfterMs = retryAfterMs;
-  return new AnthropicApiError(options);
+  const { status, message, providerType, requestId, retryAfterMs } = await parseProviderHttpError(
+    response,
+    "Anthropic",
+    "request-id",
+  );
+  return new AnthropicApiError(omitUndefined({ status, message, providerType, requestId, retryAfterMs }));
 }

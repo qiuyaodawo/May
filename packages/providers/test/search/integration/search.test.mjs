@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { loadMayConfig, resolveModelProfile } from "@sortedyuan/may/config";
+import { loadMayConfig, resolveModelProfile } from "@sortedyuan/config";
 import { AnthropicModel, OpenAIResponsesModel, OpenAIChatCompletionsModel, GeminiModel } from "../../../dist/index.js";
 
 const cases = [

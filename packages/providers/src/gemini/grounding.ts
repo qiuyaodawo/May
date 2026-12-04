@@ -135,7 +135,8 @@ function utf16Position(text: string, byteIndex: unknown): number {
   if (!Number.isSafeInteger(byteIndex) || (byteIndex as number) < 0 || (byteIndex as number) > bytes.length)
     throw new GeminiProtocolError("Invalid grounding UTF-8 byte position");
   const index = byteIndex as number;
-  if (index < bytes.length && (bytes[index]! & 0xc0) === 0x80)
+  const byte = bytes[index];
+  if (byte !== undefined && (byte & 0xc0) === 0x80)
     throw new GeminiProtocolError("grounding position is inside a UTF-8 character");
   return bytes.subarray(0, index).toString("utf8").length;
 }

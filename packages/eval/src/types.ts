@@ -336,10 +336,3 @@ export interface EvalStore {
   ): Promise<EvidenceReference>;
   appendTrial(experimentId: string, trial: EvalTrial, fingerprints: EvalFingerprints): Promise<void>;
 }
-/** @experimental */
-export interface EvalRunnerOptions {
-  readonly registry: import("./registry.js").EvalRegistry;
-  readonly store: EvalStore;
-  readonly signal?: AbortSignal;
-  readonly onTrial?: (state: TrialState) => void | Promise<void>;
-}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -41,18 +42,15 @@ test("nodeEvalCommand rejects NODE_*, LD_*, DYLD_*, and OPENSSL_* runtime overri
   assert.equal(safe.env.SAFE_EVAL_FLAG, "1");
 });
 
-test("terminateEvalChildProcess reports failure on Windows treeKill errors/timeouts and guards POSIX PID reuse", async () => {
+test("terminateEvalChildProcess reports taskkill errors and timeouts and guards POSIX PID reuse", async () => {
   assert.equal(
     await terminateEvalChildProcess(
-      { pid: 1234, exitCode: null, signalCode: null },
+      { pid: process.pid, exitCode: null, signalCode: null },
       {
         platform: "win32",
         timeoutMs: 200,
-        kill() {
-          // Process still alive.
-        },
-        killWindowsTree(_pid, cb) {
-          cb(new Error("taskkill failed"));
+        spawnTaskkill() {
+          return spawn(process.execPath, ["-e", "process.exitCode = 1"], { stdio: "ignore" });
         },
       },
     ),
@@ -61,12 +59,12 @@ test("terminateEvalChildProcess reports failure on Windows treeKill errors/timeo
 
   assert.equal(
     await terminateEvalChildProcess(
-      { pid: 1234, exitCode: null, signalCode: null },
+      { pid: process.pid, exitCode: null, signalCode: null },
       {
         platform: "win32",
         timeoutMs: 60,
-        killWindowsTree() {
-          // Deliberately hang callback.
+        spawnTaskkill() {
+          return spawn(process.execPath, ["-e", "setInterval(() => {}, 60_000)"], { stdio: "ignore" });
         },
       },
     ),

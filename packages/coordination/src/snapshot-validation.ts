@@ -144,7 +144,8 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
       throw new Error("Invalid turn inbox");
     if (
       task.wakeFrom?.some(
-        (id) => !["completed", "failed", "cancelled"].includes(snapshot.tasks.find((child) => child.id === id)!.status),
+        (id) =>
+          !["completed", "failed", "cancelled"].includes(snapshot.tasks.find((child) => child.id === id)?.status ?? ""),
       )
     )
       throw new Error("Wakeup references a nonterminal child");

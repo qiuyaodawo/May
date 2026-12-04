@@ -1,6 +1,6 @@
-import type { ModelCapabilityDeclaration, ModelCapabilityKey } from "@sortedyuan/may/config";
+import type { ModelCapabilityDeclaration, ModelCapabilityKey } from "@sortedyuan/config";
 import { omitUndefined } from "@sortedyuan/may/core";
-import type { CapabilityValue, ModelCapabilityFields, ReasoningEffortCapabilities } from "./capabilities.js";
+import type { CapabilityValue, ModelCapabilityFields, ReasoningEffortCapabilities } from "./capability-types.js";
 import { known } from "./capability-values.js";
 import { lookupModelCatalogEntry } from "./model-catalog.js";
 import type { ProviderModelSelection } from "./types.js";

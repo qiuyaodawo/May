@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { services } from "@sortedyuan/may/services";
+import { hostTracer, services } from "@sortedyuan/may/services";
 import { definePlugin, defineService } from "@sortedyuan/may/plugin";
 import {
   BasicTracer,
@@ -107,11 +107,12 @@ export function createObservabilityHostPlugin(options: ObservabilityPluginOption
     id: "may.workspace-observability",
     version: "1.0.0",
     scope: "host",
-    provides: [observabilityHostService],
+    provides: [observabilityHostService, hostTracer],
     setup(context) {
       const resources = createResources(options);
       context.defer(() => resources.processor.shutdown());
       context.provide(observabilityHostService, resources);
+      context.provide(hostTracer, resources.tracer);
     },
   });
 }

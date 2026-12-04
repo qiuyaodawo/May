@@ -10,7 +10,7 @@ import {
   RetryingModel,
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,
-} from "../../providers/dist/index.js";
+} from "@sortedyuan/providers";
 
 test("最终响应校验失败保留HTTP上报的Usage和attempt完成状态", async (t) => {
   const state = { content: "", includeUsage: true, requests: 0 };
