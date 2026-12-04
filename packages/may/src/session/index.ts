@@ -7,4 +7,4 @@ export * from "./outcome.js";
 export * from "./transcript.js";
 export * from "./session.js";
 export * from "./store.js";
-export type { SessionSteerOptions, SessionSteeringInput } from "./steering.js";
+export type { ResumeSessionOptions, SessionForkOptions, SessionModelMeasurement, SessionRuntimeInfo } from "./types.js";

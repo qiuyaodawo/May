@@ -69,8 +69,8 @@ const application = await host.createScope("application", { id: "external" });
 assert.equal(await application.transform(hook, 5, { signal: new AbortController().signal }), 7);
 await host.close();
 for (const specifier of [
-  "@sortedyuan/may/goals/plugin",
-  "@sortedyuan/may/history-memory",
+  "@sortedyuan/goals/plugin",
+  "@sortedyuan/history-memory",
   "@sortedyuan/coordination/delegation",
   "@sortedyuan/mcp/plugin",
   "@sortedyuan/observability/plugin",

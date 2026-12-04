@@ -1,12 +1,14 @@
 import { AsyncStateSerializer, type HookContext, type HookDefinition, type HookDispatcher } from "../core/index.js";
 import { satisfies } from "semver";
-import { asError, handlerContext, HookRegistry, immutable, orderHandlers, withDeadline } from "./hooks.js";
+import { PluginHookDispatcher, type ResolvedPluginHostOptions } from "./hook-dispatcher.js";
+import { HookRegistry, orderHandlers, withDeadline } from "./hooks.js";
+import { createPluginContext, type PluginInstance } from "./plugin-context-factory.js";
+import { preparePluginDefinitions, replacePluginScopes } from "./reconfiguration.js";
 import { StateStore } from "./state.js";
 import type {
   AnyPlugin,
   Disposer,
   PluginChangeOptions,
-  PluginContext,
   PluginHostOptions,
   PluginOperationOptions,
   PluginScope,
@@ -15,13 +17,7 @@ import type {
   ServiceBinding,
   ServiceToken,
 } from "./types.js";
-import { pluginScope, pluginSource, scopeIndex, snapshotPlugin, validateGraph } from "./validation.js";
-
-interface PluginInstance {
-  readonly definition: AnyPlugin;
-  readonly controller: AbortController;
-  readonly disposers: Disposer[];
-}
+import { pluginScope, scopeIndex, snapshotPlugin, validateGraph } from "./validation.js";
 
 interface Operation {
   readonly pending: Promise<unknown>;
@@ -42,7 +38,7 @@ export class PluginHost implements HookDispatcher {
   private readonly controller = new AbortController();
   private readonly active = new Set<Operation>();
   private readonly stateStore: StateStore;
-  private readonly hooks: ReadonlyMap<string, HookDefinition<unknown>>;
+  private readonly hookDispatcher: PluginHookDispatcher;
   private closed = false;
   private ready = false;
   private changing = false;
@@ -52,7 +48,7 @@ export class PluginHost implements HookDispatcher {
   private initializationSignal: AbortSignal | undefined;
 
   private constructor(
-    private readonly options: PluginHostOptions,
+    private readonly options: ResolvedPluginHostOptions,
     kind: PluginScope,
     id: string,
     private readonly parent?: PluginHost,
@@ -62,12 +58,16 @@ export class PluginHost implements HookDispatcher {
     this.id = id;
     this.initializationSignal = scopeOptions?.signal;
     this.definitions = parent?.definitions ?? options.plugins.map(snapshotPlugin);
-    this.bindingTemplates = [
-      ...(parent?.bindingTemplates ?? options.services ?? []),
-      ...(scopeOptions?.services ?? []),
-    ].map((binding) => Object.freeze({ ...binding }));
-    this.ordered = validateGraph(this.definitions, this.bindingTemplates, options.hooks ?? []);
-    this.hooks = new Map((options.hooks ?? []).map((hook) => [hook.name, hook]));
+    this.bindingTemplates = [...(parent?.bindingTemplates ?? options.services), ...(scopeOptions?.services ?? [])].map(
+      (binding) => Object.freeze({ ...binding }),
+    );
+    this.ordered = validateGraph(this.definitions, this.bindingTemplates, options.hooks);
+    this.hookDispatcher = new PluginHookDispatcher(
+      options,
+      (name) => this.handlers(name),
+      (pending, cancel) => this.track(pending, cancel),
+      (operation) => this.dispatch(operation),
+    );
     this.stateStore = new StateStore(
       scopeOptions?.state ?? (parent ? {} : (options.state ?? {})),
       scopeOptions?.onStateChange ?? (parent ? undefined : options.onStateChange),
@@ -90,12 +90,13 @@ export class PluginHost implements HookDispatcher {
     );
     options.signal?.throwIfAborted();
     await host.start();
-    if (options.signal) {
+    const { signal } = options;
+    if (signal) {
       const onAbort = (): void => {
-        host.controller.abort(options.signal!.reason);
+        host.controller.abort(signal.reason);
       };
-      options.signal.addEventListener("abort", onAbort, { once: true });
-      host.externalCleanup = () => options.signal!.removeEventListener("abort", onAbort);
+      signal.addEventListener("abort", onAbort, { once: true });
+      host.externalCleanup = () => signal.removeEventListener("abort", onAbort);
     }
     return host;
   }
@@ -173,91 +174,11 @@ export class PluginHost implements HookDispatcher {
   }
 
   transform<T>(hook: HookDefinition<T>, value: T, context: HookContext): Promise<T> {
-    return this.dispatch((signal) => this.transformValue(hook, value, context, signal));
-  }
-
-  private async transformValue<T>(
-    hook: HookDefinition<T>,
-    value: T,
-    context: HookContext,
-    cancellation: AbortSignal,
-  ): Promise<T> {
-    const canonical = this.resolveHook(hook, "transform");
-    if (!canonical.allowAborted) context.signal.throwIfAborted();
-    let current = value;
-    for (const registration of this.handlers(hook.name)) {
-      const parentSignal = AbortSignal.any([
-        registration.signal,
-        cancellation,
-        ...(canonical.allowAborted ? [] : [context.signal]),
-      ]);
-      const result = await withDeadline(
-        (signal) => registration.handler(immutable(current), handlerContext(context, signal)),
-        parentSignal,
-        registration.options.timeoutMs ?? this.options.timeoutMs!,
-        `Hook ${hook.name} in plugin ${registration.pluginId}`,
-        (task, cancel) => this.track(task, cancel),
-      );
-      if (result !== undefined) current = canonical.validate(structuredClone(result)) as T;
-    }
-    return current;
+    return this.hookDispatcher.transform(hook, value, context);
   }
 
   observe<T>(hook: HookDefinition<T>, value: T, context: HookContext): Promise<void> {
-    return this.dispatch((signal) => this.observeValue(hook, value, context, signal));
-  }
-
-  private async observeValue<T>(
-    hook: HookDefinition<T>,
-    value: T,
-    context: HookContext,
-    cancellation: AbortSignal,
-  ): Promise<void> {
-    const canonical = this.resolveHook(hook, "observe");
-    if (!canonical.allowAborted) context.signal.throwIfAborted();
-    const registrations = this.handlers(hook.name);
-    if (registrations.length === 0) return;
-    const current = immutable(value);
-    for (const registration of registrations) {
-      const parentSignal = AbortSignal.any([
-        registration.signal,
-        cancellation,
-        ...(canonical.allowAborted ? [] : [context.signal]),
-      ]);
-      try {
-        const result = await withDeadline(
-          (signal) => registration.handler(current, handlerContext(context, signal)),
-          parentSignal,
-          registration.options.timeoutMs ?? this.options.timeoutMs!,
-          `Hook ${hook.name} in plugin ${registration.pluginId}`,
-          (task, cancel) => this.track(task, cancel),
-        );
-        if (result !== undefined) throw new Error(`Observation hook ${hook.name} cannot return a replacement`);
-      } catch (error) {
-        if (
-          (registration.options.failure ?? canonical.failure ?? "propagate") !== "isolate" ||
-          registration.signal.aborted ||
-          cancellation.aborted ||
-          (!canonical.allowAborted && context.signal.aborted)
-        )
-          throw error;
-        if (!this.options.onHookError)
-          throw new Error(`Hook ${hook.name} isolation requires onHookError`, { cause: error });
-        await withDeadline(
-          (signal) =>
-            this.options.onHookError!(
-              asError(error),
-              canonical,
-              registration.pluginId,
-              handlerContext(context, signal),
-            ),
-          parentSignal,
-          registration.options.timeoutMs ?? this.options.timeoutMs!,
-          `Hook ${hook.name} error reporter`,
-          (task, cancel) => this.track(task, cancel),
-        );
-      }
-    }
+    return this.hookDispatcher.observe(hook, value, context);
   }
 
   replacePlugins(plugins: readonly AnyPlugin[], options: PluginChangeOptions = {}): Promise<void> {
@@ -385,80 +306,21 @@ export class PluginHost implements HookDispatcher {
   private async startPlugin(plugin: AnyPlugin): Promise<void> {
     const instance: PluginInstance = { definition: plugin, controller: new AbortController(), disposers: [] };
     this.instances.push(instance);
-    const assertActive = (): void => {
-      this.signal.throwIfAborted();
-      instance.controller.signal.throwIfAborted();
-    };
-    const declared = (service: ServiceToken, optional: boolean) => {
-      const entries = optional ? (plugin.optional ?? []) : [...(plugin.requires ?? []), ...(plugin.optional ?? [])];
-      const dependency = entries.find(
-        (dependency) => dependency.service.id === service.id && dependency.service.scope === service.scope,
-      );
-      if (!dependency) {
-        throw new Error(`Plugin ${plugin.id} did not declare dependency ${service.id}`);
-      }
-      return dependency;
-    };
     try {
       await withDeadline(
         async (signal) => {
-          const context: PluginContext = {
-            pluginId: plugin.id,
-            pluginOrder: this.definitions.indexOf(plugin),
-            scope: this.kind,
-            scopeId: this.id,
-            config: immutable(plugin.config),
-            signal,
-            state: this.stateStore.forPlugin(plugin, assertActive),
-            get: <T>(service: ServiceToken<T>): T => {
-              assertActive();
-              const dependency = declared(service, false);
-              const binding = this.find(service, dependency.version ?? dependency.service.version);
-              if (!binding) throw new Error(`Dependency ${service.id} is not ready for ${plugin.id}`);
-              return binding.value as T;
-            },
-            optional: <T>(service: ServiceToken<T>): T | undefined => {
-              assertActive();
-              const dependency = declared(service, true);
-              return this.find(service, dependency.version ?? dependency.service.version)?.value as T | undefined;
-            },
-            provide: <T>(service: ServiceToken<T>, value: T): void => {
-              assertActive();
-              const token = (plugin.provides ?? []).find((candidate) => candidate.id === service.id);
-              if (!token || token !== service)
-                throw new Error(`Plugin ${plugin.id} did not declare provided service ${service.id}`);
-              if (this.services.has(service.id)) throw new Error(`Service ${service.id} is already registered`);
-              if (value === undefined || value === null)
-                throw new Error(`Service ${service.id} must provide an instance`);
-              this.services.set(service.id, { service, value });
-              instance.disposers.push(() => {
-                this.services.delete(service.id);
-              });
-            },
-            on: (hook, handler, options = {}): Disposer => {
-              assertActive();
-              const canonical = this.resolveHook(hook, hook.kind);
-              const failure = options.failure ?? canonical.failure;
-              if (canonical.kind === "transform" && failure === "isolate")
-                throw new Error(`Transformation hook ${hook.name} cannot isolate failures`);
-              if (failure === "isolate" && !this.options.onHookError)
-                throw new Error(`Hook ${hook.name} isolation requires onHookError`);
-              const unsubscribe = this.registry.add(
-                plugin.id,
-                this.definitions.indexOf(plugin),
-                hook,
-                handler,
-                options,
-                AbortSignal.any([this.signal, instance.controller.signal]),
-              );
-              instance.disposers.push(unsubscribe);
-              return unsubscribe;
-            },
-            defer: (cleanup): void => {
-              if (typeof cleanup !== "function") throw new TypeError(`Plugin ${plugin.id} cleanup must be a function`);
-              instance.disposers.push(cleanup);
-            },
-          };
+          const context = createPluginContext(instance, signal, {
+            kind: this.kind,
+            id: this.id,
+            stateStore: this.stateStore,
+            services: this.services,
+            registry: this.registry,
+            hookDispatcher: this.hookDispatcher,
+            canReportHookError: this.options.onHookError !== undefined,
+            lifetime: () => this.signal,
+            pluginOrder: () => this.definitions.indexOf(plugin),
+            find: (service, version) => this.find(service, version),
+          });
           const dispose = await plugin.setup(context);
           if (dispose !== undefined && typeof dispose !== "function")
             throw new TypeError(`Plugin ${plugin.id} setup must return a cleanup function or undefined`);
@@ -469,7 +331,7 @@ export class PluginHost implements HookDispatcher {
           instance.controller.signal,
           ...(this.initializationSignal ? [this.initializationSignal] : []),
         ]),
-        this.options.timeoutMs!,
+        this.options.timeoutMs,
         `Plugin ${plugin.id} setup`,
         (task, cancel) => this.track(task, cancel),
       );
@@ -514,13 +376,6 @@ export class PluginHost implements HookDispatcher {
   private handlers(name: string) {
     for (const scope of this.chain()) scope.assertReady();
     return orderHandlers(this.chain().flatMap((scope) => scope.registry.forHook(name)));
-  }
-
-  private resolveHook<T>(hook: HookDefinition<T>, kind: "transform" | "observe"): HookDefinition<unknown> {
-    const canonical = this.hooks.get(hook.name);
-    if (!canonical || canonical.kind !== kind || hook.kind !== kind)
-      throw new Error(`Hook ${hook.name} is unavailable as ${kind}`);
-    return canonical;
   }
 
   private assertReady(): void {
@@ -574,71 +429,50 @@ export class PluginHost implements HookDispatcher {
   }
 
   private prepareChange(next: readonly AnyPlugin[]) {
-    const plugins = next.map((plugin) => {
-      const ancestor = this.definitions.find(
-        (previous) => previous.id === plugin.id && scopeIndex(pluginScope(previous)) < scopeIndex(this.kind),
-      );
-      return ancestor && pluginSource(ancestor) === pluginSource(plugin) ? ancestor : snapshotPlugin(plugin);
+    const plugins = preparePluginDefinitions(next, this.definitions, this.kind, this.id);
+    return this.descendants().map((scope) => {
+      const ordered = validateGraph(plugins, scope.bindingTemplates, this.options.hooks);
+      return {
+        get closed() {
+          return scope.closed;
+        },
+        setChanging: (changing: boolean) => {
+          scope.changing = changing;
+        },
+        pauseWrites: () => scope.stateStore.pauseWrites(),
+        writesSettled: () => scope.stateStore.settled(),
+        waitForClose: () => scope.closeResult,
+        stop: () => scope.stop(),
+        start: () => {
+          scope.definitions = plugins;
+          scope.ordered = ordered;
+          return scope.start();
+        },
+      };
     });
-    const descendants = this.descendants();
-    const changedParents = new Set(plugins.filter((plugin) => scopeIndex(pluginScope(plugin)) < scopeIndex(this.kind)));
-    const previousParents = this.definitions.filter(
-      (plugin) => scopeIndex(pluginScope(plugin)) < scopeIndex(this.kind),
-    );
-    if (
-      previousParents.length !== changedParents.size ||
-      previousParents.some((plugin) => !changedParents.has(plugin))
-    ) {
-      throw new Error(`Scope ${this.id} cannot change ancestor plugins`);
-    }
-    const graphs = new Map(
-      descendants.map((scope) => [scope, validateGraph(plugins, scope.bindingTemplates, this.options.hooks ?? [])]),
-    );
-    return { plugins, descendants, graphs };
+  }
+
+  private get changeQueue(): AsyncStateSerializer {
+    return this.parent?.changeQueue ?? this.changes;
   }
 
   private enqueueChange(create: () => readonly AnyPlugin[], options: PluginChangeOptions): Promise<void> {
     if (this.closed) throw new Error(`Plugin scope ${this.id} is closed`);
     this.signal.throwIfAborted();
     this.changeCount++;
-    const root = this.chain()[0]!;
-    const operation = root.changes.run(async () => {
-      if (this.closed) throw new Error(`Plugin scope ${this.id} is closed`);
-      const { plugins, descendants, graphs } = this.prepareChange(create());
-      for (const scope of descendants) scope.changing = true;
-      try {
-        if (options.cancelActive) await this.cancelActive();
-        await this.idle();
-        for (const scope of descendants) scope.stateStore.pauseWrites();
-        await Promise.all(descendants.map((scope) => scope.stateStore.settled()));
+    const operation = this.changeQueue.run(() => {
+      const assertOpen = () => {
         if (this.closed) throw new Error(`Plugin scope ${this.id} is closed`);
-        for (const scope of [...descendants].reverse()) {
-          if (scope.closed) await scope.closeResult;
-        }
-        const remaining = descendants.filter((scope) => !scope.closed);
-        for (const scope of [...remaining].reverse()) await scope.stop();
-        for (const scope of remaining) {
-          scope.definitions = plugins;
-          scope.ordered = graphs.get(scope)!;
-          await scope.start();
-        }
-      } catch (error) {
-        const cleanupErrors: unknown[] = [];
-        for (const scope of [...descendants].reverse()) {
-          try {
-            await scope.stop();
-          } catch (cleanup) {
-            cleanupErrors.push(cleanup);
-          }
-        }
-        if (cleanupErrors.length)
-          throw new AggregateError([error, ...cleanupErrors], "Plugin replacement and cleanup failed", {
-            cause: error,
-          });
-        throw error;
-      } finally {
-        for (const scope of descendants) scope.changing = false;
-      }
+      };
+      assertOpen();
+      return replacePluginScopes(
+        this.prepareChange(create()),
+        async () => {
+          if (options.cancelActive) await this.cancelActive();
+          await this.idle();
+        },
+        assertOpen,
+      );
     });
     return operation.finally(() => {
       this.changeCount--;

@@ -21,12 +21,12 @@ import type { PermissionToolExecutor } from "../permissions/index.js";
 import type { Session, SessionRuntimeInfo } from "../session/index.js";
 import type { ContextOptions } from "../services/index.js";
 import { SKILL_STATE_KEY } from "../skills/index.js";
-import type { AgentApplicationOptions } from "./application.js";
+import type { AgentApplicationSettings } from "./options.js";
 import { applicationHooks } from "./hooks.js";
 import { applicationServices } from "./plugins.js";
 
 export function assembleRuntime(
-  options: AgentApplicationOptions,
+  options: AgentApplicationSettings,
   sessionId: string,
   sessionScope: Awaited<ReturnType<PluginHost["createScope"]>>,
   hooks: HookDispatcher,

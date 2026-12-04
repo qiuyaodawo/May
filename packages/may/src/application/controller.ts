@@ -18,10 +18,10 @@ import type {
   SessionSteeringInput,
   SessionBranchPosition,
   SessionBranchNode,
+  SessionSummary,
 } from "../session/index.js";
-import type { SessionSummary } from "../session/catalog.js";
 import type { AnyPlugin } from "../plugin/index.js";
-import type { PluginUpdateOptions } from "./plugins.js";
+import type { AgentWorkspaceForkOptions, PluginUpdateOptions } from "./options.js";
 
 import type { AgentApplicationEvent, AgentRun, AgentWorkspaceEvent } from "./events.js";
 
@@ -82,11 +82,7 @@ export interface AgentWorkspaceController<
   /** Optional read-only history access; must not activate or repair the session. */
   readSessionHistory?(sessionId: string): Promise<readonly SessionEvent[]>;
   readSessionBranchTree?(): Promise<readonly SessionBranchNode[]>;
-  forkSession?(
-    sourceId: string,
-    positionSeq: number,
-    options?: import("./workspace.js").AgentWorkspaceForkOptions,
-  ): Promise<string>;
+  forkSession?(sourceId: string, positionSeq: number, options?: AgentWorkspaceForkOptions): Promise<string>;
   newSession(): Promise<string>;
   resumeSession(sessionId: string): Promise<void>;
   renameSession(sessionId: string, title: string): Promise<void>;

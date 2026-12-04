@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
-import { omitUndefined } from "../core/index.js";
+import { AsyncStateSerializer, omitUndefined } from "../core/index.js";
 import { hasErrorCode, writeFileDurable } from "../storage/index.js";
 import { join, resolve } from "node:path";
 
@@ -67,7 +67,7 @@ export class InMemorySessionCatalog implements SessionCatalog {
 export class FileSessionCatalog implements SessionCatalog {
   readonly path: string;
 
-  private tail: Promise<void> = Promise.resolve();
+  private readonly operations = new AsyncStateSerializer();
   private readonly operationsDirectory: string;
   private operationClock = 0;
 
@@ -95,7 +95,7 @@ export class FileSessionCatalog implements SessionCatalog {
   }
 
   async list(workspace: string): Promise<readonly SessionSummary[]> {
-    await this.tail;
+    await this.operations.idle();
     return sortSessions((await this.readNow()).filter((item) => sameWorkspace(item.workspace, workspace)));
   }
 
@@ -130,12 +130,7 @@ export class FileSessionCatalog implements SessionCatalog {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(operation);
-    this.tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    return this.operations.run(operation);
   }
 
   private async readNow(): Promise<SessionSummary[]> {

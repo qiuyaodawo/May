@@ -6,6 +6,21 @@ export type MediaSource =
   { type: "url"; url: string } | { type: "base64"; mediaType: string; data: string } | { type: "file"; fileId: string };
 
 /** @experimental */
+export interface ImageData {
+  readonly data: Uint8Array;
+  readonly mediaType: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** @experimental */
+export interface MediaCapabilities {
+  readonly images: boolean;
+  readonly maxImageBytes: number;
+  readonly mediaTypes: readonly string[];
+}
+
+/** @experimental */
 export interface Citation {
   readonly type: "url";
   readonly url: string;
@@ -111,8 +126,8 @@ export type Message = SystemMessage | UserMessage | AssistantMessage | ToolMessa
  */
 export function pendingServerToolInteractionIndex(messages: readonly Message[]): number | undefined {
   for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!;
-    if (message.role !== "assistant") continue;
+    const message = messages[index];
+    if (message?.role !== "assistant") continue;
     return message.continuation !== undefined || message.serverToolCalls?.some((call) => call.status === "pending")
       ? index
       : undefined;

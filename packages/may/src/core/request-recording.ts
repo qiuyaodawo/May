@@ -1,44 +1,19 @@
 import type { Model, ModelRequest, ModelEvent } from "./model.js";
+import type {
+  ModelRequestRecord,
+  ModelRequestObservation,
+  ModelRequestRecorder,
+  ModelRequestSink,
+} from "./model-request.js";
 import { RunCheckpointError } from "./errors.js";
 import { omitUndefined } from "./omit-undefined.js";
 
-/** @experimental */
-export interface ModelRequestRecord {
-  readonly version: 1;
-  readonly adapter: string;
-  readonly purpose: "generation" | "compaction";
-  readonly request: ModelRequest;
-  readonly body?: unknown;
-  readonly endpoint?: string;
-  readonly protocol?: Readonly<Record<string, string>>;
-  readonly omittedPaths?: readonly string[];
-  readonly externalResourcePaths?: readonly string[];
-}
-
-/** @experimental */
-export type ModelRequestObservation =
-  | { readonly type: "prepared"; readonly record: ModelRequestRecord }
-  | { readonly type: "started" }
-  | { readonly type: "completed"; readonly durationMs: number; readonly usage?: import("./types.js").Usage }
-  | {
-      readonly type: "failed";
-      readonly cancelled: boolean;
-      readonly errorName: string;
-      readonly durationMs: number;
-      readonly httpStatus?: number;
-    };
-
-/** @experimental */
-export type ModelRequestRecorder = (event: ModelRequestObservation) => Promise<void>;
-
-/** @experimental */
-export type ModelRequestSink = (
-  event: ModelRequestObservation & {
-    readonly runId: string;
-    readonly step: number;
-    readonly modelCallId: string;
-  },
-) => Promise<void>;
+export type {
+  ModelRequestRecord,
+  ModelRequestObservation,
+  ModelRequestRecorder,
+  ModelRequestSink,
+} from "./model-request.js";
 
 /** 在发送请求前等待记录完成，执行时使用同一份序列化内容。
  * @experimental
@@ -200,6 +175,7 @@ export function withModelRequestRecording(model: Model, sink: ModelRequestSink):
       }
     };
   };
+  const { contextCompactor } = model;
   return {
     supportsRequestRecording: true,
     get configuration() {
@@ -224,13 +200,13 @@ export function withModelRequestRecording(model: Model, sink: ModelRequestSink):
         recordRequest: options.recordRequest ?? recorder(options.runId, options.step, options.purpose),
       });
     },
-    ...(model.contextCompactor === undefined
+    ...(contextCompactor === undefined
       ? {}
       : {
           contextCompactor: {
-            name: model.contextCompactor.name,
+            name: contextCompactor.name,
             compact(snapshot, options) {
-              return model.contextCompactor!.compact(snapshot, {
+              return contextCompactor.compact(snapshot, {
                 ...options,
                 recordRequest: options.recordRequest ?? recorder(options.runId, options.step, "compaction"),
               });

@@ -4,7 +4,7 @@ import { createModelPlugin } from "../services/models.js";
 import { createContextPlugin, createToolsPlugin } from "../services/runtime.js";
 import { createPermissionPlugin } from "../services/permissions.js";
 import { createSkillsPlugin } from "../services/skills.js";
-import type { AgentApplicationOptions } from "./application.js";
+import type { AgentApplicationSettings } from "./options.js";
 import type { createApplicationAccess } from "./plugin-access.js";
 import {
   applicationServices,
@@ -15,10 +15,11 @@ import {
 
 export function composeApplicationPlugins(
   plugins: readonly AnyPlugin[],
-  options: AgentApplicationOptions,
+  options: AgentApplicationSettings,
   access: ReturnType<typeof createApplicationAccess>,
   instructions: () => string,
 ): readonly AnyPlugin[] {
+  const { model, permissionPolicy, contextFactory, skills } = options;
   const composition: AnyPlugin[] = [...plugins];
   const provided = (service: ServiceToken) =>
     composition.some((plugin) =>
@@ -37,9 +38,8 @@ export function composeApplicationPlugins(
   composition.push(valuePlugin(applicationServices.execution, access.execution));
   composition.push(valuePlugin(applicationServices.history, access.history));
   composition.push(valuePlugin(applicationServices.state, access.state));
-  if (options.model !== undefined) composition.push(createModelPlugin({ create: () => options.model! }));
-  if (options.permissionPolicy !== undefined)
-    composition.push(createPermissionPlugin({ create: () => options.permissionPolicy! }));
+  if (model !== undefined) composition.push(createModelPlugin({ create: () => model }));
+  if (permissionPolicy !== undefined) composition.push(createPermissionPlugin({ create: () => permissionPolicy }));
   else if (!provided(applicationServices.permissionPolicy))
     composition.push(
       createPermissionPlugin({
@@ -48,10 +48,10 @@ export function composeApplicationPlugins(
         },
       }),
     );
-  if (options.contextFactory !== undefined || !provided(applicationServices.contextFactory)) {
+  if (contextFactory !== undefined || !provided(applicationServices.contextFactory)) {
     composition.push(
       createContextPlugin({
-        ...(options.contextFactory === undefined ? {} : { create: () => options.contextFactory! }),
+        ...(contextFactory === undefined ? {} : { create: () => contextFactory }),
       }),
     );
   }
@@ -80,7 +80,7 @@ export function composeApplicationPlugins(
   if (options.toolScheduler !== undefined)
     composition.push(valuePlugin(applicationServices.toolScheduler, options.toolScheduler));
   if (options.tracer !== undefined) composition.push(valuePlugin(applicationServices.tracer, options.tracer));
-  if (options.skills !== undefined) composition.push(createSkillsPlugin({ create: () => options.skills! }));
+  if (skills !== undefined) composition.push(createSkillsPlugin({ create: () => skills }));
   if (options.tools !== undefined || options.toolSource !== undefined) {
     const tools = new ToolRegistry(options.tools);
     composition.push(

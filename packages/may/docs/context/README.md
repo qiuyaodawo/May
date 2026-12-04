@@ -136,7 +136,7 @@ For a tool-free summarizer backed by any May `Model`, use the reusable adapter
 and keep prompt policy in the application:
 
 ```ts
-import { createModelContextSummarizer } from "@sortedyuan/may/context/model-summarizer";
+import { createModelContextSummarizer } from "@sortedyuan/may/context";
 
 const summarizer = createModelContextSummarizer(model, {
   instructions: "Return a concise continuation summary.",

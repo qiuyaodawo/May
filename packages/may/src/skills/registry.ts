@@ -46,9 +46,10 @@ export interface SkillRoot {
 /** @experimental */
 export function parseSkill(source: string, directoryName?: string): SkillMetadata & { body: string } {
   if (Buffer.byteLength(source, "utf8") > MAX_SKILL_BYTES) throw new Error("SKILL.md exceeds 64 KiB");
-  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/u.exec(source);
-  if (!match) throw new Error("SKILL.md requires YAML frontmatter delimited by ---");
-  const document = parseDocument(match[1]!, { uniqueKeys: true, stringKeys: true });
+  const [, frontmatter, instructions] = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/u.exec(source) ?? [];
+  if (frontmatter === undefined || instructions === undefined)
+    throw new Error("SKILL.md requires YAML frontmatter delimited by ---");
+  const document = parseDocument(frontmatter, { uniqueKeys: true, stringKeys: true });
   if (document.errors.length || document.warnings.length)
     throw new Error("Invalid skill YAML: " + (document.errors[0]?.message ?? document.warnings[0]?.message));
   const data: unknown = document.toJS({ maxAliasCount: 0 });
@@ -58,7 +59,7 @@ export function parseSkill(source: string, directoryName?: string): SkillMetadat
     throw new Error("Skill name must use lowercase letters, digits and single hyphens");
   if (directoryName !== undefined && name !== directoryName) throw new Error("Skill name must match its directory");
   const description = requiredString(data.description, "description", 1024);
-  const body = match[2]!.trim();
+  const body = instructions.trim();
   if (body === "") throw new Error("Skill instructions must not be empty");
   let metadata: Record<string, string> | undefined;
   if (data.metadata !== undefined) {

@@ -2,7 +2,7 @@ import { AsyncStateSerializer, omitUndefined, RUNTIME_HOOKS } from "../core/inde
 import type { ContextController } from "../context/index.js";
 import { PluginHost, type AnyPlugin } from "../plugin/index.js";
 import type { Session } from "../session/index.js";
-import type { AgentApplicationOptions } from "./application.js";
+import type { AgentApplicationSettings, PluginUpdateOptions } from "./options.js";
 import { createApplicationAccess } from "./plugin-access.js";
 import { composeApplicationPlugins } from "./plugin-composition.js";
 import { APPLICATION_HOOKS, applicationHooks } from "./hooks.js";
@@ -12,11 +12,10 @@ import {
   PLUGIN_STATE_KEY,
   readApplicationPluginState,
   type ApplicationPluginState,
-  type PluginUpdateOptions,
 } from "./plugins.js";
 
 export async function openApplicationPlugins(
-  options: AgentApplicationOptions,
+  options: AgentApplicationSettings,
   sessionId: string,
   resolveApplication: Parameters<typeof createApplicationAccess>[0],
   historySource: () => Session | undefined,

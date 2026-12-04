@@ -69,10 +69,11 @@ export class SessionHistoryReader {
 
     const events = selected.slice(0, normalized.limit);
     const hasMore = selected.length > events.length;
+    const last = events.at(-1);
     return {
       events,
       hasMore,
-      ...(hasMore && events.length > 0 ? { nextSeq: events[events.length - 1]!.seq } : {}),
+      ...(hasMore && last ? { nextSeq: last.seq } : {}),
     };
   }
 

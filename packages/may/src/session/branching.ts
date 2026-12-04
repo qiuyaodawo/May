@@ -1,6 +1,6 @@
 import type { UserMessage } from "../core/index.js";
 import type { SessionEvent, SessionEventPayload } from "./events.js";
-import type { SessionForkOptions } from "./session.js";
+import type { SessionForkOptions } from "./types.js";
 
 export function appendForkHistory(
   source: readonly SessionEvent[],

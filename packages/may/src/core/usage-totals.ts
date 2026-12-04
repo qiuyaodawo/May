@@ -56,7 +56,12 @@ export function resolveUsageTotals(usage?: Usage): UsageTotals {
     throw new RangeError("Usage total exceeds a safe integer");
   if (totalTokens !== undefined && !Number.isSafeInteger(totalTokens))
     throw new RangeError("Usage total exceeds a safe integer");
-  if (usage.totalTokens !== undefined && components !== undefined && totalTokens! < components)
+  if (
+    usage.totalTokens !== undefined &&
+    components !== undefined &&
+    totalTokens !== undefined &&
+    totalTokens < components
+  )
     throw new RangeError("Usage totalTokens is smaller than its included components");
   return omitUndefined({ totalTokens, complete: missing.length === 0, missingReasons: missing });
 }
@@ -152,7 +157,8 @@ function validateUsage(usage: Usage): void {
     "cachedWriteTokens",
     "reasoningTokens",
   ] as const) {
-    if (usage[field] !== undefined && (!Number.isSafeInteger(usage[field]) || usage[field]! < 0))
+    const count = usage[field];
+    if (count !== undefined && (!Number.isSafeInteger(count) || count < 0))
       throw new RangeError(`usage.${field} must be a non-negative safe integer`);
   }
   if (usage.tokenRelations !== undefined) {
@@ -166,18 +172,14 @@ function validateUsage(usage: Usage): void {
     }
     for (const [field, key] of detailFields) {
       const relation = usage.tokenRelations[key];
-      if (
-        usage[field] !== undefined &&
-        relation === "input" &&
-        usage.inputTokens !== undefined &&
-        usage[field]! > usage.inputTokens
-      )
+      const count = usage[field];
+      if (count !== undefined && relation === "input" && usage.inputTokens !== undefined && count > usage.inputTokens)
         throw new RangeError(`${field} exceeds inputTokens`);
       if (
-        usage[field] !== undefined &&
+        count !== undefined &&
         relation === "output" &&
         usage.outputTokens !== undefined &&
-        usage[field]! > usage.outputTokens
+        count > usage.outputTokens
       )
         throw new RangeError(`${field} exceeds outputTokens`);
     }

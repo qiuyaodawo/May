@@ -1,7 +1,7 @@
 import type { ContextSnapshot, Message, ModelContextCompactor } from "../core/index.js";
-import { pendingServerToolInteractionIndex } from "../core/index.js";
+import { MayError, pendingServerToolInteractionIndex } from "../core/index.js";
 
-import type { ContextInspection } from "./controller.js";
+import type { ContextInspection } from "./inspection.js";
 
 /** @experimental */
 export interface ContextCompactionStrategy {
@@ -58,20 +58,25 @@ export interface ContextCompactionFailure {
 export type ContextCompactionFailureSink = (failure: ContextCompactionFailure) => void | Promise<void>;
 
 /** @experimental */
-export class ContextCompactionExhaustedError extends Error {
+export class ContextCompactionExhaustedError extends MayError<"CONTEXT_COMPACTION_EXHAUSTED"> {
   readonly inspection: ContextInspection;
   readonly failures: readonly ContextCompactionFailure[];
 
-  constructor(inspection: ContextInspection, failures: readonly ContextCompactionFailure[] = []) {
+  constructor(
+    inspection: ContextInspection,
+    failures: readonly ContextCompactionFailure[] = [],
+    options?: ErrorOptions,
+  ) {
     const threshold =
       inspection.compactTriggerTokens === undefined
         ? "the configured threshold"
         : `the ~${inspection.compactTriggerTokens}-token threshold`;
     super(
+      "CONTEXT_COMPACTION_EXHAUSTED",
       `Automatic context compaction exhausted all strategies; ` +
         `context remains at ~${inspection.effectiveTokens} tokens at or above ${threshold}`,
+      options,
     );
-    this.name = "ContextCompactionExhaustedError";
     this.inspection = inspection;
     this.failures = [...failures];
   }

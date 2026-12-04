@@ -10,7 +10,7 @@ import {
   SessionHistoryReader,
   requestValueId,
 } from "@sortedyuan/may/session";
-import { FileSessionCatalog, InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog, InMemorySessionCatalog } from "@sortedyuan/may/session";
 import {
   createSessionHistoryRetrievalTools,
   createSessionHistoryTool,

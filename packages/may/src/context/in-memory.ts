@@ -1,12 +1,15 @@
-import { jsonEqual, omitUndefined } from "../core/index.js";
+import {
+  hasPendingServerToolInteraction,
+  jsonEqual,
+  omitUndefined,
+  trackUnresolvedClientToolCalls,
+} from "../core/index.js";
 import type { Context, ContextSnapshot, Message, SnapshotOptions } from "../core/index.js";
 
 import { SnapshotContextController } from "./controller.js";
 import { PruneOldToolResultsStrategy } from "./prune-old-tool-results.js";
 import type { ContextFactory, ContextFactoryOptions, ManagedContext } from "./factory.js";
 import { IncrementalInstructionTracker, isInstructionDelta } from "./incremental-instructions.js";
-import { hasUnresolvedClientToolCalls } from "../internal/unresolved-tool-calls.js";
-import { hasPendingServerToolInteraction } from "../core/index.js";
 
 /** @experimental */
 export class InMemoryContextFactory implements ContextFactory {
@@ -108,7 +111,7 @@ class ReplaceableInMemoryContext implements Context {
   }
 
   canAppendInstructionDelta(): boolean {
-    return !hasUnresolvedClientToolCalls(this.messages) && !hasPendingServerToolInteraction(this.messages);
+    return trackUnresolvedClientToolCalls(this.messages).size === 0 && !hasPendingServerToolInteraction(this.messages);
   }
 
   replaceMessages(messages: readonly Message[], expectedMessages: readonly Message[]): boolean {

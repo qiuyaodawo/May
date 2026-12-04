@@ -22,29 +22,34 @@ async function openApplication(t, automatic, completion) {
   const strategy = new PruneOldToolResultsStrategy({ keepRecentToolResults: 0, minimumResultBytes: 1 });
   let context;
   const options = {
-    sessionId: `verification-${crypto.randomUUID()}`,
-    store,
-    model: new OpenAIResponsesModel({
-      apiKey: "context-verification-local-only",
-      model: "context-verification-local-only",
-    }),
-    contextBudget: { contextWindowTokens: 1000, compactTriggerRatio: 0.5 },
-    compactionStrategy: strategy,
-    ...(automatic ? { autoCompactionStrategies: [strategy] } : {}),
-    plugins: [
-      createRuntimePlugin((input) => {
-        context = input.context;
-        return new May(input);
+    session: { store, sessionId: `verification-${crypto.randomUUID()}` },
+    runtime: {
+      model: new OpenAIResponsesModel({
+        apiKey: "context-verification-local-only",
+        model: "context-verification-local-only",
       }),
-      definePlugin({
-        id: "verification.compaction-notification",
-        version: "1.0.0",
-        requiresHooks: [applicationHooks.compactionCompleted],
-        setup(pluginContext) {
-          pluginContext.on(applicationHooks.compactionCompleted, completion);
-        },
-      }),
-    ],
+    },
+    context: {
+      contextBudget: { contextWindowTokens: 1000, compactTriggerRatio: 0.5 },
+      compactionStrategy: strategy,
+      ...(automatic ? { autoCompactionStrategies: [strategy] } : {}),
+    },
+    plugins: {
+      items: [
+        createRuntimePlugin((input) => {
+          context = input.context;
+          return new May(input);
+        }),
+        definePlugin({
+          id: "verification.compaction-notification",
+          version: "1.0.0",
+          requiresHooks: [applicationHooks.compactionCompleted],
+          setup(pluginContext) {
+            pluginContext.on(applicationHooks.compactionCompleted, completion);
+          },
+        }),
+      ],
+    },
   };
   application = await AgentApplication.open(options);
   await context.append([
@@ -86,7 +91,7 @@ for (const automatic of [false, true]) {
     assert.equal(saved.messages.at(-1).content[0].type, "text");
     assert.match(saved.messages.at(-1).content[0].text, /tool result pruned/u);
     await application.close();
-    const resumed = await AgentApplication.open({ ...options, resume: true });
+    const resumed = await AgentApplication.open({ ...options, session: { ...options.session, resume: true } });
     try {
       assert.deepEqual(await resumed.inspectContext(), after);
     } finally {

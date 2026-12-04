@@ -2,13 +2,13 @@ import { omitUndefined, type AgentRuntime, type Message, type HookDispatcher } f
 import type { PermissionToolExecutor } from "../permissions/index.js";
 import { Session, type SessionRuntimeInfo } from "../session/index.js";
 import { SKILL_STATE_KEY } from "../skills/index.js";
-import type { AgentApplicationOptions } from "./application.js";
+import type { AgentApplicationSettings } from "./options.js";
 import { applicationHooks } from "./hooks.js";
 import { PLUGIN_STATE_KEY } from "./plugins.js";
 import { resumeSession } from "./session-navigation.js";
 
 export async function openApplicationSession(
-  options: AgentApplicationOptions,
+  options: AgentApplicationSettings,
   sessionId: string,
   transformForkState: (key: string, value: unknown) => unknown,
   createRuntime: (messages?: Message[], info?: SessionRuntimeInfo) => Promise<AgentRuntime>,
@@ -52,7 +52,7 @@ export async function openApplicationSession(
         });
 }
 
-export async function validateOpenedSession(options: AgentApplicationOptions, session: Session): Promise<void> {
+export async function validateOpenedSession(options: AgentApplicationSettings, session: Session): Promise<void> {
   try {
     await options.validateSession?.(session.metadata);
   } catch (error) {

@@ -6,7 +6,7 @@ import { AsyncStateSerializer } from "@sortedyuan/may/core";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createTestDirectory } from "@sortedyuan/test-support";
-import { FileSessionCatalog, InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog, InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
 
 function assistant(text) {
@@ -24,24 +24,28 @@ test("close during input persistence cancels the acquired run", async () => {
   const backing = new InMemorySessionStore();
   let modelCalls = 0;
   const app = await AgentApplication.open({
-    requestRecording: "off",
-    store: {
-      read: (id) => backing.read(id),
-      async append(event) {
-        if (event.type === "input.submitted") {
-          entered();
-          await pending;
-        }
-        await backing.append(event);
+    tracing: { requestRecording: "off" },
+    session: {
+      store: {
+        read: (id) => backing.read(id),
+        async append(event) {
+          if (event.type === "input.submitted") {
+            entered();
+            await pending;
+          }
+          await backing.append(event);
+        },
       },
     },
-    model: {
-      async *stream() {
-        modelCalls++;
-        yield { type: "response.completed", message: assistant("unexpected") };
+    runtime: {
+      model: {
+        async *stream() {
+          modelCalls++;
+          yield { type: "response.completed", message: assistant("unexpected") };
+        },
       },
     },
-    permissionPolicy: () => "allow",
+    permissions: { permissionPolicy: () => "allow" },
   });
   const submitting = app.submit({ input: "hi" });
   await inputWritten;
@@ -66,12 +70,10 @@ test("AgentApplication owns durable run, retry, and event lifecycles", async () 
   };
   const store = new InMemorySessionStore();
   const application = await AgentApplication.open({
-    requestRecording: "off",
-    model,
-    store,
-    instructions: "Answer briefly.",
-    permissionPolicy: () => "allow",
-    sessionHistory: {},
+    tracing: { requestRecording: "off" },
+    session: { store, sessionHistory: {} },
+    runtime: { model, instructions: "Answer briefly." },
+    permissions: { permissionPolicy: () => "allow" },
   });
   const events = [];
   const relay = (async () => {
@@ -108,13 +110,10 @@ test("AgentWorkspace records summaries and serializes session replacement", asyn
   };
   const openApplication = ({ sessionId, resume }) =>
     AgentApplication.open({
-      requestRecording: "off",
-      model,
-      store,
-      permissionPolicy: () => "allow",
-      metadata: { workspace: "/work" },
-      ...(sessionId === undefined ? {} : { sessionId }),
-      ...(resume ? { resume: true } : {}),
+      tracing: { requestRecording: "off" },
+      runtime: { model },
+      permissions: { permissionPolicy: () => "allow" },
+      session: { store, sessionId, resume, metadata: { workspace: "/work" } },
     });
   const workspace = await AgentWorkspace.open({
     workspace: "/work",
@@ -158,24 +157,28 @@ test("AgentApplication persists presentation metadata before approval", async ()
     },
   };
   const application = await AgentApplication.open({
-    requestRecording: "off",
-    model,
-    store: new InMemorySessionStore(),
-    tools: [
-      {
-        name: "change",
-        description: "Change a value",
-        inputSchema: { type: "object" },
-        parse: (input) => input,
-        execute: async () => ({ changed: true }),
-      },
-    ],
-    permissionPolicy: () => ({ decision: "ask", grantKey: "change" }),
-    createToolPresentation: () => ({
-      kind: "example.change",
-      version: 1,
-      data: { preview: "1 -> 2" },
-    }),
+    tracing: { requestRecording: "off" },
+    session: { store: new InMemorySessionStore() },
+    runtime: {
+      model,
+      tools: [
+        {
+          name: "change",
+          description: "Change a value",
+          inputSchema: { type: "object" },
+          parse: (input) => input,
+          execute: async () => ({ changed: true }),
+        },
+      ],
+    },
+    permissions: {
+      permissionPolicy: () => ({ decision: "ask", grantKey: "change" }),
+      createToolPresentation: () => ({
+        kind: "example.change",
+        version: 1,
+        data: { preview: "1 -> 2" },
+      }),
+    },
   });
   const seen = [];
   const relay = (async () => {
@@ -229,16 +232,16 @@ test("AgentWorkspace rejects input without starting a Run when the session catal
     catalog: new FileSessionCatalog(catalogPath),
     openApplication: ({ sessionId, resume }) =>
       AgentApplication.open({
-        requestRecording: "off",
-        model: {
-          async *stream() {
-            yield { type: "response.completed", message: assistant("unexpected") };
+        tracing: { requestRecording: "off" },
+        runtime: {
+          model: {
+            async *stream() {
+              yield { type: "response.completed", message: assistant("unexpected") };
+            },
           },
         },
-        store,
-        permissionPolicy: () => "allow",
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(resume ? { resume: true } : {}),
+        session: { store, sessionId, resume },
+        permissions: { permissionPolicy: () => "allow" },
       }),
   });
   t.after(() => workspace.close());

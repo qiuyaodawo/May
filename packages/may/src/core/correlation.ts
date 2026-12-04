@@ -27,17 +27,21 @@ export function validateTelemetryCorrelation(value: unknown): TelemetryCorrelati
   ) {
     throw new TypeError("Unsupported telemetry correlation format");
   }
+  const identities: Partial<Record<(typeof keys)[number], string>> = {};
   for (const key of keys) {
+    const identity = input[key];
+    if (identity === undefined) continue;
     if (
-      input[key] !== undefined &&
-      (typeof input[key] !== "string" ||
-        input[key].length === 0 ||
-        input[key].length > 256 ||
-        /[\u0000-\u001f\u007f]/u.test(input[key]))
+      typeof identity !== "string" ||
+      !identity.length ||
+      identity.length > 256 ||
+      /[\u0000-\u001f\u007f]/u.test(identity)
     ) {
       throw new TypeError(`Invalid telemetry correlation ${key}`);
     }
+    identities[key] = identity;
   }
+  let trace: TraceContext | undefined;
   if (input.parent !== undefined) {
     if (!input.parent || typeof input.parent !== "object" || Array.isArray(input.parent))
       throw new TypeError("Invalid telemetry parent");
@@ -53,11 +57,9 @@ export function validateTelemetryCorrelation(value: unknown): TelemetryCorrelati
       (parent.sampled !== undefined && typeof parent.sampled !== "boolean")
     )
       throw new TypeError("Invalid telemetry parent identity");
+    trace = Object.freeze(omitUndefined({ traceId: parent.traceId, spanId: parent.spanId, sampled: parent.sampled }));
   }
-  return Object.freeze({
-    ...input,
-    ...(input.parent === undefined ? {} : { parent: Object.freeze({ ...(input.parent as TraceContext) }) }),
-  }) as unknown as TelemetryCorrelation;
+  return Object.freeze(omitUndefined({ version: 1 as const, ...identities, parent: trace }));
 }
 
 /** @experimental */

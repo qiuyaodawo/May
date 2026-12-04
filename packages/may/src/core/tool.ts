@@ -91,8 +91,8 @@ export function freezeToolInput<T>(input: T): T {
     visited.add(value);
     values.push(value);
     for (const key of Reflect.ownKeys(value)) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-      if ("value" in descriptor) visit(descriptor.value);
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor && "value" in descriptor) visit(descriptor.value);
     }
   };
   visit(input);

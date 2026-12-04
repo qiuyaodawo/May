@@ -76,10 +76,15 @@ export class StateStore {
       assertActive();
       if (!plugin.state) throw new Error(`Plugin ${plugin.id} did not declare persistent state`);
     };
+    const read = (): unknown => {
+      const entry = this.entries[plugin.id];
+      if (!entry) throw new Error(`Plugin ${plugin.id} has no initialized state`);
+      return structuredClone(entry.value);
+    };
     return {
       get: <T>(): T => {
         ensure();
-        return structuredClone(this.entries[plugin.id]!.value) as T;
+        return read() as T;
       },
       set: async (value) => {
         ensure();
@@ -94,7 +99,7 @@ export class StateStore {
         this.assertAcceptingWrites();
         await this.enqueue(async () => {
           ensure();
-          const value = await update(structuredClone(this.entries[plugin.id]!.value));
+          const value = await update(read());
           ensure();
           await this.write(plugin, value);
         });
@@ -111,11 +116,13 @@ export class StateStore {
   }
 
   private async write(plugin: AnyPlugin, value: unknown): Promise<void> {
+    const { state } = plugin;
+    if (!state) throw new Error(`Plugin ${plugin.id} did not declare persistent state`);
     validateJson(value, "Plugin state");
-    validateSchema(plugin.state!.schema, value, `Invalid state for ${plugin.id}`);
+    validateSchema(state.schema, value, `Invalid state for ${plugin.id}`);
     const record = {
       pluginVersion: plugin.version,
-      stateVersion: plugin.state!.version,
+      stateVersion: state.version,
       value: structuredClone(value),
     };
     const next = { ...this.entries, [plugin.id]: record };

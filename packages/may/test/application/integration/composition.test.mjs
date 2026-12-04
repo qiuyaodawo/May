@@ -8,7 +8,7 @@ import { createPermissionPlugin } from "@sortedyuan/may/services/permissions";
 import { createContextWrapperPlugin, createToolsPlugin } from "@sortedyuan/may/services/runtime";
 import { defineService } from "@sortedyuan/may/plugin";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { BasicTracer, InMemorySpanProcessor } from "@sortedyuan/observability";
 
@@ -143,20 +143,22 @@ test(
     let handle;
     await assert.rejects(
       AgentApplication.open({
-        model: await createModel(),
-        store: new InMemorySessionStore(),
-        plugins: [
-          {
-            id: "verification.early-access",
-            version: "1.0.0",
-            requires: [{ service: applicationServices.application }],
-            async setup(context) {
-              handle = await open(new URL("../../../../../README.md", import.meta.url), "r");
-              context.defer(() => handle.close());
-              context.get(applicationServices.application).get();
+        runtime: { model: await createModel() },
+        session: { store: new InMemorySessionStore() },
+        plugins: {
+          items: [
+            {
+              id: "verification.early-access",
+              version: "1.0.0",
+              requires: [{ service: applicationServices.application }],
+              async setup(context) {
+                handle = await open(new URL("../../../../../README.md", import.meta.url), "r");
+                context.defer(() => handle.close());
+                context.get(applicationServices.application).get();
+              },
             },
-          },
-        ],
+          ],
+        },
       }),
       (error) => error.cause?.message.includes("unavailable before application.created"),
     );
@@ -185,12 +187,14 @@ test(
     ];
     await assert.rejects(
       AgentApplication.open({
-        model: await createModel(),
-        store: new InMemorySessionStore(),
-        plugins: [
-          createToolsPlugin({ id: "verification.first", create }),
-          createToolsPlugin({ id: "verification.second", create }),
-        ],
+        runtime: { model: await createModel() },
+        session: { store: new InMemorySessionStore() },
+        plugins: {
+          items: [
+            createToolsPlugin({ id: "verification.first", create }),
+            createToolsPlugin({ id: "verification.second", create }),
+          ],
+        },
       }),
       /Duplicate tool name/,
     );
@@ -242,9 +246,9 @@ test(
       },
     });
     const app = await AgentApplication.open({
-      model: await createModel(),
-      store: new InMemorySessionStore(),
-      plugins: [observer("session"), observer("application")],
+      runtime: { model: await createModel() },
+      session: { store: new InMemorySessionStore() },
+      plugins: { items: [observer("session"), observer("application")] },
     });
     assert.deepEqual(calls, [
       "session:beforeCreate",
@@ -287,7 +291,11 @@ test(
         });
       },
     };
-    app = await AgentApplication.open({ model: await createModel(), store, plugins: [plugin] });
+    app = await AgentApplication.open({
+      runtime: { model: await createModel() },
+      session: { store },
+      plugins: { items: [plugin] },
+    });
     await app.close();
     const saved = (await store.read(app.sessionId)).find(
       (event) => event.type === "state.updated" && event.key === "verification.final",
@@ -306,15 +314,17 @@ test("actual Model metadata controls trace labels across plugin replacement", { 
   const info = { provider: selection.provider, model: selection.model };
   const fullInfo = { ...info, adapter: selection.adapter, profile: selection.profile };
   const app = await AgentApplication.open({
-    plugins: [createModelPlugin({ create: () => model, info: fullInfo })],
-    store: new InMemorySessionStore(),
-    tracer: new BasicTracer({ processor }),
-    traceAttributes: {
-      "may.model.provider": "obsolete",
-      "may.model.name": "obsolete",
-      "may.model.adapter": "obsolete",
-      "may.model.profile": "obsolete",
-      "verification.application": "preserved",
+    plugins: { items: [createModelPlugin({ create: () => model, info: fullInfo })] },
+    session: { store: new InMemorySessionStore() },
+    tracing: {
+      tracer: new BasicTracer({ processor }),
+      traceAttributes: {
+        "may.model.provider": "obsolete",
+        "may.model.name": "obsolete",
+        "may.model.adapter": "obsolete",
+        "may.model.profile": "obsolete",
+        "verification.application": "preserved",
+      },
     },
   });
   t.after(() => app.close());

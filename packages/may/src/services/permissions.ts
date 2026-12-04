@@ -16,7 +16,8 @@ export function createPermissionPlugin<C = unknown>(options: PermissionPluginOpt
     provides: [services.permissionPolicy],
     async setup(context) {
       const policy = await options.create(context);
-      if (options.dispose) context.defer(() => options.dispose!(policy));
+      const { dispose } = options;
+      if (dispose) context.defer(() => dispose.call(options, policy));
       if (typeof policy !== "function") throw new TypeError("Permission plugin must create a policy");
       context.provide(services.permissionPolicy, policy);
     },

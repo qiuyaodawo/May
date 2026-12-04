@@ -1,4 +1,5 @@
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from "@standard-schema/spec";
+import { MayError } from "./errors.js";
 import type { Tool } from "./tool.js";
 
 /** @experimental */
@@ -10,17 +11,21 @@ export type DefineToolOptions<I, O, R> = Omit<Tool<O, R>, "inputSchema" | "parse
 };
 
 /** @experimental */
-export class ToolInputValidationError extends Error {
-  constructor(readonly issues: readonly StandardSchemaV1.Issue[]) {
+export class ToolInputValidationError extends MayError<"TOOL_INPUT_VALIDATION_ERROR"> {
+  constructor(
+    readonly issues: readonly StandardSchemaV1.Issue[],
+    options?: ErrorOptions,
+  ) {
     super(
+      "TOOL_INPUT_VALIDATION_ERROR",
       issues
         .map(
           (issue) =>
             `${issue.path?.length ? issue.path.map((segment) => String(typeof segment === "object" ? segment.key : segment)).join(".") : "input"}: ${issue.message}`,
         )
         .join("; "),
+      options,
     );
-    this.name = "ToolInputValidationError";
   }
 }
 

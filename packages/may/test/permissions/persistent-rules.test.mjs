@@ -1,21 +1,10 @@
 import assert from "node:assert/strict";
-import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { FatalToolExecutionError, RunCancelledError } from "@sortedyuan/may/core";
-import {
-  InMemoryPermissionRuleStore,
-  PermissionDeniedError,
-  PermissionExecutorClosedError,
-  PermissionToolExecutor,
-  permissionDefinitionKey,
-} from "@sortedyuan/may/permissions";
-import { FilePermissionRuleStore } from "@sortedyuan/may/permissions/file-store";
-
-const dist = fileURLToPath(new URL("../../dist/permissions/", import.meta.url));
-const identity = { project: "may", user: "alice", agent: "writer" };
+import { PermissionDeniedError, permissionDefinitionKey } from "@sortedyuan/may/permissions";
+import { absent, fixture, identity, policy, request } from "./persistent-rules-fixture.mjs";
 
 test("execution preparation runs once while policies are reevaluated", async (t) => {
   const f = await fixture(t);
@@ -39,80 +28,6 @@ test("execution preparation runs once while policies are reevaluated", async (t)
   assert.equal(preparations, 2);
   assert.equal((await readFile(join(f.directory, "preparations.txt"), "utf8")).trim().split("\n").length, 2);
 });
-
-function policy(check) {
-  return {
-    decision: "ask",
-    grantKey: "docs-markdown",
-    persistent: {
-      scopeId: JSON.stringify(check.context.scope),
-      description: "允许 writer 修改项目 docs 目录中的 Markdown 文件",
-    },
-  };
-}
-
-async function fixture(t, options = {}) {
-  await mkdir(dist, { recursive: true });
-  const directory = await mkdtemp(join(dist, "persistent-executor-"));
-  const stores = [];
-  const executors = [];
-  t.after(async () => {
-    for (const executor of executors) await executor.close();
-    for (const store of stores) await store.close();
-    await rm(directory, { recursive: true, force: true });
-  });
-  const openStore = async () => {
-    const store = await FilePermissionRuleStore.open({ path: join(directory, "permission-rules.json") });
-    stores.push(store);
-    return store;
-  };
-  const store = options.memory ? new InMemoryPermissionRuleStore() : await openStore();
-  const executor = (settings = {}) => {
-    const instance = new PermissionToolExecutor({ policy, ruleStore: store, ...settings });
-    executors.push(instance);
-    return instance;
-  };
-  const execution = (settings = {}) => ({
-    tool: {
-      name: "write",
-      description: "追加 Markdown 内容",
-      inputSchema: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } } },
-      permissionVersion: "1",
-      async execute(input) {
-        await appendFile(input.path, input.content, "utf8");
-        return readFile(input.path, "utf8");
-      },
-      ...settings.tool,
-    },
-    input: { path: join(directory, "guide.md"), content: "approved\n", ...settings.input },
-    context: {
-      scope: identity,
-      runId: "run_persistent_permissions",
-      step: 1,
-      toolCallId: "call_write_markdown",
-      idempotencyKey: "run_persistent_permissions:1:call_write_markdown",
-      signal: new AbortController().signal,
-      report() {},
-      ...settings.context,
-    },
-  });
-  return { directory, store, openStore, executor, execution };
-}
-
-async function request(instance, execution) {
-  const iterator = instance.events[Symbol.asyncIterator]();
-  const result = instance.execute(execution);
-  let event;
-  do {
-    event = await iterator.next();
-    assert.equal(event.done, false);
-  } while (event.value.type !== "approval.requested");
-  return { result, request: event.value.request };
-}
-
-async function absent(path) {
-  await assert.rejects(stat(path), { code: "ENOENT" });
-}
 
 test("persistent approval survives executor and file store reopening", async (t) => {
   const f = await fixture(t);
@@ -359,133 +274,6 @@ test("revocation during rule-created and rule-used persistence prevents executio
     await rejected;
     await absent(f.execution().input.path);
   }
-});
-
-test("closing or aborting while saving the rule event prevents execution", async (t) => {
-  const f = await fixture(t);
-  for (const action of ["close", "abort"]) {
-    const controller = new AbortController();
-    const instance = f.executor();
-    const started = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    instance.setEventSink(async (event) => {
-      await appendFile(join(f.directory, "events.jsonl"), `${JSON.stringify(event)}\n`, "utf8");
-      if (event.type === "rule.created") {
-        started.resolve();
-        await release.promise;
-      }
-    });
-    const pending = await request(instance, f.execution({ context: { signal: controller.signal } }));
-    const errorType = action === "close" ? PermissionExecutorClosedError : RunCancelledError;
-    const rejected = assert.rejects(pending.result, errorType);
-    const resolution = instance.resolve(pending.request.id, "allow-persistent", { createdBy: "local:alice" });
-    const resolutionRejected = assert.rejects(resolution, errorType);
-    await started.promise;
-    if (action === "close") await instance.close("宿主关闭");
-    else controller.abort("用户取消");
-    release.resolve();
-    await resolutionRejected;
-    await rejected;
-    await absent(f.execution().input.path);
-    for (const rule of await f.store.list()) await f.store.revoke(rule.id);
-  }
-});
-
-test("real store corruption prevents an allowed tool from executing", async (t) => {
-  const f = await fixture(t);
-  const instance = f.executor();
-  await instance.createRule(f.execution(), { decision: "allow", createdBy: "local:alice" });
-  await writeFile(f.store.path, "{invalid-json", "utf8");
-  await assert.rejects(instance.execute(f.execution()), FatalToolExecutionError);
-  await absent(f.execution().input.path);
-});
-
-test("a closed rule store prevents pending persistent approval from executing", async (t) => {
-  const f = await fixture(t);
-  const instance = f.executor();
-  const pending = await request(instance, f.execution());
-  const rejected = assert.rejects(pending.result, /store is closed/);
-  await f.store.close();
-  await assert.rejects(
-    instance.resolve(pending.request.id, "allow-persistent", { createdBy: "local:alice" }),
-    /store is closed/,
-  );
-  await rejected;
-  await absent(f.execution().input.path);
-});
-
-test(
-  "a readonly Windows rule file prevents persistent approval from executing",
-  { skip: process.platform !== "win32" },
-  async (t) => {
-    const f = await fixture(t);
-    const instance = f.executor();
-    const pending = await request(instance, f.execution());
-    const rejected = assert.rejects(pending.result, /EPERM|EACCES/);
-    await chmod(f.store.path, 0o444);
-    try {
-      await assert.rejects(
-        instance.resolve(pending.request.id, "allow-persistent", { createdBy: "local:alice" }),
-        /EPERM|EACCES/,
-      );
-      await rejected;
-      await absent(f.execution().input.path);
-    } finally {
-      await chmod(f.store.path, 0o600);
-    }
-  },
-);
-
-test("rule event persistence failures use actual filesystem errors and prevent execution", async (t) => {
-  const f = await fixture(t);
-  for (const phase of ["rule.created", "rule.used"]) {
-    const instance = f.executor();
-    instance.setEventSink(async (event) => {
-      if (event.type === phase) {
-        await appendFile(join(f.directory, "absent", "events.jsonl"), `${JSON.stringify(event)}\n`, "utf8");
-      }
-    });
-    const pending = await request(instance, f.execution());
-    const rejected = assert.rejects(pending.result, /Permission event persistence failed/);
-    if (phase === "rule.created") {
-      await assert.rejects(
-        instance.resolve(pending.request.id, "allow-persistent", { createdBy: "local:alice" }),
-        /Permission event persistence failed/,
-      );
-    } else {
-      await instance.resolve(pending.request.id, "allow-persistent", { createdBy: "local:alice" });
-    }
-    await rejected;
-    await absent(f.execution().input.path);
-    for (const rule of await f.store.list()) await f.store.revoke(rule.id);
-  }
-});
-
-test("cancelled request-event persistence completes without exposing a pending request", async (t) => {
-  const f = await fixture(t);
-  const instance = f.executor();
-  const started = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  const controller = new AbortController();
-  instance.setEventSink(async (event) => {
-    await appendFile(join(f.directory, "events.jsonl"), `${JSON.stringify(event)}\n`, "utf8");
-    if (event.type === "approval.requested") {
-      started.resolve();
-      await release.promise;
-    }
-  });
-  const result = instance.execute(f.execution({ context: { signal: controller.signal } }));
-  const rejected = assert.rejects(result, RunCancelledError);
-  await started.promise;
-  controller.abort("用户取消");
-  await rejected;
-  release.resolve();
-  await new Promise((resolve) => setImmediate(resolve));
-  await instance.close();
-  const events = [];
-  for await (const event of instance.events) events.push(event.type);
-  assert.deepEqual(events, ["approval.cancelled"]);
-  await absent(f.execution().input.path);
 });
 
 test("concurrent resolution stores exactly one rule and snapshots the approver identity", async (t) => {

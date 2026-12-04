@@ -1,27 +1,10 @@
-import type { AssistantMessage, JsonSchema, Message, ServerToolCall, Usage } from "./types.js";
+import type { AssistantMessage, Message, ServerToolCall, Usage } from "./types.js";
 import type { ContextSnapshot } from "./context.js";
 import type { SerializedError } from "./events.js";
 import type { TraceContext } from "./tracing.js";
 
-/** @experimental */
-export interface ToolDefinition {
-  readonly name: string;
-  readonly description: string;
-  readonly inputSchema: JsonSchema;
-}
-
-/** @experimental */
-export interface ModelRequest {
-  readonly messages: readonly Message[];
-  readonly tools: readonly ToolDefinition[];
-  readonly metadata?: Readonly<Record<string, unknown>>;
-  readonly responseFormat?: ModelResponseFormat;
-}
-
-/** @experimental */
-export type ModelResponseFormat =
-  | { readonly type: "json" }
-  | { readonly type: "jsonSchema"; readonly name: string; readonly schema: JsonSchema; readonly strict?: boolean };
+import type { ModelRequest, ModelRequestRecorder } from "./model-request.js";
+export type { ModelRequest, ModelResponseFormat, ToolDefinition } from "./model-request.js";
 
 /** @experimental */
 export interface ModelLimits {
@@ -47,7 +30,7 @@ export interface ModelContextCompactor {
       readonly signal?: AbortSignal;
       readonly runId?: string;
       readonly step?: number;
-      readonly recordRequest?: import("./request-recording.js").ModelRequestRecorder;
+      readonly recordRequest?: ModelRequestRecorder;
     },
   ): Promise<ModelContextCompactionResult>;
 }
@@ -77,7 +60,7 @@ export type ModelEvent =
 /** @experimental */
 export interface ModelStreamOptions {
   readonly purpose?: "generation" | "compaction";
-  readonly recordRequest?: import("./request-recording.js").ModelRequestRecorder;
+  readonly recordRequest?: ModelRequestRecorder;
   readonly signal: AbortSignal;
   /** Populated by May; optional for direct adapter use outside a run. */
   readonly runId?: string;

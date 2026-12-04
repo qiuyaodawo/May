@@ -1,9 +1,7 @@
-import { assembleRuntime } from "./runtime-assembly.js";
-import { completeApplicationOpening } from "./opening-completion.js";
-import { connectRuntimeHooks, prepareInput, relayRunEvents, relayPermissionEvents } from "./application-events.js";
-import { openApplicationPlugins } from "./opening-plugins.js";
-import { assembleOpeningTools, recordToolPresentation } from "./opening-tools.js";
-import { openApplicationSession, validateOpenedSession, connectPermissionEvents } from "./opening-session.js";
+import { assembleApplication, type OpenedApplication, type ApplicationPluginScope } from "./application-assembly.js";
+import { prepareInput, relayPermissionEvents } from "./application-events.js";
+import { ApplicationReconfiguration } from "./application-reconfiguration.js";
+import { ApplicationRunLifecycle } from "./application-run-lifecycle.js";
 import {
   type ContextCompactionResult,
   type ContextCompactionStrategy,
@@ -12,18 +10,12 @@ import {
 } from "../context/index.js";
 import {
   AsyncEventQueue,
-  endTraceSpan,
   isStreamingMayEvent,
   omitUndefined,
-  startTraceSpan,
-  traceError,
-  type Message,
   type RunHandle,
   type Tracer,
-  type AgentRuntime,
   type HookContext,
 } from "../core/index.js";
-import { randomUUID } from "node:crypto";
 import type { PluginHost, AnyPlugin, ServiceToken } from "../plugin/index.js";
 import {
   type PermissionToolExecutor,
@@ -36,12 +28,10 @@ import {
 } from "../permissions/index.js";
 import {
   type Session,
-  createSessionId,
   type SessionContinueOptions,
   type SessionEvent,
   type SessionHistoryPage,
   type SessionHistoryQuery,
-  type SessionRuntimeInfo,
   type SessionBranchPosition,
   type SessionSteerOptions,
   type SessionSteeringInput,
@@ -62,11 +52,9 @@ import {
 import { latestRunFailed } from "./session-navigation.js";
 export { contextBudgetFromModel, withDefaultCompactionThreshold } from "./compaction-controller.js";
 import { applicationHooks, type InputHook } from "./hooks.js";
-import { applicationServices, type PluginUpdateOptions } from "./plugins.js";
+import { applicationServices } from "./plugins.js";
 
-type ApplicationPluginScope = Awaited<ReturnType<PluginHost["createScope"]>>;
-
-import type { AgentApplicationOptions } from "./options.js";
+import type { AgentApplicationOptions, PluginUpdateOptions } from "./options.js";
 export type { AgentApplicationOptions, AgentApplicationFork, AgentToolPresentation } from "./options.js";
 
 /**
@@ -92,58 +80,32 @@ export class AgentApplication implements SteerableAgentController {
     isDroppable: (value) => value.type === "run.event" && isStreamingMayEvent(value.event),
   });
   private readonly permissionRelay: Promise<void>;
-  private readonly runRelays = new Set<Promise<void>>();
+  private readonly runs: ApplicationRunLifecycle;
   private readonly lifecycleController = new AbortController();
-  private currentRun: AgentRun | undefined;
-  private startingRun: RunHandle | undefined;
-  private startingController: AbortController | undefined;
   private activeCompaction: ActiveCompaction | undefined;
   private starting = false;
   private closed = false;
   private stateRecordingClosed = false;
   private readonly pendingStateWrites = new Set<Promise<void>>();
   private closePromise: Promise<void> | undefined;
-  private changingPlugins = false;
-  private pluginChangeTail: Promise<void> = Promise.resolve();
-  private pendingPluginChanges = 0;
-  private currentStart: Promise<void> | undefined;
-  private runStartBarrier: Promise<void> | undefined;
-  private pluginFailure: unknown;
-  private activeRunScope: ApplicationPluginScope | undefined;
+  private readonly reconfiguration: ApplicationReconfiguration;
   private readonly pluginHost: PluginHost;
-  private readonly applicationScope: ApplicationPluginScope;
   private readonly sessionScope: ApplicationPluginScope;
-  private readonly createRuntime: (messages?: Message[], info?: SessionRuntimeInfo) => Promise<AgentRuntime>;
-  private readonly readContextController: () => ContextController | undefined;
-  private readonly reconfigurePlugins: (plugins: readonly AnyPlugin[], options: PluginUpdateOptions) => Promise<void>;
-  private readonly validatePlugins: (plugins: readonly AnyPlugin[]) => void;
-  private readonly validateToolCatalog: () => void;
 
-  private constructor(
-    session: Session,
-    permissions: PermissionToolExecutor,
-    contextController: ContextController | undefined,
-    readCompactionStrategy: () => ContextCompactionStrategy | undefined,
-    closeReason: string,
-    tracer: Tracer | undefined,
-    pluginHost: PluginHost,
-    applicationScope: ApplicationPluginScope,
-    sessionScope: ApplicationPluginScope,
-    createRuntime: (messages?: Message[], info?: SessionRuntimeInfo) => Promise<AgentRuntime>,
-    readContextController: () => ContextController | undefined,
-    reconfigurePlugins: (plugins: readonly AnyPlugin[], options: PluginUpdateOptions) => Promise<void>,
-    validatePlugins: (plugins: readonly AnyPlugin[]) => void,
-    validateToolCatalog: () => void,
-  ) {
+  private constructor(opened: OpenedApplication) {
+    const {
+      session,
+      permissions,
+      contextController,
+      readCompactionStrategy,
+      closeReason,
+      tracer,
+      pluginHost,
+      sessionScope,
+    } = opened;
     this.session = session;
     this.pluginHost = pluginHost;
-    this.applicationScope = applicationScope;
     this.sessionScope = sessionScope;
-    this.createRuntime = createRuntime;
-    this.readContextController = readContextController;
-    this.reconfigurePlugins = reconfigurePlugins;
-    this.validatePlugins = validatePlugins;
-    this.validateToolCatalog = validateToolCatalog;
     this.sessionId = session.id;
     this.metadata = session.metadata;
     this.permissions = permissions;
@@ -153,146 +115,75 @@ export class AgentApplication implements SteerableAgentController {
     this.tracer = tracer;
     this.events = this.eventQueue;
     this.permissionRelay = relayPermissionEvents(this.permissions, (event) => this.eventQueue.push(event));
+    this.runs = new ApplicationRunLifecycle({
+      session,
+      scope: sessionScope,
+      closeReason,
+      isClosed: () => this.closed,
+      throwIfClosed: () => this.throwIfClosed(),
+      hookContext: (signal) => this.hookContext(signal),
+      contextController: () => this.contextController,
+      emit: (event) => this.eventQueue.push(event),
+      pendingStateWrites: this.pendingStateWrites,
+    });
+    this.reconfiguration = new ApplicationReconfiguration(opened, {
+      beforeChange: async (options) => {
+        this.throwIfClosed();
+        if (options.cancelActive === true) this.cancel("Plugin configuration is changing");
+        await this.runs.currentStart;
+        if (options.cancelActive === true) this.cancel("Plugin configuration is changing");
+        await this.runs.current?.result.catch(() => undefined);
+        await this.activeCompaction?.result.catch(() => undefined);
+      },
+      reconnectContext: () => {
+        this.contextController?.setAutoCompactionSink?.(undefined);
+        this.contextController?.setAutoCompactionFailureSink?.(undefined);
+        this.contextController = opened.readContextController();
+        this.connectCompactionSinks();
+      },
+      hookContext: () => this.hookContext(),
+    });
   }
 
   /** @public */
   static async open(options: AgentApplicationOptions): Promise<AgentApplication> {
-    const sessionId = options.sessionId ?? createSessionId();
-    if (options.resume === true && options.sessionId === undefined)
-      throw new Error("sessionId is required when resuming a session");
-    if (options.resume === true && options.fork !== undefined)
-      throw new Error("Session resume and fork cannot be combined");
-    let application: AgentApplication | undefined;
-    let contextController: ContextController | undefined;
-    let historySource: Session | undefined;
-    const plugins = await openApplicationPlugins(
-      options,
-      sessionId,
-      () => {
-        if (application === undefined) throw new Error("AgentApplication is unavailable before application.created");
-        if (application.stateRecordingClosed) throw new Error("Agent application is closed");
-        return application;
-      },
-      () => historySource,
-      () => contextController,
-    );
-    options = plugins.options;
-    const { pluginHost, applicationScope, sessionScope, transformForkState } = plugins;
-    const hooks = connectRuntimeHooks(
-      sessionId,
-      () => application?.activeRunScope ?? sessionScope,
-      () => application?.runStartBarrier,
-    );
-    let cleanupPermissions: PermissionToolExecutor | undefined;
-    let pendingRuntime: AgentRuntime | undefined;
-    let openedSession: Session | undefined;
-    let openSpan: ReturnType<typeof startTraceSpan>;
-    try {
-      const { configuredTools, validateToolCatalog, tracer, permissions } = assembleOpeningTools(
-        options,
-        sessionScope,
-        () => historySource,
-        async (check, presentation) => {
-          if (application === undefined) throw new Error("Tool presentation requested before session creation");
-          await recordToolPresentation(application.session, check, presentation, (event) =>
-            application!.eventQueue.push(event),
-          );
-        },
-      );
-      cleanupPermissions = permissions;
-
-      const { createRuntime, readCompactionStrategy } = assembleRuntime(
-        options,
-        sessionId,
-        sessionScope,
-        hooks,
-        configuredTools,
-        permissions,
-        tracer,
-        validateToolCatalog,
-        () => historySource,
-        plugins.configuredPlugins,
-        (controller) => {
-          contextController = controller;
-        },
-        (runtime) => {
-          if (runtime === undefined || openedSession === undefined) pendingRuntime = runtime;
-        },
-      );
-
-      openSpan = startTraceSpan(tracer, "may.application.open", {
-        attributes: {
-          ...(options.traceAttributes ?? {}),
-          "may.application.resume": options.resume === true,
-          ...(options.sessionId === undefined ? {} : { "may.session.id": options.sessionId }),
-        },
-      });
-      const session = await openApplicationSession(options, sessionId, transformForkState, createRuntime, () => {
-        pendingRuntime = undefined;
-      });
-      historySource = session;
-      openedSession = session;
-      pendingRuntime = undefined;
-      await validateOpenedSession(options, session);
-      connectPermissionEvents(permissions, session, hooks, sessionId);
-      application = new AgentApplication(
-        session,
-        permissions,
-        contextController,
-        readCompactionStrategy,
-        options.closeReason ?? "Agent application is closing",
-        tracer,
-        pluginHost,
-        applicationScope,
-        sessionScope,
-        createRuntime,
-        () => contextController,
-        plugins.reconfigurePlugins,
-        plugins.validatePlugins,
-        validateToolCatalog,
-      );
-      await completeApplicationOpening(
-        session,
-        sessionScope,
-        plugins.persistInitialState,
-        () => application!.connectCompactionSinks(),
-        () => application!.hookContext(),
-        validateToolCatalog,
-        options.fork !== undefined,
-        application.pendingStateWrites,
-      );
-      endTraceSpan(openSpan, {
-        status: "ok",
-        attributes: { "may.session.id": session.id },
-      });
-      return application;
-    } catch (error) {
-      endTraceSpan(openSpan, { status: "error", error: traceError(error) });
-      const failures: unknown[] = [error];
-      const cleanup = async (operation: () => void | Promise<void>) => {
-        try {
-          await operation();
-        } catch (cleanupError) {
-          failures.push(cleanupError);
-        }
+    if (options.session?.store === undefined) throw new TypeError("AgentApplication requires session.store");
+    const settings = {
+      ...options.session,
+      ...options.runtime,
+      ...options.context,
+      ...options.permissions,
+      ...options.tracing,
+      ...omitUndefined({
+        plugins: options.plugins?.items,
+        pluginHookTimeoutMs: options.plugins?.hookTimeoutMs,
+        onPluginHookError: options.plugins?.onHookError,
+      }),
+    };
+    return assembleApplication(settings, (opened) => {
+      const application = new AgentApplication(opened);
+      return {
+        application,
+        stateRecordingClosed: () => application.stateRecordingClosed,
+        activeRunScope: () => application.runs.activeScope,
+        runStartBarrier: () => application.runs.startBarrier,
+        emit: (event) => application.eventQueue.push(event),
+        connectCompactionSinks: () => application.connectCompactionSinks(),
+        hookContext: () => application.hookContext(),
+        pendingStateWrites: application.pendingStateWrites,
+        close: () => application.close(),
       };
-      if (application !== undefined) await cleanup(() => application!.close());
-      else {
-        await cleanup(() => cleanupPermissions?.close());
-        await cleanup(() => openedSession?.closeRuntime());
-        await cleanup(() => pendingRuntime?.close?.());
-        await cleanup(() => pluginHost.close());
-      }
-      if (failures.length > 1)
-        throw new AggregateError(failures, "Agent application initialization and cleanup failed", { cause: error });
-      throw error;
-    }
+    });
   }
 
   /** @experimental */
   get isRunning(): boolean {
     return (
-      this.starting || this.changingPlugins || this.currentRun !== undefined || this.activeCompaction !== undefined
+      this.starting ||
+      this.runs.starting !== undefined ||
+      this.reconfiguration.active ||
+      this.runs.current !== undefined ||
+      this.activeCompaction !== undefined
     );
   }
 
@@ -348,7 +239,12 @@ export class AgentApplication implements SteerableAgentController {
   /** @experimental */
   async steer(options: SessionSteerOptions): Promise<SessionSteeringInput> {
     this.throwIfClosed();
-    if (this.starting || this.changingPlugins || this.activeCompaction !== undefined)
+    if (
+      this.starting ||
+      this.runs.starting !== undefined ||
+      this.reconfiguration.active ||
+      this.activeCompaction !== undefined
+    )
       throw new Error("Cannot steer while an agent operation is starting or compacting context");
     const input = await this.prepareInput(
       omitUndefined({ input: options.input, steering: true, inputId: options.inputId }),
@@ -454,103 +350,13 @@ export class AgentApplication implements SteerableAgentController {
     signal?: AbortSignal,
   ): Promise<AgentRun> {
     this.throwIfClosed();
-    if (this.pluginFailure !== undefined)
+    if (this.reconfiguration.failure !== undefined)
       throw new Error("Plugin configuration is unavailable; update plugins before starting a Run", {
-        cause: this.pluginFailure,
+        cause: this.reconfiguration.failure,
       });
     if (this.isRunning) throw new Error("An agent operation is already active");
 
-    this.starting = true;
-    this.startingController = new AbortController();
-    let finishStart!: () => void;
-    this.currentStart = new Promise<void>((resolve) => {
-      finishStart = resolve;
-    });
-    let runScope: ApplicationPluginScope | undefined;
-    let acquiredRun: RunHandle | undefined;
-    let releaseBarrier: (() => void) | undefined;
-    let rejectBarrier: ((error: unknown) => void) | undefined;
-    if (afterStart !== undefined) {
-      this.runStartBarrier = new Promise<void>((resolve, reject) => {
-        releaseBarrier = resolve;
-        rejectBarrier = reject;
-      });
-      void this.runStartBarrier.catch(() => undefined);
-    }
-    try {
-      runScope = await this.sessionScope.createScope("run", {
-        id: `run-${randomUUID()}`,
-        signal: this.hookContext(signal).signal,
-      });
-      this.activeRunScope = runScope;
-      const run = await start();
-      acquiredRun = run;
-      this.startingRun = run;
-      await afterStart?.(run);
-      releaseBarrier?.();
-      this.runStartBarrier = undefined;
-      if (this.closed) {
-        run.cancel(this.closeReason);
-        await run.result.catch(() => undefined);
-        this.throwIfClosed();
-      }
-      const relay = relayRunEvents(
-        run.events,
-        () => this.contextController,
-        (event) => this.eventQueue.push(event),
-      );
-      this.runRelays.add(relay);
-      void relay.then(
-        () => this.runRelays.delete(relay),
-        () => this.runRelays.delete(relay),
-      );
-
-      const result = runScope
-        .use(() => relay.then(() => run.result), { cancel: () => run.cancel("Plugin configuration is changing") })
-        .finally(async () => {
-          if (this.activeRunScope === runScope) this.activeRunScope = undefined;
-          await runScope!.close();
-          await Promise.all(this.pendingStateWrites);
-        })
-        .then(async (value) => {
-          await this.session.saveBranchPosition(run.id);
-          return value;
-        });
-      const wrapped: AgentRun = {
-        id: run.id,
-        result,
-        ...omitUndefined({ traceContext: run.traceContext }),
-        cancel: (reason?: string) => run.cancel(reason),
-      };
-      this.currentRun = wrapped;
-      void result.then(
-        () => this.clearCurrentRun(wrapped),
-        () => this.clearCurrentRun(wrapped),
-      );
-      void result.catch(() => undefined);
-      return wrapped;
-    } catch (error) {
-      rejectBarrier?.(error);
-      this.runStartBarrier = undefined;
-      acquiredRun?.cancel("Agent Run initialization failed");
-      await acquiredRun?.result.catch(() => undefined);
-      if (this.activeRunScope === runScope) this.activeRunScope = undefined;
-      try {
-        await runScope?.close();
-      } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], "Agent Run initialization and cleanup failed", {
-          cause: error,
-        });
-      }
-      this.throwIfClosed();
-      throw error;
-    } finally {
-      this.starting = false;
-      this.startingRun = undefined;
-      this.startingController = undefined;
-      finishStart();
-      this.currentStart = undefined;
-    }
+    return this.runs.start(start, afterStart, signal);
   }
 
   /** @experimental */
@@ -569,48 +375,7 @@ export class AgentApplication implements SteerableAgentController {
   /** @experimental */
   updatePlugins(plugins: readonly AnyPlugin[], options: PluginUpdateOptions = {}): Promise<void> {
     this.throwIfClosed();
-    this.changingPlugins = true;
-    this.pendingPluginChanges += 1;
-    const operation = this.pluginChangeTail.then(async () => {
-      if (this.closed) throw new Error("Agent application is closed");
-      if (options.cancelActive === true) this.cancel("Plugin configuration is changing");
-      await this.currentStart;
-      if (options.cancelActive === true) this.cancel("Plugin configuration is changing");
-      await this.currentRun?.result.catch(() => undefined);
-      await this.activeCompaction?.result.catch(() => undefined);
-      let reconfigured = false;
-      let replacement: AgentRuntime | undefined;
-      try {
-        this.validatePlugins(plugins);
-        reconfigured = true;
-        await this.session.suspendRuntime();
-        const state = await this.session.getRuntimeInfo();
-        await this.reconfigurePlugins(plugins, options);
-        replacement = await this.createRuntime(state.messages, state.info);
-        await this.session.replaceRuntime(replacement);
-        this.contextController?.setAutoCompactionSink?.(undefined);
-        this.contextController?.setAutoCompactionFailureSink?.(undefined);
-        this.contextController = this.readContextController();
-        this.connectCompactionSinks();
-        await this.sessionScope.observe(applicationHooks.created, { sessionId: this.sessionId }, this.hookContext());
-        this.validateToolCatalog();
-        this.pluginFailure = undefined;
-      } catch (error) {
-        if (reconfigured || !this.applicationScope.isReady || !this.sessionScope.isReady) this.pluginFailure = error;
-        throw error;
-      }
-    });
-    this.pluginChangeTail = operation.then(
-      () => {
-        this.pendingPluginChanges -= 1;
-        this.changingPlugins = this.pendingPluginChanges > 0;
-      },
-      () => {
-        this.pendingPluginChanges -= 1;
-        this.changingPlugins = this.pendingPluginChanges > 0;
-      },
-    );
-    return operation;
+    return this.reconfiguration.update(plugins, options);
   }
 
   private async prepareInput(value: InputHook, signal?: AbortSignal): Promise<InputHook> {
@@ -622,7 +387,7 @@ export class AgentApplication implements SteerableAgentController {
   }
 
   private hookScope(): ApplicationPluginScope {
-    return this.activeRunScope ?? this.sessionScope;
+    return this.runs.activeScope ?? this.sessionScope;
   }
 
   private hookContext(signal = new AbortController().signal): HookContext {
@@ -630,10 +395,10 @@ export class AgentApplication implements SteerableAgentController {
       signal: AbortSignal.any([
         signal,
         this.lifecycleController.signal,
-        ...(this.startingController === undefined ? [] : [this.startingController.signal]),
+        ...(this.runs.starting === undefined ? [] : [this.runs.starting.signal]),
       ]),
       sessionId: this.sessionId,
-      runId: this.currentRun?.id,
+      runId: this.runs.current?.id,
     });
   }
 
@@ -658,15 +423,7 @@ export class AgentApplication implements SteerableAgentController {
 
   /** @experimental */
   cancel(reason = "Cancelled by user"): boolean {
-    if (this.startingController !== undefined) {
-      this.startingController.abort(new Error(reason));
-      this.startingRun?.cancel(reason);
-      return true;
-    }
-    if (this.currentRun !== undefined) {
-      this.currentRun.cancel(reason);
-      return true;
-    }
+    if (this.runs.cancel(reason)) return true;
     if (this.activeCompaction !== undefined) {
       this.activeCompaction.controller.abort(reason);
       return true;
@@ -755,14 +512,15 @@ export class AgentApplication implements SteerableAgentController {
   /** @experimental */
   async compactContext(strategy = this.readCompactionStrategy()): Promise<ContextCompactionResult> {
     this.throwIfClosed();
-    assertCompactionAvailable(this.isRunning, this.contextController);
+    const controller = this.contextController;
+    assertCompactionAvailable(this.isRunning, controller);
 
     const active = startCompaction(
       strategy,
       this.session,
       this.sessionScope,
       (signal) => this.hookContext(signal),
-      () => this.contextController!,
+      () => controller,
       this.tracer,
     );
     this.activeCompaction = active;
@@ -792,20 +550,14 @@ export class AgentApplication implements SteerableAgentController {
         this.sessionScope.observe(applicationHooks.beforeClose, { sessionId: this.sessionId }, this.hookContext()),
       );
       this.lifecycleController.abort(this.closeReason);
-      this.startingRun?.cancel(this.closeReason);
-      await this.startingRun?.result.catch(() => undefined);
-      const active = this.currentRun;
-      active?.cancel(this.closeReason);
-      await active?.result.catch(() => undefined);
+      await this.runs.cancelAndWait();
       const compaction = this.activeCompaction;
       compaction?.controller.abort(this.closeReason);
       await compaction?.result.catch(() => undefined);
       await cleanup(() => this.permissions.close(this.closeReason));
-      await cleanup(async () => {
-        await Promise.all([...this.runRelays]);
-      });
+      await cleanup(() => this.runs.drain());
       await cleanup(() => this.permissionRelay);
-      await cleanup(() => this.pluginChangeTail);
+      await cleanup(() => this.reconfiguration.drain());
       await cleanup(() => this.session.closeRuntime());
       await cleanup(() =>
         this.sessionScope.observe(applicationHooks.closed, { sessionId: this.sessionId }, this.hookContext()),
@@ -820,10 +572,6 @@ export class AgentApplication implements SteerableAgentController {
       this.eventQueue.close();
     }
     if (errors.length > 0) throw new AggregateError(errors, "Agent application cleanup failed");
-  }
-
-  private clearCurrentRun(run: AgentRun): void {
-    if (this.currentRun === run) this.currentRun = undefined;
   }
 
   private throwIfClosed(): void {

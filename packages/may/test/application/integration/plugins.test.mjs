@@ -51,8 +51,14 @@ test(
     const plugin = statePlugin(resources);
     const model = await createModel();
     const store = new InMemorySessionStore();
-    const first = await AgentApplication.open({ model, store, permissionPolicy: () => "deny", plugins: [plugin] });
-    const second = await AgentApplication.open({ model, store, permissionPolicy: () => "deny", plugins: [plugin] });
+    const options = {
+      session: { store },
+      runtime: { model },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [plugin] },
+    };
+    const first = await AgentApplication.open(options);
+    const second = await AgentApplication.open(options);
     t.after(async () => {
       await first.close();
       await second.close();
@@ -75,12 +81,9 @@ test(
       migrate: (previous) => ({ count: previous.value.count + 10 }),
     });
     const resumed = await AgentApplication.open({
-      model,
-      store,
-      permissionPolicy: () => "deny",
-      sessionId,
-      resume: true,
-      plugins: [migrated],
+      ...options,
+      session: { store, sessionId, resume: true },
+      plugins: { items: [migrated] },
     });
     t.after(() => resumed.close());
     assert.equal(resumed.getService(counterService).count(), 11);
@@ -111,10 +114,10 @@ test(
       },
     };
     const app = await AgentApplication.open({
-      model: await createModel(),
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
-      plugins: [statePlugin([]), sessionPlugin],
+      runtime: { model: await createModel() },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [statePlugin([]), sessionPlugin] },
     });
     t.after(() => app.close());
     await Promise.all([app.getService(counterService).increment(), app.getService(service).increment()]);
@@ -191,9 +194,9 @@ test(
     });
     const runtimePlugin = createRuntimePlugin();
     const app = await AgentApplication.open({
-      model,
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
+      runtime: { model },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
     });
     t.after(() => app.close());
     const run = await app.submit({ input: "Reply with exactly RUNTIME_READY." });
@@ -261,10 +264,10 @@ test(
       },
     };
     const app = await AgentApplication.open({
-      model: await createModel(),
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
-      plugins: [plugin],
+      runtime: { model: await createModel() },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [plugin] },
     });
     t.after(() => app.close());
     const controller = new AbortController();
@@ -283,10 +286,10 @@ test(
       entered = resolve;
     });
     const closing = await AgentApplication.open({
-      model: await createModel(),
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
-      plugins: [plugin],
+      runtime: { model: await createModel() },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [plugin] },
     });
     t.after(() => closing.close());
     const pending = closing.submit({ input: "Application close cancels this handler." });
@@ -308,22 +311,24 @@ test(
     });
     let handle;
     const app = await AgentApplication.open({
-      model: await createModel(),
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
-      plugins: [
-        {
-          id: "verification.run-startup",
-          version: "1.0.0",
-          scope: "run",
-          async setup(ctx) {
-            handle = await open(documentPath, "r");
-            ctx.defer(() => handle.close());
-            entered();
-            await setTimeout(30_000, undefined, { signal: ctx.signal });
+      runtime: { model: await createModel() },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: {
+        items: [
+          {
+            id: "verification.run-startup",
+            version: "1.0.0",
+            scope: "run",
+            async setup(ctx) {
+              handle = await open(documentPath, "r");
+              ctx.defer(() => handle.close());
+              entered();
+              await setTimeout(30_000, undefined, { signal: ctx.signal });
+            },
           },
-        },
-      ],
+        ],
+      },
     });
     t.after(() => app.close());
     const controller = new AbortController();

@@ -203,7 +203,7 @@ is the separate, lightweight index an application can use to list, resume,
 rename, and remove sessions without replaying every history file:
 
 ```ts
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 
 const catalog = new FileSessionCatalog(".may/catalog.json");
 await catalog.record({

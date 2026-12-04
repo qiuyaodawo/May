@@ -24,7 +24,10 @@ type ApplicationPluginScope = Awaited<ReturnType<PluginHost["createScope"]>>;
 
 export type ActiveCompaction = ReturnType<typeof startCompaction>;
 
-export function assertCompactionAvailable(running: boolean, controller: ContextController | undefined): void {
+export function assertCompactionAvailable(
+  running: boolean,
+  controller: ContextController | undefined,
+): asserts controller is ContextController {
   if (running) throw new Error("Cannot compact context while an operation is active");
   if (controller?.compact === undefined) throw new Error("Context compaction is not supported by the active context");
 }

@@ -3,7 +3,7 @@ import test from "node:test";
 import { selectLiveModelProfile } from "@sortedyuan/test-support";
 import { AgentApplication } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 
 test(
@@ -13,9 +13,9 @@ test(
     const config = await loadMayConfig();
     const model = createBuiltinProviderModel(selectProviderModel(config, { model: selectLiveModelProfile(config) }));
     const app = await AgentApplication.open({
-      model,
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
+      session: { store: new InMemorySessionStore() },
+      runtime: { model },
+      permissions: { permissionPolicy: () => "deny" },
     });
     const events = [];
     const relay = (async () => {

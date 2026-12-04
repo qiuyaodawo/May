@@ -1,13 +1,14 @@
 import {
   HookExecutionError,
+  RunCancelledError,
+  RunCheckpointError,
   hasPendingServerToolInteraction,
   pendingServerToolInteractionIndex,
   jsonEqual,
   omitUndefined,
+  trackUnresolvedClientToolCalls,
 } from "../core/index.js";
-import type { Context, ContextSnapshot, Message, Usage } from "../core/index.js";
-import { hasUnresolvedClientToolCalls } from "../internal/unresolved-tool-calls.js";
-import { utf8Bytes } from "../internal/utf8-bytes.js";
+import type { Context, Message, Usage } from "../core/index.js";
 
 import type {
   ContextCompactionDetails,
@@ -20,46 +21,17 @@ import type {
   ContextCompactionStrategy,
 } from "./compaction.js";
 import { ContextCompactionExhaustedError } from "./compaction.js";
+import {
+  inspectContextSnapshot,
+  validateBudget,
+  validateMeasurement,
+  type ContextBudget,
+  type ContextInspection,
+  type ContextMeasurement,
+} from "./inspection.js";
 import { EmergencyOverflowShrinkStrategy } from "./overflow-shrink.js";
 
-/** @experimental */
-export interface ContextBudget {
-  readonly contextWindowTokens?: number;
-  readonly outputReserveTokens?: number;
-  readonly toolReserveTokens?: number;
-  readonly safetyMarginTokens?: number;
-  readonly compactTriggerRatio?: number;
-}
-
-/** @experimental */
-export interface ContextMeasurement {
-  readonly inputTokens: number;
-  readonly contextMessageCount: number;
-}
-
-/** @experimental */
-export interface ContextInspection {
-  readonly instructionsBytes: number;
-  readonly messageBytes: number;
-  readonly totalBytes: number;
-  readonly messageCount: number;
-  readonly messagesByRole: Readonly<Record<Message["role"], number>>;
-  readonly toolResultCount: number;
-  readonly estimatedTokens: number;
-  readonly tokenEstimateMethod: "utf8-bytes/4";
-  readonly effectiveTokens: number;
-  readonly measurementMethod: "estimated" | "measured+estimated";
-  readonly measuredInputTokens?: number;
-  readonly estimatedTailTokens?: number;
-  readonly contextWindowTokens?: number;
-  readonly remainingTokens?: number;
-  readonly usageRatio?: number;
-  readonly reservedTokens?: number;
-  readonly inputBudgetTokens?: number;
-  readonly remainingInputTokens?: number;
-  readonly compactTriggerTokens?: number;
-  readonly shouldCompact?: boolean;
-}
+export { inspectContextSnapshot, type ContextBudget, type ContextMeasurement } from "./inspection.js";
 
 /** @experimental */
 export interface ContextController {
@@ -153,7 +125,8 @@ export class SnapshotContextController implements ContextController {
     const tail = appendedTail(result.messages, current.messages);
     if (
       tail === undefined ||
-      (await this.replaceMessages!([...previous.messages, ...tail], current.messages)) === false
+      this.replaceMessages === undefined ||
+      (await this.replaceMessages([...previous.messages, ...tail], current.messages)) === false
     ) {
       throw new Error("Cannot restore context after checkpoint failure: context changed");
     }
@@ -224,7 +197,10 @@ export class SnapshotContextController implements ContextController {
     throwIfAborted(options.signal);
 
     const snapshot = await this.context.snapshot();
-    if (hasPendingServerToolInteraction(snapshot.messages) || hasUnresolvedClientToolCalls(snapshot.messages)) {
+    if (
+      hasPendingServerToolInteraction(snapshot.messages) ||
+      trackUnresolvedClientToolCalls(snapshot.messages).size > 0
+    ) {
       return [];
     }
     const inspection = inspectContextSnapshot(snapshot, this.inspectionOptions());
@@ -242,10 +218,10 @@ export class SnapshotContextController implements ContextController {
         throwIfAborted(options.signal);
         if (
           error instanceof HookExecutionError ||
-          (error instanceof Error && "code" in error && error.code === "RUN_CHECKPOINT_FAILED")
+          error instanceof RunCheckpointError ||
+          error instanceof RunCancelledError
         )
           throw error;
-        if (isAbortError(error)) throw error;
         const failure: ContextCompactionFailure = {
           strategy: strategy.name,
           error: normalizeError(error),
@@ -432,8 +408,9 @@ export class SnapshotContextController implements ContextController {
 
 function appendedTail(source: readonly Message[], latest: readonly Message[]): readonly Message[] | undefined {
   if (latest.length < source.length) return undefined;
-  for (let index = 0; index < source.length; index++) {
-    if (!messagesEqual([source[index]!], [latest[index]!])) return undefined;
+  for (const [index, message] of source.entries()) {
+    const latestMessage = latest[index];
+    if (latestMessage === undefined || !messagesEqual([message], [latestMessage])) return undefined;
   }
   return latest.slice(source.length);
 }
@@ -463,161 +440,11 @@ function normalizeCompactionOutput(output: ContextCompactionOutput): ContextComp
   });
 }
 
-/** @experimental */
-export function inspectContextSnapshot(
-  snapshot: ContextSnapshot,
-  options: {
-    readonly budget?: ContextBudget;
-    readonly measurement?: ContextMeasurement;
-  } = {},
-): ContextInspection {
-  const budget = options.budget === undefined ? undefined : validateBudget(options.budget);
-  const measurement = options.measurement === undefined ? undefined : validateMeasurement(options.measurement);
-  const messagesByRole: Record<Message["role"], number> = {
-    system: 0,
-    user: 0,
-    assistant: 0,
-    tool: 0,
-  };
-  let messageBytes = 0;
-
-  for (const message of snapshot.messages) {
-    messagesByRole[message.role] += 1;
-    messageBytes += utf8Bytes(JSON.stringify(message));
-  }
-
-  const instructionsBytes = utf8Bytes(snapshot.instructions ?? "");
-  const totalBytes = instructionsBytes + messageBytes;
-  const estimatedTokens = Math.ceil(totalBytes / 4);
-  let effectiveTokens = estimatedTokens;
-  let measurementDetails:
-    | Pick<ContextInspection, "measurementMethod">
-    | Pick<ContextInspection, "measurementMethod" | "measuredInputTokens" | "estimatedTailTokens"> = {
-    measurementMethod: "estimated",
-  };
-  if (measurement !== undefined && measurement.contextMessageCount <= snapshot.messages.length) {
-    const estimatedTailTokens = estimateMessageTokens(snapshot.messages.slice(measurement.contextMessageCount));
-    effectiveTokens = measurement.inputTokens + estimatedTailTokens;
-    measurementDetails = {
-      measurementMethod: "measured+estimated",
-      measuredInputTokens: measurement.inputTokens,
-      estimatedTailTokens,
-    };
-  }
-  const budgetDetails:
-    | Pick<
-        ContextInspection,
-        | "contextWindowTokens"
-        | "remainingTokens"
-        | "usageRatio"
-        | "reservedTokens"
-        | "inputBudgetTokens"
-        | "remainingInputTokens"
-        | "compactTriggerTokens"
-        | "shouldCompact"
-      >
-    | Record<string, never> =
-    budget?.contextWindowTokens === undefined
-      ? {}
-      : createBudgetInspection(budget, budget.contextWindowTokens, effectiveTokens);
-  return {
-    instructionsBytes,
-    messageBytes,
-    totalBytes,
-    messageCount: snapshot.messages.length,
-    messagesByRole,
-    toolResultCount: messagesByRole.tool,
-    estimatedTokens,
-    tokenEstimateMethod: "utf8-bytes/4",
-    effectiveTokens,
-    ...measurementDetails,
-    ...budgetDetails,
-  };
-}
-
-function createBudgetInspection(
-  budget: ContextBudget,
-  contextWindowTokens: number,
-  effectiveTokens: number,
-): Pick<
-  ContextInspection,
-  | "contextWindowTokens"
-  | "remainingTokens"
-  | "usageRatio"
-  | "reservedTokens"
-  | "inputBudgetTokens"
-  | "remainingInputTokens"
-  | "compactTriggerTokens"
-  | "shouldCompact"
-> {
-  const reservedTokens =
-    (budget.outputReserveTokens ?? 0) + (budget.toolReserveTokens ?? 0) + (budget.safetyMarginTokens ?? 0);
-  const inputBudgetTokens = Math.max(0, contextWindowTokens - reservedTokens);
-  const triggerTokens =
-    budget.compactTriggerRatio === undefined
-      ? undefined
-      : Math.floor(Math.min(contextWindowTokens * budget.compactTriggerRatio, inputBudgetTokens));
-  return {
-    contextWindowTokens,
-    remainingTokens: Math.max(0, contextWindowTokens - effectiveTokens),
-    usageRatio: effectiveTokens / contextWindowTokens,
-    reservedTokens,
-    inputBudgetTokens,
-    remainingInputTokens: Math.max(0, inputBudgetTokens - effectiveTokens),
-    ...(triggerTokens === undefined
-      ? {}
-      : {
-          compactTriggerTokens: triggerTokens,
-          shouldCompact: effectiveTokens >= triggerTokens,
-        }),
-  };
-}
-
-function estimateMessageTokens(messages: readonly Message[]): number {
-  let bytes = 0;
-  for (const message of messages) bytes += utf8Bytes(JSON.stringify(message));
-  return Math.ceil(bytes / 4);
-}
-
-function validateBudget(budget: ContextBudget): ContextBudget {
-  validateOptionalInteger(budget.contextWindowTokens, "contextWindowTokens", 1);
-  validateOptionalInteger(budget.outputReserveTokens, "outputReserveTokens", 0);
-  validateOptionalInteger(budget.toolReserveTokens, "toolReserveTokens", 0);
-  validateOptionalInteger(budget.safetyMarginTokens, "safetyMarginTokens", 0);
-  if (
-    budget.compactTriggerRatio !== undefined &&
-    (!Number.isFinite(budget.compactTriggerRatio) || budget.compactTriggerRatio <= 0 || budget.compactTriggerRatio >= 1)
-  ) {
-    throw new RangeError("compactTriggerRatio must be greater than 0 and less than 1");
-  }
-  return { ...budget };
-}
-
-function validateMeasurement(measurement: ContextMeasurement): ContextMeasurement {
-  validateInteger(measurement.inputTokens, "inputTokens", 0);
-  validateInteger(measurement.contextMessageCount, "contextMessageCount", 0);
-  return { ...measurement };
-}
-
-function validateOptionalInteger(value: number | undefined, name: string, minimum: number): void {
-  if (value !== undefined) validateInteger(value, name, minimum);
-}
-
-function validateInteger(value: number, name: string, minimum: number): void {
-  if (!Number.isSafeInteger(value) || value < minimum) {
-    throw new RangeError(`${name} must be a safe integer greater than or equal to ${minimum}`);
-  }
-}
-
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted !== true) return;
-  const error = new Error(typeof signal.reason === "string" ? signal.reason : "Context compaction cancelled");
-  error.name = "AbortError";
-  throw error;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
+  const reason: unknown = signal.reason;
+  if (reason instanceof RunCancelledError) throw reason;
+  throw new RunCancelledError(typeof reason === "string" ? reason : "Context compaction cancelled", { cause: reason });
 }
 
 function normalizeError(error: unknown): Error {

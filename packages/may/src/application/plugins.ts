@@ -93,11 +93,6 @@ export const applicationInfrastructurePlugin: PluginDefinition = Object.freeze({
 });
 
 /** @experimental */
-export interface PluginUpdateOptions {
-  readonly cancelActive?: boolean;
-}
-
-/** @experimental */
 export interface ApplicationPluginState {
   readonly version: 1;
   readonly application: PluginStateSnapshot;

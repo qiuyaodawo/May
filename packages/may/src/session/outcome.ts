@@ -34,7 +34,8 @@ export function inspectSessionRunOutcome(
   selector: SessionRunSelector,
 ): SessionRunOutcome {
   const keys = Object.keys(selector);
-  if (keys.length !== 1 || !["runId", "inputId", "inputSeq", "continuationId"].includes(keys[0]!)) {
+  const [key] = keys;
+  if (keys.length !== 1 || key === undefined || !["runId", "inputId", "inputSeq", "continuationId"].includes(key)) {
     throw new TypeError("Select one Session Run identity");
   }
   if ("inputSeq" in selector) {
@@ -46,8 +47,9 @@ export function inspectSessionRunOutcome(
     if (typeof identity !== "string" || identity.trim() === "")
       throw new TypeError("Session Run identity must be nonempty");
   }
-  if (history.length === 0) return { status: "not-started" };
-  validateSessionHistory(history[0]!.sessionId, history);
+  const [first] = history;
+  if (!first) return { status: "not-started" };
+  validateSessionHistory(first.sessionId, history);
   let started: Extract<SessionEvent, { type: "run.started" }>[];
   if ("runId" in selector) {
     started = history.filter(
@@ -65,9 +67,11 @@ export function inspectSessionRunOutcome(
         event.type === "run.started" && event.continuationId === selector.continuationId,
     );
     if (submissions.length === 0 && started.length === 0) return { status: "not-started" };
+    const [submission] = submissions;
     if (
       submissions.length !== 1 ||
-      started.some((event) => event.seq <= submissions[0]!.seq || event.continuation !== true)
+      !submission ||
+      started.some((event) => event.seq <= submission.seq || event.continuation !== true)
     ) {
       return unknownOutcome("Continuation has no unique durable submission");
     }
@@ -77,9 +81,9 @@ export function inspectSessionRunOutcome(
         event.type === "input.submitted" &&
         ("inputId" in selector ? event.inputId === selector.inputId : event.seq === selector.inputSeq),
     );
-    if (submissions.length === 0) return { status: "not-started" };
+    const [submission] = submissions;
+    if (!submission) return { status: "not-started" };
     if (submissions.length !== 1) return unknownOutcome("Input has no unique durable submission");
-    const submission = submissions[0]!;
     const next = history.find(
       (event) =>
         event.seq > submission.seq && (event.type === "input.submitted" || event.type === "continuation.submitted"),
@@ -92,8 +96,8 @@ export function inspectSessionRunOutcome(
         event.continuation !== true,
     );
   }
-  if (started.length !== 1) return unknownOutcome("Submitted request has no unique durable Run");
-  const run = started[0]!;
+  const [run] = started;
+  if (!run || started.length !== 1) return unknownOutcome("Submitted request has no unique durable Run");
   const unresolved = new Set<string>();
   const cancelledApprovals = new Set<string>();
   const approvals = new Map<string, string>();
@@ -137,9 +141,9 @@ export function inspectSessionRunOutcome(
       event.runId === run.runId &&
       ["run.completed", "run.yielded", "run.failed", "run.cancelled"].includes(event.type),
   );
-  if (terminals.length !== 1 || terminals[0]!.seq <= run.seq)
+  const [terminal] = terminals;
+  if (!terminal || terminals.length !== 1 || terminal.seq <= run.seq)
     return unknownOutcome("Run has no unique durable terminal outcome");
-  const terminal = terminals[0]!;
   if (terminal.type === "run.completed" || terminal.type === "run.yielded") {
     if (
       terminal.result.runId !== run.runId ||

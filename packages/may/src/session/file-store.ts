@@ -2,6 +2,7 @@ import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type { SessionEvent } from "./events.js";
+import { AsyncStateSerializer } from "../core/index.js";
 import { syncDirectory } from "../storage/index.js";
 import { type SessionStore, validateSessionHistory } from "./store.js";
 
@@ -13,7 +14,7 @@ export class FileSessionStore implements SessionStore {
     string,
     { seq: number; size: number; mtimeMs: number; ctimeMs: number; ino: number }
   >();
-  private readonly tails = new Map<string, Promise<void>>();
+  private readonly operations = new Map<string, AsyncStateSerializer>();
 
   constructor(directory: string) {
     this.directory = resolve(directory);
@@ -25,22 +26,18 @@ export class FileSessionStore implements SessionStore {
 
   appendBatch(events: readonly SessionEvent[]): Promise<void> {
     const batch = structuredClone(events);
-    if (batch.length === 0) return Promise.resolve();
-    return this.enqueue(batch[0]!.sessionId, () => this.appendNow(batch));
+    const [first] = batch;
+    if (!first) return Promise.resolve();
+    return this.enqueue(first.sessionId, () => this.appendNow(first, batch));
   }
 
   private enqueue<T>(sessionId: string, action: () => Promise<T>): Promise<T> {
-    const previous = this.tails.get(sessionId) ?? Promise.resolve();
-    const operation = previous.then(action);
-    const tail = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.tails.set(sessionId, tail);
+    const queue = this.operations.get(sessionId) ?? new AsyncStateSerializer();
+    this.operations.set(sessionId, queue);
+    const operation = queue.run(action);
+    const drained = queue.idle();
     return operation.finally(() => {
-      if (this.tails.get(sessionId) === tail) {
-        this.tails.delete(sessionId);
-      }
+      if (queue.idle() === drained) this.operations.delete(sessionId);
     });
   }
 
@@ -65,8 +62,7 @@ export class FileSessionStore implements SessionStore {
     return this.enqueue(sessionId, () => this.readNow(sessionId, false));
   }
 
-  private async appendNow(events: readonly SessionEvent[]): Promise<void> {
-    const event = events[0]!;
+  private async appendNow(event: SessionEvent, events: readonly SessionEvent[]): Promise<void> {
     const cached = this.validated.get(event.sessionId);
     const info = cached === undefined ? undefined : await stat(this.filePath(event.sessionId)).catch(() => undefined);
     const unchanged =
@@ -89,7 +85,10 @@ export class FileSessionStore implements SessionStore {
       await file.sync();
       if (expectedSeq === 1) await syncDirectory(this.directory);
       const info = await file.stat();
-      if (this.validated.size >= 256) this.validated.delete(this.validated.keys().next().value!);
+      if (this.validated.size >= 256) {
+        const oldest = this.validated.keys().next();
+        if (!oldest.done) this.validated.delete(oldest.value);
+      }
       this.validated.set(event.sessionId, {
         seq: expectedSeq + events.length - 1,
         size: info.size,

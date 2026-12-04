@@ -1,6 +1,6 @@
 import { isAbsolute, parse, posix, relative, resolve, sep } from "node:path";
 import { lstat } from "node:fs/promises";
-import { canonicalizePath } from "../internal/canonical-path.js";
+import { canonicalizePath } from "../storage/index.js";
 import { hasErrorCode } from "../storage/index.js";
 import type { PermissionCheck, PermissionPolicy } from "./types.js";
 

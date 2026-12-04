@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { AgentApplication, AgentWorkspace } from "@sortedyuan/may";
 import { DeepSeekModel } from "@sortedyuan/providers/deepseek";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { FilePermissionRuleStore } from "@sortedyuan/may/permissions/file-store";
 
@@ -26,12 +26,11 @@ const policy = () => ({
   persistent: { scopeId, description: "Modify Markdown files under project docs" },
 });
 
-function applicationOptions(store, permissionRuleStore) {
+function applicationOptions(store, permissionRuleStore, selection = {}) {
   return {
-    store,
-    permissionRuleStore,
-    permissionPolicy: policy,
-    model: new DeepSeekModel({ apiKey: "unused-for-offline-rule-management", model: "deepseek-chat" }),
+    session: { store, ...selection },
+    permissions: { permissionRuleStore, permissionPolicy: policy },
+    runtime: { model: new DeepSeekModel({ apiKey: "unused-for-offline-rule-management", model: "deepseek-chat" }) },
   };
 }
 
@@ -78,11 +77,7 @@ test("application rule management persists history and reopens a shared rule sto
   assert.deepEqual(JSON.parse(child.stdout), { types: ["session.created", "rule.created"], ruleIds: [rule.id] });
 
   const reopenedRules = await FilePermissionRuleStore.open({ path: join(root, "permission-rules.json") });
-  const reopened = await AgentApplication.open({
-    ...applicationOptions(store, reopenedRules),
-    sessionId,
-    resume: true,
-  });
+  const reopened = await AgentApplication.open(applicationOptions(store, reopenedRules, { sessionId, resume: true }));
   assert.deepEqual(await reopened.listPermissionRules(), [rule]);
   assert.equal(await reopened.revokePermissionRule(rule.id), true);
   assert.equal(await reopened.revokePermissionRule(rule.id), false);
@@ -105,7 +100,7 @@ test("workspace delegates trusted rule management to the current application", a
     workspace: root,
     store,
     catalog: new InMemorySessionCatalog(),
-    openApplication: (selection) => AgentApplication.open({ ...applicationOptions(store, rules), ...selection }),
+    openApplication: (selection) => AgentApplication.open(applicationOptions(store, rules, selection)),
   });
   const rule = await workspace.createPermissionRule(permissionCheck(), {
     decision: "deny",

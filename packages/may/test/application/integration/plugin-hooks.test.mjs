@@ -33,7 +33,12 @@ test(
       },
     };
     const model = await createModel();
-    const app = await AgentApplication.open({ model, store, permissionPolicy: () => "deny", plugins: [plugin] });
+    const app = await AgentApplication.open({
+      runtime: { model },
+      session: { store },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [plugin] },
+    });
     t.after(() => app.close());
     const result = await (await app.submit({ input: "Reply with exactly READY_FOR_PLUGIN." })).result;
     assert.equal(result.modelCalls, 2);
@@ -45,12 +50,10 @@ test(
     const sessionId = app.sessionId;
     await app.close();
     const resumed = await AgentApplication.open({
-      model,
-      store,
-      permissionPolicy: () => "deny",
-      plugins: [plugin],
-      sessionId,
-      resume: true,
+      runtime: { model },
+      session: { store, sessionId, resume: true },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [plugin] },
     });
     t.after(() => resumed.close());
     assert.equal((await (await resumed.continue()).result).modelCalls, 1);
@@ -76,22 +79,24 @@ test(
       },
     };
     const app = await AgentApplication.open({
-      model: await createModel(),
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "ask",
-      plugins: [plugin],
-      instructions: "Call read_document exactly once before answering. You must use the tool to obtain its contents.",
-      tools: [
-        {
-          name: "read_document",
-          description: "Read the actual project README",
-          inputSchema: { type: "object", properties: {}, additionalProperties: false },
-          async execute() {
-            reads += 1;
-            return (await readFile(documentPath, "utf8")).slice(0, 256);
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "ask" },
+      plugins: { items: [plugin] },
+      runtime: {
+        model: await createModel(),
+        instructions: "Call read_document exactly once before answering. You must use the tool to obtain its contents.",
+        tools: [
+          {
+            name: "read_document",
+            description: "Read the actual project README",
+            inputSchema: { type: "object", properties: {}, additionalProperties: false },
+            async execute() {
+              reads += 1;
+              return (await readFile(documentPath, "utf8")).slice(0, 256);
+            },
           },
-        },
-      ],
+        ],
+      },
     });
     t.after(() => app.close());
     await assert.rejects(
@@ -133,24 +138,28 @@ test(
     };
     const model = await createModel();
     const app = await AgentApplication.open({
-      model,
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
-      plugins: [plugin],
-      onPluginHookError: (error, hook, pluginId) => {
-        reports.push({ error: error.message, hook: hook.name, pluginId });
+      runtime: { model },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: {
+        items: [plugin],
+        onHookError: (error, hook, pluginId) => {
+          reports.push({ error: error.message, hook: hook.name, pluginId });
+        },
       },
     });
     t.after(() => app.close());
     assert.equal((await (await app.submit({ input: "Reply with exactly OBSERVED." })).result).modelCalls, 1);
     assert.deepEqual(reports, [{ error: "Observation delivery failed", hook: "model.after", pluginId: plugin.id }]);
     const failing = await AgentApplication.open({
-      model,
-      store: new InMemorySessionStore(),
-      permissionPolicy: () => "deny",
-      plugins: [plugin],
-      onPluginHookError: () => {
-        throw new Error("Observation reporter failed");
+      runtime: { model },
+      session: { store: new InMemorySessionStore() },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: {
+        items: [plugin],
+        onHookError: () => {
+          throw new Error("Observation reporter failed");
+        },
       },
     });
     t.after(() => failing.close());
@@ -232,15 +241,19 @@ test(
     ];
     const model = await createModel();
     app = await AgentApplication.open({
-      model,
-      store,
-      plugins: [plugin],
-      tools,
-      instructions:
-        "Call read_document with path README.md exactly once. After its response, answer DONE and do not call any tool again.",
-      permissionPolicy: (check) => {
-        authorized.push(structuredClone(check.input));
-        return "allow";
+      session: { store },
+      plugins: { items: [plugin] },
+      runtime: {
+        model,
+        tools,
+        instructions:
+          "Call read_document with path README.md exactly once. After its response, answer DONE and do not call any tool again.",
+      },
+      permissions: {
+        permissionPolicy: (check) => {
+          authorized.push(structuredClone(check.input));
+          return "allow";
+        },
       },
     });
     t.after(() => app.close());
@@ -259,13 +272,10 @@ test(
     const sessionId = app.sessionId;
     await app.close();
     const resumed = await AgentApplication.open({
-      model,
-      store,
-      plugins: [plugin],
-      tools,
-      permissionPolicy: () => "deny",
-      sessionId,
-      resume: true,
+      runtime: { model, tools },
+      session: { store, sessionId, resume: true },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [plugin] },
     });
     t.after(() => resumed.close());
     assert.equal(reads, 1);

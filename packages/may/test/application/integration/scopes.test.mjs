@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { selectLiveModelProfile } from "@sortedyuan/test-support";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
 import { InMemoryContextFactory } from "@sortedyuan/may/context";

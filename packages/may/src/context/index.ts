@@ -1,5 +1,6 @@
 export * from "./compaction.js";
 export * from "./controller.js";
+export type { ContextInspection } from "./inspection.js";
 export * from "./factory.js";
 export * from "./history-reference.js";
 export * from "./in-memory.js";

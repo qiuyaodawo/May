@@ -12,7 +12,7 @@ import {
   validateMessage,
 } from "@sortedyuan/may/core";
 import { InMemoryContextFactory, PruneOldToolResultsStrategy } from "@sortedyuan/may/context";
-import { parseMayConfig } from "@sortedyuan/may/config";
+import { parseMayConfig } from "@sortedyuan/config";
 
 const serverCall = (status = "pending") => ({ id: "search", kind: "web_search", name: "web_search", status });
 const assistant = (extra = {}) => ({ role: "assistant", content: [], ...extra });

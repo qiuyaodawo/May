@@ -1,27 +1,11 @@
-import { omitUndefined, userMessage, type UserMessage } from "../core/index.js";
-import type { SessionEvent, SessionEventPayload } from "./events.js";
-
-/** @experimental */
-export interface SessionSteerOptions {
-  readonly input: string | UserMessage;
-  readonly inputId?: string;
-  readonly runId?: string;
-}
-
-/** @experimental */
-export interface SessionSteeringInput {
-  readonly inputId: string;
-  readonly message: UserMessage;
-  readonly runId?: string;
-  readonly status: "pending" | "delivered" | "idle" | "cancelled";
-  readonly reason?: string;
-}
+import { AsyncStateSerializer, omitUndefined, userMessage, type UserMessage } from "../core/index.js";
+import type { SessionEvent, SessionEventPayload, SessionSteerOptions, SessionSteeringInput } from "./events.js";
 
 /** 按接收顺序保存补充输入，只有 delivered 输入参与 Context 恢复。 */
 export class SessionSteeringQueue {
   private readonly inputs = new Map<string, SessionSteeringInput>();
   private readonly inputIds = new Set<string>();
-  private tail: Promise<void> = Promise.resolve();
+  private readonly operations = new AsyncStateSerializer();
 
   constructor(
     private readonly record: (event: SessionEventPayload) => Promise<void>,
@@ -139,11 +123,6 @@ export class SessionSteeringQueue {
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(operation);
-    this.tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
+    return this.operations.run(operation);
   }
 }

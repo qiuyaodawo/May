@@ -12,7 +12,65 @@ import type {
   RunBudgetSnapshot,
   RuntimeDescriptor,
 } from "../core/index.js";
-import type { SessionSteeringInput } from "./steering.js";
+/** @experimental */
+export interface SessionSteerOptions {
+  readonly input: string | UserMessage;
+  readonly inputId?: string;
+  readonly runId?: string;
+}
+
+/** @experimental */
+export interface SessionSteeringInput {
+  readonly inputId: string;
+  readonly message: UserMessage;
+  readonly runId?: string;
+  readonly status: "pending" | "delivered" | "idle" | "cancelled";
+  readonly reason?: string;
+}
+
+/** @experimental */
+export type RequestReferences = Readonly<Record<string, string | readonly string[]>>;
+
+/** @experimental */
+export type SessionRequestEvent =
+  | { type: "model.request.defined"; id: string; value: unknown }
+  | {
+      type: "model.request.prepared";
+      version: 1;
+      runId: string;
+      step: number;
+      modelCallId: string;
+      attempt: number;
+      adapter: string;
+      purpose: "generation" | "compaction";
+      request: RequestReferences;
+      body?: RequestReferences | undefined;
+      endpoint?: string;
+      protocol?: Readonly<Record<string, string>>;
+      omittedPaths?: readonly string[];
+      externalResourcePaths?: readonly string[];
+    }
+  | { type: "model.attempt.started"; runId: string; step: number; modelCallId: string; attempt: number }
+  | {
+      type: "model.attempt.completed";
+      runId: string;
+      step: number;
+      modelCallId: string;
+      attempt: number;
+      durationMs: number;
+      usage?: Usage;
+    }
+  | {
+      type: "model.attempt.failed";
+      runId: string;
+      step: number;
+      modelCallId: string;
+      attempt: number;
+      cancelled: boolean;
+      errorName: string;
+      durationMs: number;
+      httpStatus?: number;
+    };
 
 /** @public */
 export interface SessionRecovery {
@@ -131,7 +189,7 @@ export type RecordablePermissionEvent = (
 
 /** @public */
 export type SessionEventPayload =
-  | import("./requests.js").SessionRequestEvent
+  | SessionRequestEvent
   | { type: "state.updated"; key: string; value: unknown }
   | {
       type: "run.budget.exceeded";

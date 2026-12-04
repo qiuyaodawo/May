@@ -21,3 +21,7 @@ export * from "./usage-totals.js";
 export * from "./structured-output.js";
 export * from "./state-serializer.js";
 export * from "./omit-undefined.js";
+export * from "./background-tasks.js";
+export * from "./value-utils.js";
+export * from "./instruction-projection.js";
+export { trackUnresolvedClientToolCalls } from "./unresolved-tool-calls.js";

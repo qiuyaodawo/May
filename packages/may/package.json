@@ -14,25 +14,13 @@
       "types": "./dist/core/index.d.ts",
       "import": "./dist/core/index.js"
     },
-    "./core/plugins": {
-      "types": "./dist/core/plugins.d.ts",
-      "import": "./dist/core/plugins.js"
-    },
     "./application": {
       "types": "./dist/application/index.d.ts",
       "import": "./dist/application/index.js"
     },
-    "./application/git-workspace": {
-      "types": "./dist/application/git-workspace.d.ts",
-      "import": "./dist/application/git-workspace.js"
-    },
     "./context": {
       "types": "./dist/context/index.d.ts",
       "import": "./dist/context/index.js"
-    },
-    "./context/model-summarizer": {
-      "types": "./dist/context/model-summarizer.d.ts",
-      "import": "./dist/context/model-summarizer.js"
     },
     "./context/checkpoint": {
       "types": "./dist/context/checkpoint.d.ts",
@@ -45,10 +33,6 @@
     "./session/tools": {
       "types": "./dist/session/tools.d.ts",
       "import": "./dist/session/tools.js"
-    },
-    "./session/catalog": {
-      "types": "./dist/session/catalog.d.ts",
-      "import": "./dist/session/catalog.js"
     },
     "./session/file-store": {
       "types": "./dist/session/file-store.d.ts",
@@ -70,6 +54,10 @@
       "types": "./dist/plugin/index.d.ts",
       "import": "./dist/plugin/index.js"
     },
+    "./plugin/built-ins": {
+      "types": "./dist/plugin/built-ins.d.ts",
+      "import": "./dist/plugin/built-ins.js"
+    },
     "./services": {
       "types": "./dist/services/index.d.ts",
       "import": "./dist/services/index.js"
@@ -90,53 +78,33 @@
       "types": "./dist/services/skills.d.ts",
       "import": "./dist/services/skills.js"
     },
-    "./config": {
-      "types": "./dist/config/index.d.ts",
-      "import": "./dist/config/index.js"
-    },
-    "./config/schema": "./may-config.schema.json",
     "./skills": {
       "types": "./dist/skills/index.d.ts",
       "import": "./dist/skills/index.js"
-    },
-    "./goals": {
-      "types": "./dist/goals/index.d.ts",
-      "import": "./dist/goals/index.js"
-    },
-    "./goals/plugin": {
-      "types": "./dist/goals/plugin.d.ts",
-      "import": "./dist/goals/plugin.js"
-    },
-    "./history-memory": {
-      "types": "./dist/history-memory/index.d.ts",
-      "import": "./dist/history-memory/index.js"
     }
   },
   "files": [
     "dist",
     "!dist/.tsbuildinfo",
-    "may-config.schema.json",
     "docs",
     "README.zh-CN.md"
   ],
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*/*.test.mjs",
     "test:coverage": "pnpm run build && node ../../scripts/run-node-tests.mjs --experimental-test-coverage test/*/*.test.mjs",
-    "test:package": "pnpm run build && node ../../scripts/run-node-tests.mjs test/application/git-workspace-package.test.mjs",
     "test:integration": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*/integration/*.test.mjs"
   },
   "dependencies": {
     "@standard-schema/spec": "^1.1.0",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
-    "diff": "9.0.0",
     "fs-native-extensions": "1.5.1",
     "import-meta-resolve": "^4.2.0",
     "json-canonicalize": "^3.0.1",
     "semver": "^7.7.2",
-    "simple-git": "^4.0.2",
     "write-file-atomic": "7.0.1",
     "yaml": "^2.9.0"
   },

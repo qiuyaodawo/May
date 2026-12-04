@@ -1,0 +1,36 @@
+{
+  "name": "@sortedyuan/history-memory",
+  "version": "0.1.0",
+  "description": "History reference memory and compaction plugin for May.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "README.zh-CN.md"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/history-memory/*.test.mjs"
+  },
+  "dependencies": {
+    "@sortedyuan/may": "workspace:*"
+  },
+  "devDependencies": {
+    "@sortedyuan/providers": "workspace:*",
+    "@types/node": "^22.0.0"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "license": "MIT"
+}

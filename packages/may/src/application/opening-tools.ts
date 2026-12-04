@@ -3,7 +3,7 @@ import { PermissionToolExecutor, type PermissionCheck } from "../permissions/ind
 import type { PluginHost } from "../plugin/index.js";
 import type { Session } from "../session/index.js";
 import { createSessionHistoryTool, createSessionHistoryRetrievalTools } from "../session/tools.js";
-import type { AgentApplicationOptions, AgentToolPresentation } from "./application.js";
+import type { AgentApplicationSettings, AgentToolPresentation } from "./options.js";
 import { applicationServices } from "./plugins.js";
 import type { AgentApplicationEvent } from "./events.js";
 
@@ -26,36 +26,28 @@ export async function recordToolPresentation(
 }
 
 export function assembleOpeningTools(
-  options: AgentApplicationOptions,
+  options: AgentApplicationSettings,
   sessionScope: Awaited<ReturnType<PluginHost["createScope"]>>,
   historySource: () => Session | undefined,
   recordPresentation: (check: PermissionCheck, presentation: AgentToolPresentation) => Promise<void>,
 ) {
   const configuredTools = new ToolRegistry();
   if (options.sessionHistory !== false && options.sessionHistory !== undefined) {
+    const source = () => {
+      const session = historySource();
+      if (session === undefined) throw new Error("Session history is unavailable before session creation");
+      return session;
+    };
     const historyTool = createSessionHistoryTool({
       ...options.sessionHistory,
-      source: () => {
-        const source = historySource();
-        if (source === undefined) {
-          throw new Error("Session history is unavailable before session creation");
-        }
-        return source;
-      },
+      source,
     });
     if (configuredTools.has(historyTool.name)) {
       throw new Error(`Tool name "${historyTool.name}" is reserved by AgentApplication`);
     }
     configuredTools.register(historyTool);
     for (const tool of options.sessionHistory.retrieval === true
-      ? createSessionHistoryRetrievalTools({
-          source: () => {
-            if (historySource() === undefined) {
-              throw new Error("Session history is unavailable before session creation");
-            }
-            return historySource()!;
-          },
-        })
+      ? createSessionHistoryRetrievalTools({ source })
       : []) {
       if (configuredTools.has(tool.name)) throw new Error(`Tool name "${tool.name}" is reserved by AgentApplication`);
       configuredTools.register(tool);

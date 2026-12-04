@@ -1,0 +1,40 @@
+{
+  "name": "@sortedyuan/config",
+  "version": "0.1.0",
+  "description": "May configuration loading, validation, and updates.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schema": "./may-config.schema.json"
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "may-config.schema.json",
+    "docs"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/config/*.test.mjs"
+  },
+  "dependencies": {
+    "@sortedyuan/may": "workspace:*",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
+  },
+  "devDependencies": {
+    "@sortedyuan/test-support": "workspace:*",
+    "@types/node": "^22.0.0"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "license": "MIT"
+}

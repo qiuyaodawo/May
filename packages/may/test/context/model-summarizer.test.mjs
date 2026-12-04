@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ModelProtocolError, RunCancelledError } from "@sortedyuan/may/core";
-import { createModelContextSummarizer } from "@sortedyuan/may/context/model-summarizer";
+import { createModelContextSummarizer } from "@sortedyuan/may/context";
 
 const options = {
   instructions: "Summarize facts for a later request.",

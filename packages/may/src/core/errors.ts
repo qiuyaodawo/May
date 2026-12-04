@@ -2,13 +2,15 @@ import type { UsageCost } from "./pricing.js";
 import type { Usage } from "./types.js";
 
 /** @experimental */
-export class MayError extends Error {
-  readonly code: string;
+export class MayError<Code extends string = string> extends Error {
+  readonly code: Code;
+  readonly toolUsage?: Usage;
 
-  constructor(code: string, message: string, options?: ErrorOptions) {
+  constructor(code: Code, message: string, options?: ErrorOptions & { readonly toolUsage?: Usage }) {
     super(message, options);
     this.name = new.target.name;
     this.code = code;
+    if (options?.toolUsage !== undefined) this.toolUsage = structuredClone(options.toolUsage);
   }
 }
 
@@ -96,9 +98,9 @@ export class MaxStepsExceededError extends MayError {
 }
 
 /** @experimental */
-export class RunCancelledError extends MayError {
-  constructor(reason?: string) {
-    super("RUN_CANCELLED", reason ?? "Run was cancelled");
+export class RunCancelledError extends MayError<"RUN_CANCELLED"> {
+  constructor(reason?: string, options?: ErrorOptions) {
+    super("RUN_CANCELLED", reason ?? "Run was cancelled", options);
   }
 }
 

@@ -38,7 +38,11 @@ export function compileModelSchema(schema: JsonSchema): ValidateFunction {
   formats.default(ajv);
   const validator = ajv.compile(schema);
   validators.set(key, validator);
-  while (validators.size > 64) validators.delete(validators.keys().next().value!);
+  while (validators.size > 64) {
+    const oldest = validators.keys().next();
+    if (oldest.done) break;
+    validators.delete(oldest.value);
+  }
   return validator;
 }
 
@@ -74,7 +78,8 @@ export function validateStructuredModelResponse(
   if (jsonParts.length > 1 || (jsonParts.length === 1 && text.trim() !== ""))
     throw new ModelResponseValidationError("Structured response must contain one JSON value", receipt);
   let value: unknown;
-  if (jsonParts.length === 1) value = jsonParts[0]!.value;
+  const [jsonPart] = jsonParts;
+  if (jsonPart) value = jsonPart.value;
   else {
     try {
       value = JSON.parse(text);

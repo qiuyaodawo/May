@@ -52,9 +52,11 @@ export class SummaryTailStrategy implements ContextCompactionStrategy {
       .map((message, index) => (message.role === "user" && !isInstructionDelta(message) ? index : undefined))
       .filter((index): index is number => index !== undefined);
     if (userIndexes.length <= this.keepRecentTurns) return snapshot.messages;
+    const firstRetainedTurn = userIndexes[userIndexes.length - this.keepRecentTurns];
+    if (firstRetainedTurn === undefined) throw new Error("Missing retained turn");
 
     const boundary = Math.min(
-      userIndexes[userIndexes.length - this.keepRecentTurns]!,
+      firstRetainedTurn,
       pendingServerToolInteractionIndex(snapshot.messages) ?? snapshot.messages.length,
     );
     const prefix = snapshot.messages.slice(0, boundary);

@@ -25,7 +25,8 @@ export function createModelPlugin<C = unknown>(options: ModelPluginOptions<C>): 
     provides: [services.model, ...(info === undefined ? [] : [services.modelInfo])],
     async setup(context) {
       const model = await options.create(context);
-      if (options.dispose) context.defer(() => options.dispose!(model));
+      const { dispose } = options;
+      if (dispose) context.defer(() => dispose.call(options, model));
       if (typeof model?.stream !== "function") throw new TypeError("Model plugin must create a Model");
       context.provide(services.model, model);
       if (info !== undefined) context.provide(services.modelInfo, info);

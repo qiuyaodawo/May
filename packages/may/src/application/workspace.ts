@@ -14,72 +14,36 @@ import type {
   SessionHistoryQuery,
   SessionStore,
   SessionSubmitOptions,
+  SessionSummary,
   SessionBranchNode,
   SessionBranchPosition,
 } from "../session/index.js";
 import { readSessionBranchNode, readSessionBranchPositions } from "../session/index.js";
-import { latestSession, type SessionCatalog, type SessionSummary } from "../session/catalog.js";
 
 import type { AgentController, AgentWorkspaceController } from "./controller.js";
+import type { AgentWorkspaceForkOptions } from "./options.js";
 import type { AgentApplicationEvent, AgentRun, AgentWorkspaceEvent } from "./events.js";
-import { AsyncStateSerializer, omitUndefined } from "../core/index.js";
+import { AsyncStateSerializer } from "../core/index.js";
+import { SessionCatalogSync } from "./session-catalog-sync.js";
+import type {
+  AgentApplicationTransitionOptions,
+  AgentStateTransitionOptions,
+  AgentWorkspaceOptions,
+} from "./workspace-options.js";
+import {
+  openForkedWorkspaceSession,
+  openInitialWorkspaceSession,
+  validateResumedSession,
+} from "./workspace-transitions.js";
 
-/** @experimental */
-export interface AgentApplicationSelection {
-  readonly sessionId?: string;
-  readonly resume: boolean;
-  readonly fork?: import("./application.js").AgentApplicationFork;
-  readonly workspace?: string;
-  readonly metadata?: Readonly<Record<string, unknown>>;
-}
-
-/** @experimental */
-export interface AgentWorkspaceForkOptions {
-  readonly workspace?: string;
-  readonly metadata?: Readonly<Record<string, unknown>>;
-}
-
-/** @experimental */
-export type SessionSummaryFactory = (
-  history: readonly SessionEvent[],
-) => Pick<SessionSummary, "title" | "preview" | "turnCount">;
-
-/** @experimental */
-export interface AgentWorkspaceOptions<
-  ApplicationEvent = AgentApplicationEvent,
-  CompactionSelection = ContextCompactionStrategy,
-  Application extends AgentController<ApplicationEvent, CompactionSelection> = AgentController<
-    ApplicationEvent,
-    CompactionSelection
-  >,
-> {
-  readonly workspace: string;
-  readonly workspacePaths?: () => readonly string[] | Promise<readonly string[]>;
-  readonly store: SessionStore;
-  readonly catalog: SessionCatalog;
-  readonly openApplication: (selection: AgentApplicationSelection) => Application | Promise<Application>;
-  readonly sessionId?: string;
-  /** Resume the latest non-empty workspace session when no id is given. */
-  readonly autoResume?: boolean;
-  readonly summarizeSession?: SessionSummaryFactory;
-  readonly now?: () => number;
-  readonly isDroppableEvent?: (event: AgentWorkspaceEvent<ApplicationEvent, unknown>) => boolean;
-}
-
-/** @experimental */
-export interface AgentApplicationTransitionOptions<Application, ExtensionEvent> {
-  /** Defaults to true; model/config transitions should preserve the session. */
-  readonly preserveSession?: boolean;
-  readonly event?: ExtensionEvent;
-  readonly createEvent?: (application: Application) => ExtensionEvent;
-}
-
-/** @experimental */
-export interface AgentStateTransitionOptions {
-  /** Defaults to true. Set false for state that cannot affect an active run. */
-  readonly requireIdle?: boolean;
-  readonly activeOperationMessage?: string;
-}
+export { summarizeSessionHistory } from "./session-catalog-sync.js";
+export type {
+  AgentApplicationSelection,
+  AgentApplicationTransitionOptions,
+  AgentStateTransitionOptions,
+  AgentWorkspaceOptions,
+  SessionSummaryFactory,
+} from "./workspace-options.js";
 
 /**
  * Multi-session lifecycle shared by headless Agent applications.
@@ -104,21 +68,16 @@ export class AgentWorkspace<
   private currentWorkspace: string;
 
   private readonly store: SessionStore;
-  private readonly catalog: SessionCatalog;
   private readonly openApplication: AgentWorkspaceOptions<
     ApplicationEvent,
     CompactionSelection,
     Application
   >["openApplication"];
-  private readonly summarizeSession: SessionSummaryFactory;
-  private readonly now: () => number;
-  private readonly workspacePaths: (() => readonly string[] | Promise<readonly string[]>) | undefined;
+  private readonly sessionCatalog: SessionCatalogSync;
   private readonly eventQueue: AsyncEventQueue<AgentWorkspaceEvent<ApplicationEvent, ExtensionEvent>>;
   private readonly state = new AsyncStateSerializer();
   private application: Application;
   private eventRelay: Promise<void>;
-  private readonly sessionRecords = new AsyncStateSerializer();
-  private readonly pendingRunRecords = new Set<Promise<void>>();
   private closePromise: Promise<void> | undefined;
   private brokenError: unknown;
   private closed = false;
@@ -129,11 +88,13 @@ export class AgentWorkspace<
     resumed: boolean,
   ) {
     this.store = options.store;
-    this.catalog = options.catalog;
     this.openApplication = options.openApplication;
-    this.summarizeSession = options.summarizeSession ?? summarizeSessionHistory;
-    this.now = options.now ?? Date.now;
-    this.workspacePaths = options.workspacePaths;
+    this.sessionCatalog = new SessionCatalogSync(
+      options.catalog,
+      options.workspacePaths,
+      options.summarizeSession,
+      options.now,
+    );
     this.currentWorkspace = options.workspace;
     this.eventQueue = new AsyncEventQueue({
       maxBufferedValues: 1024,
@@ -162,30 +123,7 @@ export class AgentWorkspace<
   >(
     options: AgentWorkspaceOptions<ApplicationEvent, CompactionSelection, Application>,
   ): Promise<AgentWorkspace<ApplicationEvent, ExtensionEvent, CompactionSelection, Run, Application>> {
-    let sessionId = options.sessionId;
-    if (sessionId === undefined && options.autoResume === true) {
-      sessionId = (await latestSession(options.catalog, options.workspace))?.id;
-      if (sessionId !== undefined && (await options.store.read(sessionId)).length === 0) {
-        sessionId = undefined;
-      }
-    }
-
-    const resumed = sessionId !== undefined;
-    const paths = new Set([options.workspace, ...((await options.workspacePaths?.()) ?? [])]);
-    const summaries =
-      sessionId === undefined ? [] : (await Promise.all([...paths].map((path) => options.catalog.list(path)))).flat();
-    const selectedWorkspace = summaries.find((summary) => summary.id === sessionId)?.workspace ?? options.workspace;
-    const application = await options.openApplication(
-      omitUndefined({
-        sessionId,
-        resume: resumed,
-        workspace: selectedWorkspace,
-      }),
-    );
-    if (sessionId !== undefined && application.sessionId !== sessionId) {
-      await application.close();
-      throw new Error(`Application resumed unexpected session "${application.sessionId}"; expected "${sessionId}"`);
-    }
+    const { application, workspace: selectedWorkspace, resumed } = await openInitialWorkspaceSession(options);
     const workspace = new AgentWorkspace<ApplicationEvent, ExtensionEvent, CompactionSelection, Run, Application>(
       options,
       application,
@@ -336,9 +274,10 @@ export class AgentWorkspace<
   readSessionBranchTree(): Promise<readonly SessionBranchNode[]> {
     this.throwIfClosed();
     return this.state.run(async () => {
-      if (this.store.inspect === undefined) throw new Error("Session tree requires read-only store inspection");
+      const inspect = this.store.inspect?.bind(this.store);
+      if (inspect === undefined) throw new Error("Session tree requires read-only store inspection");
       const sessions = await this.listFamilySessions();
-      return Promise.all(sessions.map(async (session) => readSessionBranchNode(await this.store.inspect!(session.id))));
+      return Promise.all(sessions.map(async (session) => readSessionBranchNode(await inspect(session.id))));
     });
   }
 
@@ -348,58 +287,17 @@ export class AgentWorkspace<
       this.assertIdle("Cannot fork sessions while an operation is active");
       const known = (await this.listFamilySessions()).some((session) => session.id === sourceId);
       if (!known) throw new Error("Source Session does not belong to this workspace");
-      if (this.store.inspect === undefined) throw new Error("Session forking requires read-only store inspection");
-      const position = readSessionBranchPositions(await this.store.inspect(sourceId)).find(
-        (value) => value.positionSeq === positionSeq,
-      );
-      if (position === undefined || !position.available)
-        throw new Error(position?.reason ?? "Selected history position has no recoverable state");
-      const next = await this.openApplication(
-        omitUndefined({
-          resume: false,
-          fork: { sessionId: sourceId, positionSeq },
-          workspace: options.workspace ?? this.workspace,
-          metadata: options.metadata,
-        }),
-      );
-      if (next.sessionId === sourceId) {
-        await next.close();
-        throw new Error("Forked Session must have an independent identity");
-      }
-      const forked = (await next.history())[0];
-      if (
-        forked?.type !== "session.created" ||
-        forked.fork?.sessionId !== sourceId ||
-        forked.fork.positionSeq !== positionSeq
-      ) {
-        await next.close();
-        throw new Error("Application did not restore the selected Session branch position");
-      }
-      try {
-        await this.recordCurrentSession(next, options.workspace ?? this.workspace);
-      } catch (error) {
-        try {
-          await next.close();
-        } catch (cleanupError) {
-          throw new AggregateError(
-            [error, cleanupError],
-            `Forked Session "${next.sessionId}" catalog persistence and cleanup failed`,
-            { cause: error },
-          );
-        }
-        throw new Error(
-          `Forked Session "${next.sessionId}" could not be recorded in the catalog; its history is preserved`,
-          { cause: error },
-        );
-      }
-      const previousWorkspace = this.currentWorkspace;
-      this.currentWorkspace = options.workspace ?? this.currentWorkspace;
-      try {
-        await this.replaceApplication(next, false);
-      } catch (error) {
-        this.currentWorkspace = previousWorkspace;
-        throw error;
-      }
+      const workspace = options.workspace ?? this.workspace;
+      const next = await openForkedWorkspaceSession({
+        sourceId,
+        positionSeq,
+        workspace,
+        metadata: options.metadata,
+        store: this.store,
+        openApplication: (selection) => this.openApplication(selection),
+        record: (application, location) => this.recordCurrentSession(application, location),
+      });
+      await this.replaceSession(next, workspace, false);
       this.eventQueue.push({
         type: "session.forked",
         sessionId: next.sessionId,
@@ -427,34 +325,15 @@ export class AgentWorkspace<
       const summary = (await this.listFamilySessions()).find((session) => session.id === sessionId);
       if (summary === undefined) throw new Error("Session does not belong to this workspace family");
       const next = await this.openApplication({ sessionId, resume: true, workspace: summary.workspace });
-      if (next.sessionId !== sessionId) {
-        await next.close();
-        throw new Error(`Application resumed unexpected session "${next.sessionId}"; expected "${sessionId}"`);
-      }
-      const previousWorkspace = this.currentWorkspace;
-      this.currentWorkspace = summary.workspace;
-      try {
-        await this.replaceApplication(next, true);
-      } catch (error) {
-        this.currentWorkspace = previousWorkspace;
-        throw error;
-      }
+      await validateResumedSession(next, sessionId);
+      await this.replaceSession(next, summary.workspace, true);
     });
   }
 
   async renameSession(sessionId: string, title: string): Promise<void> {
     return this.state.run(async () => {
       this.assertIdle("Cannot rename sessions while an operation is active");
-      const normalized = title.replace(/\s+/gu, " ").trim();
-      if (normalized === "") throw new Error("Session title cannot be empty");
-      const rename = this.catalog.rename;
-      if (rename === undefined) {
-        throw new Error("The active session catalog does not support renaming");
-      }
-      const summary = (await this.listFamilySessions()).find((session) => session.id === sessionId);
-      if (summary === undefined || !(await rename.call(this.catalog, sessionId, summary.workspace, normalized))) {
-        throw new Error(`Session "${sessionId}" does not exist`);
-      }
+      await this.sessionCatalog.rename(this.workspace, sessionId, title);
     });
   }
 
@@ -464,19 +343,7 @@ export class AgentWorkspace<
       if (sessionId === this.sessionId) {
         throw new Error("Cannot delete the active session");
       }
-      const removeHistory = this.store.delete;
-      const removeCatalog = this.catalog.remove;
-      if (removeHistory === undefined) {
-        throw new Error("The active session store does not support deletion");
-      }
-      if (removeCatalog === undefined) {
-        throw new Error("The active session catalog does not support deletion");
-      }
-      const summary = (await this.listFamilySessions()).find((session) => session.id === sessionId);
-      if (summary === undefined) return false;
-      const historyRemoved = await removeHistory.call(this.store, sessionId);
-      const catalogRemoved = await removeCatalog.call(this.catalog, sessionId, summary.workspace);
-      return historyRemoved || catalogRemoved;
+      return this.sessionCatalog.remove(this.workspace, this.store, sessionId);
     });
   }
 
@@ -573,13 +440,21 @@ export class AgentWorkspace<
     await runStep(() => this.state.close());
     await runStep(() => this.application.close());
     await runStep(() => this.eventRelay);
-    await runStep(async () => {
-      await Promise.allSettled([...this.pendingRunRecords]);
-    });
-    await runStep(() => this.sessionRecords.close());
+    await runStep(() => this.sessionCatalog.close());
     this.eventQueue.close();
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) throw new AggregateError(errors, "Agent workspace close failed");
+  }
+
+  private async replaceSession(next: Application, workspace: string, resumed: boolean): Promise<void> {
+    const previousWorkspace = this.currentWorkspace;
+    this.currentWorkspace = workspace;
+    try {
+      await this.replaceApplication(next, resumed);
+    } catch (error) {
+      this.currentWorkspace = previousWorkspace;
+      throw error;
+    }
   }
 
   private async replaceApplication(next: Application, resumed?: boolean): Promise<void> {
@@ -613,60 +488,15 @@ export class AgentWorkspace<
   }
 
   private recordCurrentSession(application = this.application, workspace = this.workspace): Promise<void> {
-    return this.sessionRecords.run(async () => {
-      const history = await application.history();
-      const createdAt = history[0]?.timestamp ?? this.now();
-      await this.catalog.record({
-        id: application.sessionId,
-        workspace,
-        createdAt,
-        lastUsedAt: this.now(),
-        ...this.summarizeSession(history),
-      });
-    });
+    return this.sessionCatalog.record(application, workspace);
   }
 
-  private async listFamilySessions(): Promise<readonly SessionSummary[]> {
-    const paths = new Set([this.workspace, ...((await this.workspacePaths?.()) ?? [])]);
-    const sessions = (await Promise.all([...paths].map((path) => this.catalog.list(path)))).flat();
-    return [...new Map(sessions.map((session) => [session.id, session])).values()].sort(
-      (a, b) => b.lastUsedAt - a.lastUsedAt,
-    );
+  private listFamilySessions(): Promise<readonly SessionSummary[]> {
+    return this.sessionCatalog.list(this.workspace);
   }
 
   private withSessionRecord(run: Run): Run {
-    const record = async (): Promise<void> => {
-      if (this.closed) return;
-      await this.recordCurrentSession();
-    };
-    const result = run.result.then(
-      async (value) => {
-        await record();
-        return value;
-      },
-      async (error: unknown) => {
-        try {
-          await record();
-        } catch (recordError) {
-          throw new AggregateError([error, recordError], "Run and session catalog recording both failed", {
-            cause: error,
-          });
-        }
-        throw error;
-      },
-    );
-    const tracked = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.pendingRunRecords.add(tracked);
-    const cleanup = () => {
-      this.pendingRunRecords.delete(tracked);
-    };
-    void tracked.then(cleanup, cleanup);
-    void result.catch(() => undefined);
-    // 浅拷贝保留产品自己附加在 Run 上的字段，例如请求身份。
-    return { ...run, result } as Run;
+    return this.sessionCatalog.track(run, () => (this.closed ? Promise.resolve() : this.recordCurrentSession()));
   }
 
   private async relayEvents(application: Application): Promise<void> {
@@ -685,47 +515,6 @@ export class AgentWorkspace<
       });
     }
   }
-}
-
-/** Default catalog projection shared by conversational Agent products.
- * @experimental
- */
-export function summarizeSessionHistory(
-  history: readonly SessionEvent[],
-): Pick<SessionSummary, "title" | "preview" | "turnCount"> {
-  const messages = history.flatMap((event) => {
-    if (event.type !== "input.submitted" && event.type !== "assistant.completed") {
-      return [];
-    }
-    const text = event.message.content
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
-      .join("")
-      .replace(/\s+/gu, " ")
-      .trim();
-    return text === "" ? [] : [text];
-  });
-  const firstInput = history.find((event) => event.type === "input.submitted");
-  const title =
-    firstInput?.type === "input.submitted"
-      ? firstInput.message.content
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join("")
-          .replace(/\s+/gu, " ")
-          .trim()
-      : "";
-  const preview = messages.at(-1);
-  const turnCount = history.filter((event) => event.type === "input.submitted").length;
-  return omitUndefined({
-    title: title === "" ? undefined : truncate(title, 80),
-    preview: preview === undefined ? undefined : truncate(preview, 180),
-    turnCount,
-  });
-}
-
-function truncate(value: string, limit: number): string {
-  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
 }
 
 function isDroppableWorkspaceEvent<ApplicationEvent, ExtensionEvent>(

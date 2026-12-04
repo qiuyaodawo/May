@@ -1,7 +1,8 @@
 import { ToolRegistry, omitUndefined, resolveRunBudget, type Tool } from "../core/index.js";
 import type { SessionStore } from "../session/index.js";
 
-import { AgentApplication, type AgentApplicationOptions } from "./application.js";
+import { AgentApplication } from "./application.js";
+import type { AgentApplicationFork, AgentApplicationSettings } from "./options.js";
 
 type SessionBoundAgentOption = "store" | "sessionId" | "resume" | "fork" | "metadata" | "contextMetadata";
 
@@ -12,7 +13,7 @@ type SessionBoundAgentOption = "store" | "sessionId" | "resume" | "fork" | "meta
  * is consumed and snapshotted when the definition is created.
  * @experimental
  */
-export type AgentDefinitionOptions = Omit<AgentApplicationOptions, SessionBoundAgentOption | "tools"> & {
+export type AgentDefinitionOptions = Omit<AgentApplicationSettings, SessionBoundAgentOption | "tools"> & {
   readonly tools?: Iterable<Tool>;
 };
 
@@ -23,12 +24,12 @@ export interface AgentDefinitionOpenOptions {
   readonly store: SessionStore;
   readonly sessionId?: string;
   readonly resume?: boolean;
-  readonly fork?: import("./application.js").AgentApplicationFork;
+  readonly fork?: AgentApplicationFork;
   readonly metadata?: Readonly<Record<string, unknown>>;
   readonly contextMetadata?: Readonly<Record<string, unknown>>;
 }
 
-type StoredAgentDefinitionOptions = Omit<AgentApplicationOptions, SessionBoundAgentOption>;
+type StoredAgentDefinitionOptions = Omit<AgentApplicationSettings, SessionBoundAgentOption>;
 
 /**
  * A reusable Agent composition that can open any number of independent
@@ -50,12 +51,63 @@ export class AgentDefinition {
 
   /** @public */
   open(options: AgentDefinitionOpenOptions): Promise<AgentApplication> {
+    const {
+      forkStateKeys,
+      forkPluginIds,
+      forkStateTransform,
+      sessionHistory,
+      validateSession,
+      closeReason,
+      contextFactory,
+      contextBudget,
+      incrementalInstructions,
+      emergencyOverflowRecovery,
+      compactionStrategy,
+      autoCompactionStrategies,
+      providerNativeAutoCompaction,
+      permissionPolicy,
+      permissionRuleStore,
+      beforeToolExecute,
+      createToolPresentation,
+      plugins,
+      pluginHookTimeoutMs,
+      onPluginHookError,
+      tracer,
+      traceAttributes,
+      requestRecording,
+      providerBodyRecording,
+      ...runtime
+    } = this.applicationOptions;
     return AgentApplication.open({
-      ...this.applicationOptions,
-      store: options.store,
-      ...omitUndefined({ sessionId: options.sessionId, resume: options.resume, fork: options.fork }),
-      ...(options.metadata === undefined ? {} : { metadata: { ...options.metadata } }),
-      ...(options.contextMetadata === undefined ? {} : { contextMetadata: { ...options.contextMetadata } }),
+      session: {
+        store: options.store,
+        ...omitUndefined({
+          sessionId: options.sessionId,
+          resume: options.resume,
+          fork: options.fork,
+          forkStateKeys,
+          forkPluginIds,
+          forkStateTransform,
+          sessionHistory,
+          validateSession,
+          closeReason,
+          metadata: options.metadata === undefined ? undefined : { ...options.metadata },
+        }),
+      },
+      runtime,
+      context: omitUndefined({
+        contextFactory,
+        contextBudget,
+        contextMetadata: options.contextMetadata === undefined ? undefined : { ...options.contextMetadata },
+        incrementalInstructions,
+        emergencyOverflowRecovery,
+        compactionStrategy,
+        autoCompactionStrategies,
+        providerNativeAutoCompaction,
+      }),
+      permissions: omitUndefined({ permissionPolicy, permissionRuleStore, beforeToolExecute, createToolPresentation }),
+      plugins: omitUndefined({ items: plugins, hookTimeoutMs: pluginHookTimeoutMs, onHookError: onPluginHookError }),
+      tracing: omitUndefined({ tracer, traceAttributes, requestRecording, providerBodyRecording }),
     });
   }
 }

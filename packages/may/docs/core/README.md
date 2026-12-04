@@ -317,7 +317,7 @@ arguments or protocol capabilities, and do not replace permission policy.
 
 ## Runtime tool plugins
 
-Import these application plugins from `@sortedyuan/may/core/plugins` and add them
+Import these application plugins from `@sortedyuan/may/plugin/built-ins` and add them
 to `AgentApplicationOptions.plugins`:
 
 - `createToolLoopGuardPlugin()` warns after three similar calls and denies

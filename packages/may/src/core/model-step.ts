@@ -1,4 +1,5 @@
 import type { ContextSnapshot } from "./context.js";
+import { instructionProjection, type ProjectedInstructions } from "./instruction-projection.js";
 import { ModelProtocolError, ModelResponseValidationError, RunCancelledError, RunCheckpointError } from "./errors.js";
 import type { MayEventPayload } from "./events.js";
 import { runtimeHooks, type HookContext, type HookDefinition } from "./hooks.js";
@@ -25,7 +26,7 @@ export interface ModelAttemptProgress {
 }
 
 export function createModelRequest(
-  snapshot: ContextSnapshot,
+  snapshot: ContextSnapshot & { [instructionProjection]?: ProjectedInstructions },
   tools: ToolRegistry,
   responseFormat: ModelResponseFormat | undefined,
 ): ModelRequest {
@@ -39,6 +40,9 @@ export function createModelRequest(
     tools: tools.definitions(),
     responseFormat: responseFormat === undefined ? undefined : structuredClone(responseFormat),
     metadata: snapshot.metadata,
+    ...(snapshot[instructionProjection] === undefined
+      ? {}
+      : { [instructionProjection]: snapshot[instructionProjection] }),
   });
 }
 

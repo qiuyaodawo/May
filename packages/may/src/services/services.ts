@@ -32,6 +32,10 @@ export interface ModelInfo {
 }
 
 const token = <T>(id: string) => defineService<T>({ id, version: "1.0.0", scope: "application" });
+
+/** @experimental */
+export const hostTracer = defineService<Tracer>({ id: "may.host-tracer", version: "1.0.0", scope: "host" });
+
 /** @experimental */
 export const services = Object.freeze({
   model: token<Model>("may.model"),

@@ -4,10 +4,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { createTestDirectory, selectLiveModelProfile } from "@sortedyuan/test-support";
 import { AgentApplication, AgentWorkspace, applicationHooks, applicationServices } from "@sortedyuan/may";
-import { FileSessionCatalog, InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog, InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { readSessionBranchPositions } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { SkillRegistry } from "@sortedyuan/may/skills";
 
@@ -37,11 +37,9 @@ test(
       },
     };
     const application = await AgentApplication.open({
-      model,
-      store,
-      skills,
-      tools: [recordingTool],
-      permissionPolicy: () => "allow",
+      runtime: { model, skills, tools: [recordingTool] },
+      session: { store },
+      permissions: { permissionPolicy: () => "allow" },
     });
     t.after(() => application.close());
     await application.activateSkill("fork-guidance");
@@ -68,11 +66,13 @@ test(
     const validationFailureId = "fork-validation-failure";
     await assert.rejects(
       AgentApplication.open({
-        model,
-        store: reopenedStore,
-        sessionId: validationFailureId,
-        fork: { sessionId: application.sessionId, positionSeq: position.positionSeq },
-        validateSession: () => readFile(join(directory, "missing-required-workspace.json")),
+        runtime: { model },
+        session: {
+          store: reopenedStore,
+          sessionId: validationFailureId,
+          fork: { sessionId: application.sessionId, positionSeq: position.positionSeq },
+          validateSession: () => readFile(join(directory, "missing-required-workspace.json")),
+        },
       }),
     );
     const validationFailure = await reopenedStore.inspect(validationFailureId);
@@ -83,7 +83,10 @@ test(
     );
     assert.ok(readSessionBranchPositions(validationFailure).every((item) => !item.available));
     await assert.rejects(
-      AgentApplication.open({ model, store: reopenedStore, sessionId: validationFailureId, resume: true }),
+      AgentApplication.open({
+        runtime: { model },
+        session: { store: reopenedStore, sessionId: validationFailureId, resume: true },
+      }),
       /incomplete fork/u,
     );
     const hookFailureId = "fork-created-hook-failure";
@@ -96,11 +99,13 @@ test(
     };
     await assert.rejects(
       AgentApplication.open({
-        model,
-        store: reopenedStore,
-        sessionId: hookFailureId,
-        fork: { sessionId: application.sessionId, positionSeq: position.positionSeq },
-        plugins: [requiredFilePlugin],
+        runtime: { model },
+        session: {
+          store: reopenedStore,
+          sessionId: hookFailureId,
+          fork: { sessionId: application.sessionId, positionSeq: position.positionSeq },
+        },
+        plugins: { items: [requiredFilePlugin] },
       }),
     );
     const hookFailure = await reopenedStore.inspect(hookFailureId);
@@ -111,7 +116,10 @@ test(
     );
     assert.ok(readSessionBranchPositions(hookFailure).every((item) => !item.available));
     await assert.rejects(
-      AgentApplication.open({ model, store: reopenedStore, sessionId: hookFailureId, resume: true }),
+      AgentApplication.open({
+        runtime: { model },
+        session: { store: reopenedStore, sessionId: hookFailureId, resume: true },
+      }),
       /incomplete fork/u,
     );
     const createdStatePlugin = {
@@ -129,13 +137,14 @@ test(
       },
     };
     const forked = await AgentApplication.open({
-      model,
-      store: reopenedStore,
-      skills,
-      permissionPolicy: () => "deny",
-      fork: { sessionId: application.sessionId, positionSeq: position.positionSeq },
-      forkStateKeys: ["test.branch"],
-      plugins: [createdStatePlugin],
+      runtime: { model, skills },
+      session: {
+        store: reopenedStore,
+        fork: { sessionId: application.sessionId, positionSeq: position.positionSeq },
+        forkStateKeys: ["test.branch"],
+      },
+      permissions: { permissionPolicy: () => "deny" },
+      plugins: { items: [createdStatePlugin] },
     });
     t.after(() => forked.close());
     assert.notEqual(forked.sessionId, application.sessionId);
@@ -203,10 +212,9 @@ test(
     const invalid = originalHistory.find((event) => event.type === "assistant.completed");
     await assert.rejects(
       AgentApplication.open({
-        model,
-        store: reopenedStore,
-        permissionPolicy: () => "deny",
-        fork: { sessionId: application.sessionId, positionSeq: invalid.seq },
+        runtime: { model },
+        permissions: { permissionPolicy: () => "deny" },
+        session: { store: reopenedStore, fork: { sessionId: application.sessionId, positionSeq: invalid.seq } },
       }),
       /recoverable state/,
     );
@@ -220,12 +228,9 @@ test(
     );
     await forked.close();
     const restored = await AgentApplication.open({
-      model,
-      store: reopenedStore,
-      skills,
-      permissionPolicy: () => "deny",
-      sessionId: forked.sessionId,
-      resume: true,
+      runtime: { model, skills },
+      permissions: { permissionPolicy: () => "deny" },
+      session: { store: reopenedStore, sessionId: forked.sessionId, resume: true },
     });
     t.after(() => restored.close());
     assert.deepEqual((await restored.history())[0].fork, history[0].fork);
@@ -249,7 +254,11 @@ test("AgentWorkspace creates and catalogs independent selected-position branches
     catalog,
     workspacePaths: () => [directory, destination],
     openApplication: (selection) =>
-      AgentApplication.open({ model, store, permissionPolicy: () => "deny", ...selection }),
+      AgentApplication.open({
+        runtime: { model },
+        session: { store, ...selection },
+        permissions: { permissionPolicy: () => "deny" },
+      }),
   });
   t.after(() => workspace.close());
   const run = await workspace.submit({ input: "Reply with exactly BRANCH_TREE_READY." });
@@ -297,7 +306,11 @@ test(
       store,
       catalog,
       openApplication: async (selection) => {
-        const application = await AgentApplication.open({ model, store, permissionPolicy: () => "deny", ...selection });
+        const application = await AgentApplication.open({
+          runtime: { model },
+          session: { store, ...selection },
+          permissions: { permissionPolicy: () => "deny" },
+        });
         if (selection.fork) {
           candidateId = application.sessionId;
           await rename(operations, `${operations}-saved`);

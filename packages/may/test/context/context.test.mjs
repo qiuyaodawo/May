@@ -248,8 +248,9 @@ test("supports dynamic history references and cancellation", async () => {
   controller.abort("stop reference");
 
   await assert.rejects(managed.controller.compact(undefined, { signal: controller.signal }), {
-    name: "AbortError",
+    name: "RunCancelledError",
     message: "stop reference",
+    cause: "stop reference",
   });
   assert.equal(called, false);
   assert.equal((await managed.controller.inspect()).messageCount, 3);
@@ -440,15 +441,7 @@ test("cancels automatic compaction without replacing context", async () => {
         compact(_snapshot, { signal }) {
           started();
           return new Promise((_resolve, reject) => {
-            signal.addEventListener(
-              "abort",
-              () => {
-                const error = new Error("stopped");
-                error.name = "AbortError";
-                reject(error);
-              },
-              { once: true },
-            );
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
           });
         },
       },
@@ -469,7 +462,7 @@ test("cancels automatic compaction without replacing context", async () => {
   await compactionStarted;
   controller.abort("stopped");
 
-  await assert.rejects(snapshot, { name: "AbortError" });
+  await assert.rejects(snapshot, { name: "RunCancelledError", code: "RUN_CANCELLED", cause: "stopped" });
   assert.equal((await managed.controller.inspect()).messageCount, 1);
   assert.equal(fallbackCalled, false);
   assert.equal(failureEvents, 0);

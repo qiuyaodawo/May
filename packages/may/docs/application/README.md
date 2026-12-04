@@ -22,14 +22,14 @@ preserves delivered input. A host-wide stop calls both `cancel(reason)` and
 execution; application input is accepted through `steer()` for durable history.
 Direct `May.run()` and `May.continue()` continue to accept custom sources.
 
-Pass `skills: SkillRegistry` to `defineAgent()` / `AgentApplication.open()` for
+Pass `skills: SkillRegistry` to `defineAgent()` or `runtime.skills` to `AgentApplication.open()` for
 catalog guidance, `skill_read` and durable activation. `activateSkill(name)`
 activates while idle; model activation uses the normal permission/tool path.
 See [Agent Skills](../../../../docs/en/guides/skills.md).
 
 Headless lifecycle components for composing a May Agent product.
 
-Pass `permissionRuleStore` to `AgentApplication.open()` or `defineAgent()` to
+Pass `permissions.permissionRuleStore` to `AgentApplication.open()` or `permissionRuleStore` to `defineAgent()` to
 reuse persistent permission rules across applications and process restarts.
 The caller owns the store and its lifetime. Scoped policies supply a trusted
 `persistent: { scopeId, description }` range and a stable `grantKey`.
@@ -192,13 +192,12 @@ Pass `sessionHistory: { retrieval: true }` to also expose
 bounded `session_history_search` and chunked `session_history_read` alongside
 `session_history`. These tools only access this application's session.
 
-Call `AgentApplication.open()` directly when reusable definition/open
-separation is unnecessary. It accepts any `Iterable<Tool>` and snapshots it
-during opening. It also accepts an optional `toolScheduler` and forwards it to
-the Core runtime; definitions capture the same option as reusable policy.
+Pass `runtime.tools` to `AgentApplication.open()` as an `Iterable<Tool>`.
+The application snapshots the iterable during opening. It forwards
+`runtime.toolScheduler` to Core. Definitions capture the same scheduler as reusable policy.
 
-Definitions and direct applications also accept an optional Core `tracer` and
-content-free `traceAttributes`. The tracer is forwarded to Core and the
+Definitions accept an optional Core `tracer` and content-free `traceAttributes`.
+Direct applications supply those fields under `tracing`. The tracer is forwarded to Core and the
 permission executor; Run handles expose their `traceContext`, and Sessions add
 their id as an attribute. A tracer is a caller-owned shared collaborator:
 closing an application does not flush or shut it down. Standard processors and
@@ -217,13 +216,13 @@ provider-neutral structured output. Tracer delegation forwards independent
 metric records and always associates Runs with their Session ID. See
 [model capabilities and execution diagnostics](../../../../docs/en/guides/model-telemetry-integration.md).
 
-`AgentApplicationOptions.beforeToolExecute(execution)` runs after permission
+`AgentApplicationOptions.permissions.beforeToolExecute(execution)` runs after permission
 approval and before the selected tool executor. It can await host preparation
 without replacing an executor supplied by a plugin. Throw `FatalToolExecutionError`
 when a failed check must terminate the Run. Cancellation is checked again before
 execution. Delegated applications require the same callback when sharing preparation.
 
-`@sortedyuan/may/application/git-workspace` provides the Node.js `ProjectGitWorkspace`
+`@sortedyuan/git-workspace` provides the Node.js `ProjectGitWorkspace`
 component for default project Git management, initial and complete-request file
 checkpoints, current branch status, structured diffs, reviewed restoration,
 and durable worktree management. Hosts supply project commit authorization
@@ -254,7 +253,7 @@ const workspace = await AgentWorkspace.open({
 ## Shadow Git snapshots and context options
 
 `openShadowGitSnapshotStore({ workspace, storageDirectory })` from
-`@sortedyuan/may/application/git-workspace` stores snapshots outside the source
+`@sortedyuan/git-workspace` stores snapshots outside the source
 repository. `capture()` returns a Git tree hash and `diff()` compares snapshots.
 `stageRevert(tree, paths)` applies file versions from a snapshot.
 `clearRevert(staged)` restores the original versions, while `commitRevert(staged)`

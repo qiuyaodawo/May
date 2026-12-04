@@ -4,7 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { createTestDirectory } from "@sortedyuan/test-support";
-import { FileSessionCatalog, latestSession } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog, latestSession } from "@sortedyuan/may/session";
 
 test("persists and updates session summaries", async (t) => {
   const directory = await createTestDirectory(t, "may/session-catalog");

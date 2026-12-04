@@ -9,7 +9,7 @@ import {
   type UserMessage,
 } from "../core/index.js";
 import { sessionToolResultContent, type SessionEvent } from "./events.js";
-import type { SessionModelMeasurement, SessionRuntimeInfo } from "./session.js";
+import type { SessionModelMeasurement, SessionRuntimeInfo } from "./types.js";
 
 export function modelStepKey(runId: string, step: number): string {
   return `${runId}:${step}`;
@@ -167,8 +167,8 @@ export function replaySession(events: readonly SessionEvent[]): {
 
   // Outcomes are durable in completion order, but model messages follow call order.
   for (let index = 0; index < messages.length; index++) {
-    const message = messages[index]!;
-    if (message.role !== "assistant" || !message.toolCalls?.length) continue;
+    const message = messages[index];
+    if (message?.role !== "assistant" || !message.toolCalls?.length) continue;
     const order = new Map(message.toolCalls.map((call, position) => [call.id, position]));
     let end = index + 1;
     while (messages[end]?.role === "tool") end++;

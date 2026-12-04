@@ -1,4 +1,4 @@
-import { FatalToolExecutionError, type Tool } from "../core/index.js";
+import { AsyncStateSerializer, FatalToolExecutionError, type Tool } from "../core/index.js";
 import { MAX_SKILL_BYTES, SkillRegistry, type SkillDocument } from "./registry.js";
 
 /** @experimental */
@@ -10,7 +10,7 @@ const MAX_ACTIVE_BYTES = 256 * 1024;
  */
 export class SkillSession {
   private readonly active = new Map<string, SkillDocument>();
-  private tail: Promise<void> = Promise.resolve();
+  private readonly operations = new AsyncStateSerializer();
   private sink: ((documents: readonly SkillDocument[]) => Promise<void>) | undefined;
 
   constructor(readonly registry: SkillRegistry) {}
@@ -46,7 +46,7 @@ export class SkillSession {
   }
 
   activate(name: string, signal?: AbortSignal): Promise<SkillDocument> {
-    const operation = this.tail.then(async () => {
+    return this.operations.run(async () => {
       signal?.throwIfAborted();
       const previous = this.active.get(name);
       if (previous) return previous;
@@ -63,11 +63,6 @@ export class SkillSession {
       this.active.set(name, document);
       return document;
     });
-    this.tail = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    return operation;
   }
 
   instructions(): string {

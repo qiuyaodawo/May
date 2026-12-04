@@ -6,12 +6,15 @@ tracer 转发独立指标，并为 Run 关联 Session ID。参见
 [模型能力与执行诊断](../../../../docs/zh-CN/guides/model-telemetry-integration.md)。
 
 `defineAgent(options)` 保存可复用的 Agent 配置，`agent.open({ store, ... })`
-创建或恢复一个 Session。`AgentApplication.open()` 支持直接使用相同配置。
+创建或恢复一个 Session。直接调用 `AgentApplication.open()` 时，分别通过
+`session.store`、`runtime.model`、`runtime.tools` 和
+`permissions.permissionPolicy` 提供存储、模型、工具和权限策略。
 `submit()`、`continue()`、`retry()`、`steer()` 和 `startSteeringInput()`
 共用运行互斥、事件转发和保存过程。`continue()` 保留当前上下文并继续运行。
 `AgentWorkspace` 管理 Session 目录、恢复、切换和有序 Application 更新。
 
-`AgentApplication.open()` 和 `defineAgent()` 接受 `permissionRuleStore`，
+`AgentApplication.open()` 接受 `permissions.permissionRuleStore`，
+`defineAgent()` 接受 `permissionRuleStore`，
 在多个 Application 和程序重启后复用持久权限规则。调用方管理存储实例及其生命周期。
 宿主 policy 提供可信的 `persistent: { scopeId, description }` 范围和稳定的 `grantKey`。
 `resolveApproval(id, "allow-persistent", { createdBy, expiresAt? })` 完成规则保存后
@@ -103,12 +106,12 @@ Skills 的激活内容使用带版本的插件状态保存，
 `pnpm --filter @sortedyuan/may test`，真实 provider 集成验证使用
 `pnpm --filter @sortedyuan/may test:integration`。
 
-`AgentApplicationOptions.beforeToolExecute(execution)` 在权限批准后、选定的工具
+`AgentApplicationOptions.permissions.beforeToolExecute(execution)` 在权限批准后、选定的工具
 executor 执行前运行，可以等待宿主准备过程，并保留插件提供的 executor。
 检查失败需要终止 Run 时抛出 `FatalToolExecutionError`；执行前还会检查取消状态。
 子应用共享准备过程时需要传入相同的 callback。
 
-`@sortedyuan/may/application/git-workspace` 提供 Node.js `ProjectGitWorkspace`，默认初始化项目
+`@sortedyuan/git-workspace` 提供 Node.js `ProjectGitWorkspace`，默认初始化项目
 Git 管理并保存初始文件 checkpoint。每次完整请求通过 `beginRound()`、
 `lease.complete()` 保存最终文件版本；组件提供当前 branch、结构化 diff、
 文件恢复预览和持久化 worktree 管理。

@@ -12,8 +12,8 @@ Initial instructions include only available skill names, descriptions and option
 compatibility requirements. `skill_read` loads the selected instructions and
 referenced resources on demand. Activated content remains in subsequent Session
 instructions and retains its saved revision when the Session resumes.
-Pass `skills: registry` to `defineAgent()` or `AgentApplication.open()` to compose
-this with durable state and dynamic Context instructions.
+Pass `skills: registry` to `defineAgent()` or set `runtime.skills` when calling
+`AgentApplication.open()` to use durable state and dynamic Context instructions.
 
 See the [English guide](../../../../docs/en/guides/skills.md) and
 [中文指南](../../../../docs/zh-CN/guides/skills.md) for paths, commands and integration.

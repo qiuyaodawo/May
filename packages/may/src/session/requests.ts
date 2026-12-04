@@ -1,50 +1,5 @@
-import { createHash } from "node:crypto";
-import { canonicalize } from "json-canonicalize";
-import { omitUndefined, type ModelRequestRecord, type Usage } from "../core/index.js";
-import type { SessionEvent } from "./events.js";
-
-/** @experimental */
-export type RequestReferences = Readonly<Record<string, string | readonly string[]>>;
-/** @experimental */
-export type SessionRequestEvent =
-  | { type: "model.request.defined"; id: string; value: unknown }
-  | {
-      type: "model.request.prepared";
-      version: 1;
-      runId: string;
-      step: number;
-      modelCallId: string;
-      attempt: number;
-      adapter: string;
-      purpose: "generation" | "compaction";
-      request: RequestReferences;
-      body?: RequestReferences | undefined;
-      endpoint?: string;
-      protocol?: Readonly<Record<string, string>>;
-      omittedPaths?: readonly string[];
-      externalResourcePaths?: readonly string[];
-    }
-  | { type: "model.attempt.started"; runId: string; step: number; modelCallId: string; attempt: number }
-  | {
-      type: "model.attempt.completed";
-      runId: string;
-      step: number;
-      modelCallId: string;
-      attempt: number;
-      durationMs: number;
-      usage?: Usage;
-    }
-  | {
-      type: "model.attempt.failed";
-      runId: string;
-      step: number;
-      modelCallId: string;
-      attempt: number;
-      cancelled: boolean;
-      errorName: string;
-      durationMs: number;
-      httpStatus?: number;
-    };
+import { omitUndefined, sha256Json, validateModelRequest, type ModelRequestRecord } from "../core/index.js";
+import type { RequestReferences, SessionEvent, SessionRequestEvent } from "./events.js";
 
 /** @experimental */
 export interface RecordedModelRequest {
@@ -60,7 +15,7 @@ export interface RecordedModelRequest {
 
 /** @experimental */
 export function requestValueId(value: unknown): string {
-  return createHash("sha256").update(canonicalize(value)).digest("hex");
+  return sha256Json(value);
 }
 
 /** @experimental */
@@ -111,9 +66,7 @@ export function readRecordedModelRequests(events: readonly SessionEvent[]): Reco
       const key = `${event.modelCallId}:${event.attempt}`;
       if (pending.has(key)) throw new Error("Duplicate recorded model attempt");
       pending.set(key, requests.length);
-      const request = restore(event.request) as unknown as ModelRequestRecord["request"];
-      if (!Array.isArray(request.messages) || !Array.isArray(request.tools))
-        throw new Error("Invalid recorded Core request");
+      const request = validateModelRequest(restore(event.request));
       requests.push({
         runId: event.runId,
         step: event.step,
@@ -141,13 +94,11 @@ export function readRecordedModelRequests(events: readonly SessionEvent[]): Reco
       event.type === "model.attempt.failed"
     ) {
       const index = pending.get(`${event.modelCallId}:${event.attempt}`);
-      if (
-        index === undefined ||
-        requests[index]!.status !== (event.type === "model.attempt.started" ? "prepared" : "unknown")
-      )
+      const request = index === undefined ? undefined : requests[index];
+      if (index === undefined || request?.status !== (event.type === "model.attempt.started" ? "prepared" : "unknown"))
         throw new Error("Invalid recorded model attempt outcome");
       requests[index] = {
-        ...requests[index]!,
+        ...request,
         ...(event.type === "model.attempt.started" ? {} : { outcome: event }),
         status:
           event.type === "model.attempt.started"

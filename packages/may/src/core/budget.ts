@@ -216,11 +216,11 @@ export class RunBudgetMeter {
       this.costComplete = false;
       throw error;
     }
-    const priced =
-      this.latestCost.complete && this.latestCost.currency === "USD" && this.latestCost.amount !== undefined;
+    const { amount } = this.latestCost;
+    const priced = this.latestCost.complete && this.latestCost.currency === "USD" && amount !== undefined;
     this.costComplete &&= priced;
     if (priced) {
-      this.costUsd += this.latestCost.amount!;
+      this.costUsd += amount;
       this.costKind =
         this.costKind === undefined
           ? this.latestCost.kind

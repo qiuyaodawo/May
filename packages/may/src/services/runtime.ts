@@ -34,7 +34,8 @@ export function createRuntimePlugin<C = unknown>(
     async setup(context) {
       const factory =
         options.create === undefined ? (options.factory ?? ((input) => new May(input))) : await options.create(context);
-      if (options.dispose) context.defer(() => options.dispose!(factory));
+      const { dispose } = options;
+      if (dispose) context.defer(() => dispose.call(options, factory));
       if (typeof factory !== "function") throw new TypeError("Runtime plugin must create a RuntimeFactory");
       context.provide(services.runtimeFactory, factory);
     },
@@ -56,7 +57,8 @@ export function createContextPlugin<C = unknown>(options: ContextPluginOptions<C
     provides: [services.contextFactory, ...(options.options === undefined ? [] : [services.contextOptions])],
     async setup(context) {
       const factory = options.create === undefined ? new InMemoryContextFactory() : await options.create(context);
-      if (options.dispose) context.defer(() => options.dispose!(factory));
+      const { dispose } = options;
+      if (dispose) context.defer(() => dispose.call(options, factory));
       if (typeof factory?.create !== "function") throw new TypeError("Context plugin must create a ContextFactory");
       context.provide(services.contextFactory, factory);
       if (options.options !== undefined) context.provide(services.contextOptions, options.options);

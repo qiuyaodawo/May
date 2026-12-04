@@ -11,7 +11,8 @@ export async function snapshotRuntimeState(runtime: AgentRuntime): Promise<unkno
   if (descriptor === undefined || descriptor.stateVersion === undefined)
     throw new Error("Stateful runtime requires a versioned descriptor");
   validateRuntimeDescriptor(descriptor);
-  const state = await runtime.saveState!();
+  if (runtime.saveState === undefined) throw new Error("Runtime does not support state saving");
+  const state = await runtime.saveState();
   if (state === undefined) throw new Error("Stateful runtime must save an explicit state value");
   return structuredClone(state);
 }

@@ -1,0 +1,46 @@
+{
+  "name": "@sortedyuan/goals",
+  "version": "0.1.0",
+  "description": "Durable goal execution and agent application plugin for May.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "import": "./dist/plugin.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/.tsbuildinfo",
+    "docs"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/goals/*.test.mjs test/goals-plugin/*.test.mjs",
+    "test:integration": "pnpm run build && node ../../scripts/run-node-tests.mjs test/goals/integration/*.test.mjs"
+  },
+  "dependencies": {
+    "@sortedyuan/may": "workspace:*"
+  },
+  "devDependencies": {
+    "@sortedyuan/coding-tools": "workspace:*",
+    "@sortedyuan/config": "workspace:*",
+    "@sortedyuan/history-memory": "workspace:*",
+    "@sortedyuan/observability": "workspace:*",
+    "@sortedyuan/providers": "workspace:*",
+    "@sortedyuan/test-support": "workspace:*",
+    "@types/node": "^22.0.0"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "license": "MIT"
+}

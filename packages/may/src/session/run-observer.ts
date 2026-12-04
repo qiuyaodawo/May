@@ -1,14 +1,5 @@
-import { omitUndefined, type MayEvent, type ToolCall } from "../core/index.js";
+import { omitUndefined, type MayEvent } from "../core/index.js";
 import type { RecordablePermissionEvent, SessionApprovalRequest, SessionEventPayload } from "./events.js";
-
-export function checkpointKey(event: {
-  type: string;
-  runId: string;
-  step?: number;
-  call?: Pick<ToolCall, "id">;
-}): string {
-  return JSON.stringify([event.type, event.runId, event.step, event.call?.id]);
-}
 
 export function toPermissionSessionEvent(event: RecordablePermissionEvent): SessionEventPayload {
   if (event.type === "rule.created") return { type: event.type, rule: structuredClone(event.rule) };

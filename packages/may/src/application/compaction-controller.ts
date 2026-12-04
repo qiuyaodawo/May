@@ -26,7 +26,9 @@ export async function performCompaction(
     );
     if (selection.strategy !== strategy?.name)
       throw new Error(`Unsupported compaction strategy: ${selection.strategy}`);
-    const result = await controller().compact!(strategy, { signal });
+    const active = controller();
+    if (active.compact === undefined) throw new Error("Context compaction is not supported by the active context");
+    const result = await active.compact(strategy, { signal });
     if (result.changed) {
       try {
         await persist(result);

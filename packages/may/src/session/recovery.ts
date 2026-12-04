@@ -1,12 +1,17 @@
-import { omitUndefined } from "../core/index.js";
+import { MayError, omitUndefined } from "../core/index.js";
 import type { SessionEvent, SessionEventPayload, SessionRecovery } from "./events.js";
 
 /** @public */
-export class SessionRecoveryRequiredError extends Error {
-  readonly code = "SESSION_RECOVERY_REQUIRED";
-  constructor(readonly recoveries: readonly SessionRecovery[]) {
-    super("Interrupted tools have unknown outcomes. Inspect /recovery and record verified findings before continuing.");
-    this.name = "SessionRecoveryRequiredError";
+export class SessionRecoveryRequiredError extends MayError<"SESSION_RECOVERY_REQUIRED"> {
+  constructor(
+    readonly recoveries: readonly SessionRecovery[],
+    options?: ErrorOptions,
+  ) {
+    super(
+      "SESSION_RECOVERY_REQUIRED",
+      "Interrupted tools have unknown outcomes. Inspect the recovery records and record verified findings before continuing.",
+      options,
+    );
   }
 }
 

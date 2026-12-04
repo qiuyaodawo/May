@@ -81,12 +81,14 @@ test("structural registry services compile and preserve application access throu
   };
   const store = new InMemorySessionStore();
   const app = await AgentApplication.open({
-    store,
-    model: new OpenAIResponsesModel({
-      apiKey: "unused-lifecycle-verification",
-      model: "unused-lifecycle-verification",
-    }),
-    plugins: [createRegistryPlugin("1.0.0"), contribution("1.0.0"), observer],
+    session: { store },
+    runtime: {
+      model: new OpenAIResponsesModel({
+        apiKey: "unused-lifecycle-verification",
+        model: "unused-lifecycle-verification",
+      }),
+    },
+    plugins: { items: [createRegistryPlugin("1.0.0"), contribution("1.0.0"), observer] },
   });
   t.after(() => app.close());
   const { application, execution, history, state } = views[0];

@@ -1,10 +1,10 @@
 import type { AgentRuntime, Message } from "../core/index.js";
 import { Session, type SessionEvent, type SessionRuntimeInfo, type SessionStore } from "../session/index.js";
-import type { AgentApplicationFork, AgentApplicationOptions } from "./application.js";
+import type { AgentApplicationFork, AgentApplicationSettings } from "./options.js";
 import type { ApplicationPluginState } from "./plugins.js";
 
 export async function resumeSession(
-  options: AgentApplicationOptions,
+  options: AgentApplicationSettings,
   createRuntime: (messages?: Message[], runtimeInfo?: SessionRuntimeInfo) => Promise<AgentRuntime>,
 ): Promise<Session> {
   if (options.sessionId === undefined) {
@@ -22,7 +22,8 @@ export async function resumeSession(
 
 export function latestRunFailed(history: readonly SessionEvent[]): boolean {
   for (let index = history.length - 1; index >= 0; index--) {
-    const event = history[index]!;
+    const event = history[index];
+    if (event === undefined) continue;
     if (event.type === "run.failed" || event.type === "run.interrupted") return true;
     if (event.type === "run.completed" || event.type === "run.yielded" || event.type === "run.cancelled") {
       return false;
