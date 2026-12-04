@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createTestDirectory, until } from "@sortedyuan/test-support";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
 import { HostSupervisor, inspectHostIdle } from "../dist/main/host-supervisor.js";
@@ -20,7 +20,12 @@ test(
   { timeout: 60_000 },
   async (t) => {
     let payload = {};
-    const stubServer = createServer((_req, res) => {
+    const stubServer = createServer((req, res) => {
+      if (req.url === "/api/ui/status") {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "Not found" }));
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(payload));
     });

@@ -78,40 +78,68 @@ function parseReadyLine(line: string): { readonly url: string; readonly hostId: 
   return undefined;
 }
 
+function isValidIdleStatus(raw: unknown, expectedHostId: string): boolean {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const status = raw as Record<string, unknown>;
+  if (
+    status.version !== 1 ||
+    status.hostId !== expectedHostId ||
+    typeof status.activeRun !== "boolean" ||
+    !Array.isArray(status.interactionIds) ||
+    !status.interactionIds.every((item): item is string => typeof item === "string")
+  ) {
+    return false;
+  }
+  return !status.activeRun && status.interactionIds.length === 0;
+}
+
+function isValidIdleSnapshot(raw: unknown, expectedHostId: string): boolean {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const snapshot = raw as Record<string, unknown>;
+  if (snapshot.version !== 1 || snapshot.hostId !== expectedHostId) return false;
+  if (!Array.isArray(snapshot.interactions) || !Array.isArray(snapshot.commands)) return false;
+  if (!snapshot.commands.every((item): item is string => typeof item === "string")) return false;
+  if (
+    !snapshot.interactions.every(
+      (item) =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        typeof (item as Record<string, unknown>).id === "string",
+    )
+  ) {
+    return false;
+  }
+  const controls = snapshot.controls;
+  if (controls !== undefined) {
+    if (!controls || typeof controls !== "object" || Array.isArray(controls)) return false;
+    const busy = (controls as Record<string, unknown>).busy;
+    if (typeof busy !== "boolean" || busy) return false;
+  }
+  if (snapshot.interactions.length > 0) return false;
+  if (snapshot.commands.includes("run.cancel")) return false;
+  return true;
+}
+
 export async function inspectHostIdle(target: ManagedHostTarget): Promise<boolean> {
   try {
-    const response = await fetch(`${target.url}/api/ui/snapshot`, {
+    const statusRes = await fetch(`${target.url}/api/ui/status`, {
       headers: { authorization: `Bearer ${target.token}` },
       redirect: "error",
       signal: AbortSignal.timeout(3_000),
     });
-    if (!response.ok) return false;
-    const raw: unknown = await response.json();
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-    const snapshot = raw as Record<string, unknown>;
-    if (snapshot.version !== 1 || snapshot.hostId !== target.hostId) return false;
-    if (!Array.isArray(snapshot.interactions) || !Array.isArray(snapshot.commands)) return false;
-    if (!snapshot.commands.every((item): item is string => typeof item === "string")) return false;
-    if (
-      !snapshot.interactions.every(
-        (item) =>
-          Boolean(item) &&
-          typeof item === "object" &&
-          !Array.isArray(item) &&
-          typeof (item as Record<string, unknown>).id === "string",
-      )
-    ) {
-      return false;
+    if (statusRes.ok) {
+      return isValidIdleStatus(await statusRes.json(), target.hostId);
     }
-    const controls = snapshot.controls;
-    if (controls !== undefined) {
-      if (!controls || typeof controls !== "object" || Array.isArray(controls)) return false;
-      const busy = (controls as Record<string, unknown>).busy;
-      if (typeof busy !== "boolean" || busy) return false;
-    }
-    if (snapshot.interactions.length > 0) return false;
-    if (snapshot.commands.includes("run.cancel")) return false;
-    return true;
+    if (statusRes.status !== 404) return false;
+
+    const snapshotRes = await fetch(`${target.url}/api/ui/snapshot`, {
+      headers: { authorization: `Bearer ${target.token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!snapshotRes.ok) return false;
+    return isValidIdleSnapshot(await snapshotRes.json(), target.hostId);
   } catch {
     return false;
   }

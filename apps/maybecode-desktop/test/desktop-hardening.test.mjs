@@ -7,7 +7,7 @@ import { inflateSync } from "node:zlib";
 import { createTestDirectory, until } from "@sortedyuan/test-support";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
 import { startDesktopAssetServer } from "../dist/main/asset-server.js";

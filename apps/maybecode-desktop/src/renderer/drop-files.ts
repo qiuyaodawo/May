@@ -184,10 +184,11 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
       });
   };
 
-  window.addEventListener("dragenter", onDragEnter);
-  window.addEventListener("dragover", onDragOver);
-  window.addEventListener("dragleave", onDragLeave);
-  window.addEventListener("drop", onDrop, true);
+  const controller = new AbortController();
+  window.addEventListener("dragenter", onDragEnter, { signal: controller.signal });
+  window.addEventListener("dragover", onDragOver, { signal: controller.signal });
+  window.addEventListener("dragleave", onDragLeave, { signal: controller.signal });
+  window.addEventListener("drop", onDrop, { capture: true, signal: controller.signal });
 
   const provider: WebUiAttachmentProvider = {
     hasAttachments: () => attached.length > 0,
@@ -234,13 +235,10 @@ export function createDropFilesController(bridge: DesktopBridgeApi): DropFilesCo
     },
     dispose() {
       bindGeneration += 1;
+      controller.abort();
       unbindForm();
       listeners.clear();
       if (noticeTimer !== undefined) clearTimeout(noticeTimer);
-      window.removeEventListener("dragenter", onDragEnter);
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop, true);
     },
   };
 }

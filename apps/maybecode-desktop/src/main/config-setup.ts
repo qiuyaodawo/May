@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { createMayConfig } from "@sortedyuan/may/config";
+import { createMayConfig } from "@sortedyuan/config";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import type { DesktopConfigStatus, DesktopOnboardingConfigInput } from "../shared/types.js";
 

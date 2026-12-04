@@ -1,50 +1,15 @@
 import { UiClient } from "@sortedyuan/ui-client";
-import { mountWebUI, type WebUiPreferenceStorage } from "@sortedyuan/web-ui";
+import { mountWebUI, type WorkbenchHandle } from "@sortedyuan/web-ui";
 import type { DesktopBridgeApi, DesktopWorkspaceEntry, WorkspaceRuntimeSummary } from "../shared/types.js";
+import { bindDesktopShortcuts } from "./desktop-shortcuts.js";
+import { applySavedThemeEarly, createDesktopUiStorage } from "./desktop-storage.js";
+import { createEmptyStateCard, createHostStateCard } from "./desktop-views.js";
 import { openAttachDialog, openSettingsDialog } from "./dialogs.js";
-import { btn, el, svgIcon } from "./dom.js";
+import { btn, el } from "./dom.js";
 import { createDropFilesController } from "./drop-files.js";
 import { extensions } from "./extensions.js";
 import { createOnboardingView } from "./onboarding-dialog.js";
 import { createWorkspaceSwitcher } from "./workspace-switcher.js";
-
-const THEME_STORAGE_KEY = "may.ui.theme.v1";
-
-function createDesktopUiStorage(
-  bridge: DesktopBridgeApi,
-  initial: Readonly<Record<string, string>>,
-): WebUiPreferenceStorage {
-  const cache = new Map<string, string>(Object.entries(initial));
-  return {
-    getItem(key: string): string | null {
-      return cache.get(key) ?? null;
-    },
-    setItem(key: string, value: string): void {
-      cache.set(key, value);
-      bridge.setUiState(key, value).catch(() => undefined);
-    },
-  };
-}
-
-function applySavedThemeEarly(storage: WebUiPreferenceStorage): void {
-  try {
-    const raw = storage.getItem(THEME_STORAGE_KEY);
-    const root = document.documentElement;
-    root.dataset.theme = "monochrome";
-    if (!raw) {
-      root.dataset.mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      return;
-    }
-    const parsed = JSON.parse(raw) as { mode?: string };
-    if (parsed.mode === "dark" || parsed.mode === "light") {
-      root.dataset.mode = parsed.mode;
-    } else {
-      root.dataset.mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    }
-  } catch {
-    // Ignore malformed theme state.
-  }
-}
 
 async function startDesktopApp(): Promise<void> {
   const root = document.getElementById("desktop-root");
@@ -63,6 +28,7 @@ async function startDesktopApp(): Promise<void> {
   applySavedThemeEarly(uiStorage);
   document.documentElement.dataset.platform = bootstrap.platform;
 
+  const appController = new AbortController();
   let workspaces: readonly DesktopWorkspaceEntry[] = [];
   const runtimeMap = new Map<string, WorkspaceRuntimeSummary>();
   let activeWorkspaceId: string | null = null;
@@ -70,7 +36,7 @@ async function startDesktopApp(): Promise<void> {
   let pendingFocusWorkspaceId: string | null = null;
   let initialized = false;
   let openRequestId = 0;
-  let activeDispose: (() => Promise<void>) | null = null;
+  let activeWorkbench: WorkbenchHandle | null = null;
 
   const shell = el("div", "desktop-shell");
   const fallbackSidebar = el("aside", "desktop-fallback-sidebar");
@@ -83,7 +49,6 @@ async function startDesktopApp(): Promise<void> {
   fallbackSidebar.append(fallbackBrand, fallbackBody, fallbackFooter);
 
   const stage = el("div", "desktop-stage");
-
   const attachedBanner = el("div", "attached-banner");
   attachedBanner.hidden = true;
   const attachedLabel = el("span", "attached-banner-text");
@@ -91,7 +56,7 @@ async function startDesktopApp(): Promise<void> {
     "断开附着",
     () => {
       if (!activeWorkspaceId) return;
-      handleDetachWorkspace(activeWorkspaceId).catch(() => undefined);
+      removeOrDetachWorkspace(activeWorkspaceId, "detach").catch(() => undefined);
     },
     "text-button",
   );
@@ -109,24 +74,19 @@ async function startDesktopApp(): Promise<void> {
 
   const dockSwitcherToFallback = (visible: boolean) => {
     fallbackSidebar.hidden = !visible;
-    if (visible) {
-      if (switcher.root.parentElement !== fallbackBrand) {
-        fallbackBrand.replaceChildren(switcher.root);
-      }
-      if (switcher.footerActions.parentElement !== fallbackFooter) {
-        fallbackFooter.append(switcher.footerActions);
-      }
-      switcher.attachInboxHost(fallbackSidebar);
-    }
+    if (!visible) return;
+    if (switcher.root.parentElement !== fallbackBrand) fallbackBrand.replaceChildren(switcher.root);
+    if (switcher.footerActions.parentElement !== fallbackFooter) fallbackFooter.append(switcher.footerActions);
+    switcher.attachInboxHost(fallbackSidebar);
   };
 
   const unmountWorkbench = async () => {
     workbenchMountedFor = null;
     dropFiles.bindWorkbench(null);
-    if (activeDispose) {
-      const dispose = activeDispose;
-      activeDispose = null;
-      await dispose().catch(() => undefined);
+    if (activeWorkbench) {
+      const handle = activeWorkbench;
+      activeWorkbench = null;
+      await handle.unmount().catch(() => undefined);
     }
     workbenchHost.replaceChildren();
     attachedBanner.hidden = true;
@@ -134,80 +94,39 @@ async function startDesktopApp(): Promise<void> {
 
   const renderEmptyState = () => {
     dockSwitcherToFallback(false);
-    stateOverlay.replaceChildren();
     stateOverlay.hidden = false;
-    const card = el("section", "desktop-empty");
-    card.append(
-      el("h1", "desktop-empty-title", "MaybeCode Desktop"),
-      el("p", "desktop-empty-sub", "打开本地项目文件夹以启动隔离宿主，或附着终端中的 /web 会话。"),
-    );
-    const actions = el("div", "desktop-empty-actions");
-    actions.append(
-      btn(
-        "打开本地项目文件夹",
-        () => {
+    stateOverlay.replaceChildren(
+      createEmptyStateCard({
+        onAddWorkspace: () => {
           handleAddWorkspace().catch(() => undefined);
         },
-        "button primary",
-      ),
-      btn("附着终端 /web 会话", () => openAttach(), "button"),
+        onOpenAttach: openAttach,
+      }),
     );
-    card.append(actions);
-    stateOverlay.append(card);
   };
 
   const renderHostState = (workspace: DesktopWorkspaceEntry, kind: "starting" | "error", errorMessage?: string) => {
     dockSwitcherToFallback(workspaces.length > 0);
     fallbackStatus.textContent = kind === "starting" ? "正在启动宿主…" : "宿主未连接";
-    stateOverlay.replaceChildren();
     stateOverlay.hidden = false;
-    const card = el("section", "desktop-host-state");
-    if (kind === "starting") {
-      card.append(
-        el("div", "desktop-spinner"),
-        el("h2", "", `正在启动 ${workspace.name}`),
-        el("p", "desktop-muted", workspace.path),
-      );
-    } else {
-      card.append(
-        svgIcon("alert", 20),
-        el("h2", "", `无法连接到 ${workspace.name}`),
-        el("p", "desktop-error-detail", errorMessage ?? "本地宿主启动失败。"),
-      );
-      const actions = el("div", "desktop-empty-actions");
-      if (workspace.kind === "attached") {
-        actions.append(
-          btn("重新附着", () => openAttach(), "button primary"),
-          btn(
-            "断开附着",
-            () => {
-              handleDetachWorkspace(workspace.id).catch(() => undefined);
-            },
-            "button",
-          ),
-        );
-      } else {
-        actions.append(
-          btn(
-            "重试启动",
-            () => {
-              selectWorkspace(workspace.id).catch(() => undefined);
-            },
-            "button primary",
-          ),
-          btn("查看宿主日志", () => openSettings(workspace.id), "button"),
-          btn(
-            "在文件夹中打开",
-            () => {
-              bridge.openInFolder(workspace.id).catch(() => undefined);
-            },
-            "button",
-          ),
-        );
-      }
-      card.append(actions);
-    }
-    stateOverlay.append(card);
+    stateOverlay.replaceChildren(
+      createHostStateCard({
+        workspace,
+        kind,
+        ...(errorMessage !== undefined ? { errorMessage } : {}),
+        onOpenAttach: openAttach,
+        onDetachWorkspace: (id) => {
+          removeOrDetachWorkspace(id, "detach").catch(() => undefined);
+        },
+        onRetryStart: (id) => {
+          selectWorkspace(id).catch(() => undefined);
+        },
+        onOpenSettings: (id) => openSettings(id),
+        onOpenInFolder: (id) => {
+          bridge.openInFolder(id).catch(() => undefined);
+        },
+      }),
+    );
   };
 
   const handleActiveHostUnavailable = () => {
@@ -252,8 +171,7 @@ async function startDesktopApp(): Promise<void> {
     await unmountWorkbench();
     if (requestId !== openRequestId) return;
 
-    const currentRuntime = runtimeMap.get(workspaceId);
-    if (currentRuntime?.status !== "running") {
+    if (runtimeMap.get(workspaceId)?.status !== "running") {
       renderHostState(workspace, "starting");
     }
 
@@ -290,8 +208,9 @@ async function startDesktopApp(): Promise<void> {
 
     const client = new UiClient(runtime.proxyPath);
     workbenchMountedFor = workspaceId;
-    activeDispose = mountWebUI(workbenchHost, client, {
+    activeWorkbench = mountWebUI(workbenchHost, client, {
       title: workspace.name,
+      brand: { name: workspace.name, hostName: "MaybeCode" },
       kind: "session",
       extensions,
       storage: uiStorage,
@@ -302,7 +221,7 @@ async function startDesktopApp(): Promise<void> {
       initialToken: Promise.resolve(bootstrap.sessionToken),
       connectionHint: "桌面客户端自动管理该工作区的本地宿主连接。",
     });
-    switcher.attachInboxHost(workbenchHost.querySelector<HTMLElement>("aside.sidebar"));
+    switcher.attachInboxHost(activeWorkbench.getSidebarElement());
     dropFiles.bindWorkbench(workbenchHost);
   };
 
@@ -314,41 +233,19 @@ async function startDesktopApp(): Promise<void> {
     await selectWorkspace(entry.id);
   };
 
-  const handleRemoveWorkspace = async (workspaceId: string) => {
-    if (activeWorkspaceId === workspaceId) {
-      openRequestId += 1;
-    }
-    await bridge.removeWorkspace(workspaceId);
+  const removeOrDetachWorkspace = async (workspaceId: string, action: "remove" | "detach") => {
+    if (activeWorkspaceId === workspaceId) openRequestId += 1;
+    await (action === "remove" ? bridge.removeWorkspace(workspaceId) : bridge.detachWorkspace(workspaceId));
     await syncData();
-    if (activeWorkspaceId === workspaceId) {
-      openRequestId += 1;
-      activeWorkspaceId = workspaces[0]?.id ?? null;
-      if (activeWorkspaceId) {
-        await selectWorkspace(activeWorkspaceId);
-      } else {
-        bridge.setActiveWorkspace(null).catch(() => undefined);
-        await unmountWorkbench();
-        renderEmptyState();
-      }
-    }
-  };
-
-  const handleDetachWorkspace = async (workspaceId: string) => {
-    if (activeWorkspaceId === workspaceId) {
-      openRequestId += 1;
-    }
-    await bridge.detachWorkspace(workspaceId);
-    await syncData();
-    if (activeWorkspaceId === workspaceId) {
-      openRequestId += 1;
-      activeWorkspaceId = workspaces[0]?.id ?? null;
-      if (activeWorkspaceId) {
-        await selectWorkspace(activeWorkspaceId);
-      } else {
-        bridge.setActiveWorkspace(null).catch(() => undefined);
-        await unmountWorkbench();
-        renderEmptyState();
-      }
+    if (activeWorkspaceId !== workspaceId) return;
+    openRequestId += 1;
+    activeWorkspaceId = workspaces[0]?.id ?? null;
+    if (activeWorkspaceId) {
+      await selectWorkspace(activeWorkspaceId);
+    } else {
+      bridge.setActiveWorkspace(null).catch(() => undefined);
+      await unmountWorkbench();
+      renderEmptyState();
     }
   };
 
@@ -400,10 +297,7 @@ async function startDesktopApp(): Promise<void> {
       bridge
         .restartHost(workspaceId)
         .then(() => syncData())
-        .then(() => {
-          if (activeWorkspaceId === workspaceId) return selectWorkspace(workspaceId);
-          return undefined;
-        })
+        .then(() => (activeWorkspaceId === workspaceId ? selectWorkspace(workspaceId) : undefined))
         .catch(() => syncData().catch(() => undefined));
     },
     onStopHost: (workspaceId) => {
@@ -413,10 +307,10 @@ async function startDesktopApp(): Promise<void> {
         .catch(() => undefined);
     },
     onRemoveWorkspace: (workspaceId) => {
-      handleRemoveWorkspace(workspaceId).catch(() => undefined);
+      removeOrDetachWorkspace(workspaceId, "remove").catch(() => undefined);
     },
     onDetachWorkspace: (workspaceId) => {
-      handleDetachWorkspace(workspaceId).catch(() => undefined);
+      removeOrDetachWorkspace(workspaceId, "detach").catch(() => undefined);
     },
   });
 
@@ -441,65 +335,34 @@ async function startDesktopApp(): Promise<void> {
     }
   });
 
-  document.addEventListener("keydown", (event) => {
-    if (document.querySelector("dialog[open]")) return;
-    const mod = event.ctrlKey || event.metaKey;
-    if (!mod) return;
-    const lower = event.key.toLowerCase();
-
-    if (event.shiftKey && lower === "d") {
-      event.preventDefault();
-      const themeBtn = workbenchHost.querySelector<HTMLButtonElement>(".theme-toggle-button");
-      if (themeBtn) themeBtn.click();
-      return;
-    }
-    if (lower === ",") {
-      event.preventDefault();
-      openSettings(activeWorkspaceId ?? undefined);
-      return;
-    }
-    if (!event.shiftKey && lower === "b") {
-      event.preventDefault();
-      workbenchHost.querySelector<HTMLButtonElement>('button[aria-label="切换侧边栏"]')?.click();
-      return;
-    }
-    if (!event.shiftKey && lower === "i") {
-      event.preventDefault();
-      workbenchHost.querySelector<HTMLButtonElement>('button[aria-label="显示或隐藏详情"]')?.click();
-      return;
-    }
-    if (!event.shiftKey && lower === "n") {
-      const activeEl = document.activeElement;
-      const inEditable =
-        activeEl instanceof HTMLInputElement ||
-        activeEl instanceof HTMLTextAreaElement ||
-        activeEl?.getAttribute("contenteditable") === "true";
-      if (!inEditable) {
-        event.preventDefault();
-        workbenchHost.querySelector<HTMLButtonElement>(".new-button")?.click();
-      }
-      return;
-    }
-    if (!event.shiftKey && event.key >= "1" && event.key <= "9") {
-      const idx = Number(event.key) - 1;
-      const target = workspaces[idx];
-      if (target) {
-        event.preventDefault();
-        selectWorkspace(target.id).catch(() => undefined);
-      }
-    }
+  bindDesktopShortcuts({
+    getWorkbench: () => activeWorkbench,
+    getWorkspaces: () => workspaces,
+    getActiveWorkspaceId: () => activeWorkspaceId,
+    onOpenSettings: openSettings,
+    onSelectWorkspace: (id) => {
+      selectWorkspace(id).catch(() => undefined);
+    },
+    signal: appController.signal,
   });
+
+  window.addEventListener(
+    "beforeunload",
+    () => {
+      appController.abort();
+      switcher.dispose();
+      dropFiles.dispose();
+    },
+    { once: true },
+  );
 
   const bootInitialView = async () => {
     const initial =
       (pendingFocusWorkspaceId ? workspaces.find((item) => item.id === pendingFocusWorkspaceId) : undefined) ??
       workspaces[0];
     pendingFocusWorkspaceId = null;
-    if (initial) {
-      await selectWorkspace(initial.id);
-    } else {
-      renderEmptyState();
-    }
+    if (initial) await selectWorkspace(initial.id);
+    else renderEmptyState();
   };
 
   await syncData();

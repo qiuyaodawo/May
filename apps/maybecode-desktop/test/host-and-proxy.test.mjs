@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createTestDirectory, until } from "@sortedyuan/test-support";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
 import { startDesktopAssetServer } from "../dist/main/asset-server.js";
@@ -72,11 +72,9 @@ test(
       "/app.css",
       "/desktop.css",
       "/desktop/index.js",
-      "/desktop/extensions.js",
       "/ui/client.js",
       "/webui/index.js",
       "/webui/change-preview.js",
-      "/webui/vendor-diff.js",
     ]) {
       const res = await fetch(assetServer.url + path);
       assert.equal(res.status, 200, path);
@@ -84,6 +82,7 @@ test(
       assert.ok(!body.includes('from "@sortedyuan/'), `Unrewritten bare specifier in ${path}`);
       assert.ok(!body.includes('from "diff"'), `Unrewritten diff import in ${path}`);
     }
+    assert.equal((await fetch(`${assetServer.url}/webui/vendor-diff.js`)).status, 404);
 
     // 2. Concurrent ensureStarted for same workspace spawns exactly one process & returns identical hostId
     const entry1 = { id: "ws-1", name: "project-one", path: ws1, kind: "managed", createdAt: 1, lastOpenedAt: 1 };

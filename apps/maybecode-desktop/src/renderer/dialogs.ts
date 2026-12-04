@@ -1,3 +1,4 @@
+import { createErrorBanner, createFormField, createModalDialog } from "@sortedyuan/web-ui";
 import type { DesktopBridgeApi, DesktopWorkspaceEntry, WorkspaceRuntimeSummary } from "../shared/types.js";
 import { btn, el } from "./dom.js";
 
@@ -5,12 +6,12 @@ export function openAttachDialog(
   bridge: DesktopBridgeApi,
   onAttached: (result: { workspace: DesktopWorkspaceEntry; runtime: WorkspaceRuntimeSummary }) => void,
 ): void {
-  const dialog = el("dialog", "connect-dialog desktop-dialog");
-  const titleId = `attach-dialog-${Math.random().toString(36).slice(2, 8)}`;
-  dialog.setAttribute("aria-labelledby", titleId);
+  const modal = createModalDialog({
+    title: "附着外部本地宿主",
+    className: "desktop-dialog",
+    formClassName: "desktop-form",
+  });
 
-  const heading = el("h2", "", "附着外部本地宿主");
-  heading.id = titleId;
   const desc = el(
     "p",
     "desktop-dialog-desc",
@@ -22,83 +23,78 @@ export function openAttachDialog(
   const tokenTab = btn("地址 + 控制令牌", () => setMode("token"), "desktop-tab");
   tabs.append(urlTab, tokenTab);
 
-  const form = el("form", "desktop-form");
-  const urlGroup = el("div", "desktop-field");
-  const urlLabel = el("label", "desktop-label", "粘贴 /web 输出的一次性连接链接");
-  const urlInput = el("input", "token-input");
-  urlInput.type = "url";
-  urlInput.placeholder = "http://127.0.0.1:3940/#may-connect=...";
-  urlInput.autocomplete = "off";
-  urlGroup.append(urlLabel, urlInput);
+  const urlField = createFormField({
+    label: "粘贴 /web 输出的一次性连接链接",
+    labelClassName: "desktop-field desktop-label",
+    type: "url",
+    placeholder: "http://127.0.0.1:3940/#may-connect=...",
+    autocomplete: "off",
+  });
 
   const tokenGroup = el("div", "desktop-field-stack");
   tokenGroup.hidden = true;
-  const hostField = el("div", "desktop-field");
-  hostField.append(el("label", "desktop-label", "本地服务地址"));
-  const hostInput = el("input", "token-input");
-  hostInput.type = "url";
-  hostInput.placeholder = "http://127.0.0.1:3940";
-  hostField.append(hostInput);
+  const hostField = createFormField({
+    label: "本地服务地址",
+    labelClassName: "desktop-field desktop-label",
+    type: "url",
+    placeholder: "http://127.0.0.1:3940",
+  });
+  const tokenField = createFormField({
+    label: "MAYBECODE_CONTROL_TOKEN",
+    labelClassName: "desktop-field desktop-label",
+    type: "password",
+    placeholder: "输入 32–256 位控制令牌（仅保存在内存）",
+    autocomplete: "off",
+  });
+  tokenGroup.append(hostField.root, tokenField.root);
 
-  const secretField = el("div", "desktop-field");
-  secretField.append(el("label", "desktop-label", "MAYBECODE_CONTROL_TOKEN"));
-  const tokenInput = el("input", "token-input");
-  tokenInput.type = "password";
-  tokenInput.placeholder = "输入 32–256 位控制令牌（仅保存在内存）";
-  tokenInput.autocomplete = "off";
-  secretField.append(tokenInput);
-  tokenGroup.append(hostField, secretField);
-
-  const errorBox = el("div", "desktop-dialog-error");
-  errorBox.hidden = true;
-  errorBox.setAttribute("role", "alert");
-
-  const footer = el("div", "desktop-dialog-actions");
-  const cancelBtn = btn("取消", () => dialog.close());
+  const errorBanner = createErrorBanner("desktop-dialog-error");
+  modal.actions.className = "desktop-dialog-actions";
+  const cancelBtn = btn("取消", () => modal.close());
   const submitBtn = el("button", "button primary", "连接并附着");
   submitBtn.type = "submit";
-  footer.append(cancelBtn, submitBtn);
+  modal.actions.append(cancelBtn, submitBtn);
 
-  form.append(urlGroup, tokenGroup, errorBox, footer);
-  dialog.append(heading, desc, tabs, form);
+  modal.insert(desc);
+  modal.insert(tabs);
+  modal.insert(urlField.root);
+  modal.insert(tokenGroup);
+  modal.insert(errorBanner.element);
 
   let mode: "url" | "token" = "url";
   const setMode = (next: "url" | "token") => {
     mode = next;
     urlTab.classList.toggle("is-active", mode === "url");
     tokenTab.classList.toggle("is-active", mode === "token");
-    urlGroup.hidden = mode !== "url";
+    urlField.setHidden(mode !== "url");
     tokenGroup.hidden = mode !== "token";
-    errorBox.hidden = true;
-    (mode === "url" ? urlInput : hostInput).focus();
+    errorBanner.clear();
+    (mode === "url" ? urlField.control : hostField.control).focus();
   };
 
-  form.addEventListener("submit", (event) => {
+  modal.form.addEventListener("submit", (event) => {
     event.preventDefault();
-    errorBox.hidden = true;
+    errorBanner.clear();
     submitBtn.disabled = true;
     const task =
       mode === "url"
-        ? bridge.attachLoginUrl(urlInput.value)
-        : bridge.attachWithToken(hostInput.value, tokenInput.value);
+        ? bridge.attachLoginUrl(urlField.control.value)
+        : bridge.attachWithToken(hostField.control.value, tokenField.control.value);
     task
       .then((result) => {
-        dialog.close();
+        modal.close();
         onAttached(result);
       })
       .catch((error: unknown) => {
-        errorBox.textContent = error instanceof Error ? error.message : "附着失败，请检查地址和令牌。";
-        errorBox.hidden = false;
+        errorBanner.show(error, "附着失败，请检查地址和令牌。");
       })
       .finally(() => {
         submitBtn.disabled = false;
       });
   });
 
-  dialog.addEventListener("close", () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
-  urlInput.focus();
+  modal.open();
+  urlField.control.focus();
 }
 
 export interface SettingsDialogOptions {
@@ -109,22 +105,27 @@ export interface SettingsDialogOptions {
 }
 
 export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDialogOptions): void {
-  const dialog = el("dialog", "connect-dialog desktop-dialog desktop-settings-dialog");
-  const titleId = `settings-dialog-${Math.random().toString(36).slice(2, 8)}`;
-  dialog.setAttribute("aria-labelledby", titleId);
+  let unsubscribeRuntime: (() => void) | undefined;
+  const modal = createModalDialog({
+    title: "桌面设置与宿主状态",
+    className: "desktop-dialog desktop-settings-dialog",
+    formClassName: "desktop-form",
+    onClose: () => {
+      unsubscribeRuntime?.();
+    },
+  });
+  modal.actions.remove();
 
   const header = el("div", "desktop-settings-header");
-  const heading = el("h2", "", "桌面设置与宿主状态");
-  heading.id = titleId;
+  modal.heading.replaceWith(header);
   header.append(
-    heading,
-    btn("关闭", () => dialog.close(), "text-button"),
+    modal.heading,
+    btn("关闭", () => modal.close(), "text-button"),
   );
 
   const prefsSection = el("section", "desktop-section");
   prefsSection.append(el("h3", "desktop-section-title", "常规与并发"));
 
-  const prefsForm = el("form", "desktop-form");
   const maxHostsField = el("div", "desktop-field-inline");
   const maxHostsLabel = el("label", "desktop-label", "最多同时运行的本地宿主数 (1–8)");
   const maxHostsInput = el("input", "token-input desktop-number-input");
@@ -143,18 +144,7 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
   binField.append(el("label", "desktop-label", "MaybeCode 本地宿主程序（仅可通过系统文件选择器指定）"));
   const binRow = el("div", "desktop-bin-row");
   const binDisplay = el("span", "desktop-bin-value", "使用内置默认路径");
-  const pickBinBtn = btn("选择程序…", () => {
-    bridge
-      .pickMaybeCodeBinary()
-      .then((saved) => {
-        binDisplay.textContent = saved.maybecodeBin ?? "使用内置默认路径";
-        clearBinBtn.hidden = !saved.maybecodeBin;
-        prefsStatus.textContent = saved.maybecodeBin ? "已更新宿主程序" : "";
-      })
-      .catch((error: unknown) => {
-        prefsStatus.textContent = error instanceof Error ? error.message : "选择程序失败";
-      });
-  });
+  const prefsStatus = el("span", "desktop-status-msg");
   const clearBinBtn = btn("恢复默认", () => {
     bridge
       .clearMaybeCodeBinary()
@@ -168,17 +158,26 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
       });
   });
   clearBinBtn.hidden = true;
+  const pickBinBtn = btn("选择程序…", () => {
+    bridge
+      .pickMaybeCodeBinary()
+      .then((saved) => {
+        binDisplay.textContent = saved.maybecodeBin ?? "使用内置默认路径";
+        clearBinBtn.hidden = !saved.maybecodeBin;
+        prefsStatus.textContent = saved.maybecodeBin ? "已更新宿主程序" : "";
+      })
+      .catch((error: unknown) => {
+        prefsStatus.textContent = error instanceof Error ? error.message : "选择程序失败";
+      });
+  });
   binRow.append(binDisplay, pickBinBtn, clearBinBtn);
   binField.append(binRow);
 
   const prefsFooter = el("div", "desktop-dialog-actions");
-  const prefsStatus = el("span", "desktop-status-msg");
   const saveBtn = el("button", "button primary", "保存设置");
   saveBtn.type = "submit";
   prefsFooter.append(prefsStatus, saveBtn);
-
-  prefsForm.append(maxHostsField, trayField, binField, prefsFooter);
-  prefsSection.append(prefsForm);
+  prefsSection.append(maxHostsField, trayField, binField, prefsFooter);
 
   bridge
     .getPreferences()
@@ -190,7 +189,7 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
     })
     .catch(() => undefined);
 
-  prefsForm.addEventListener("submit", (event) => {
+  modal.form.addEventListener("submit", (event) => {
     event.preventDefault();
     saveBtn.disabled = true;
     prefsStatus.textContent = "正在保存…";
@@ -253,7 +252,7 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
   const refreshHostStates = () => {
     Promise.all([bridge.listWorkspaces(), bridge.listRuntimeStates()])
       .then(([nextWorkspaces, nextRuntimes]) => {
-        if (!dialog.isConnected) return;
+        if (!modal.dialog.isConnected) return;
         currentWorkspaces = nextWorkspaces;
         currentRuntimes.clear();
         for (const item of nextRuntimes) currentRuntimes.set(item.workspaceId, item);
@@ -324,7 +323,7 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
                 .detachWorkspace(ws.id)
                 .then(() => {
                   options.onHostChanged();
-                  dialog.close();
+                  modal.close();
                 })
                 .catch(() => undefined);
             },
@@ -337,7 +336,7 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
     }
   };
 
-  const unsubscribeRuntime = bridge.onRuntimeChange((states) => {
+  unsubscribeRuntime = bridge.onRuntimeChange((states) => {
     currentRuntimes.clear();
     for (const item of states) currentRuntimes.set(item.workspaceId, item);
     renderHostRows();
@@ -345,13 +344,8 @@ export function openSettingsDialog(bridge: DesktopBridgeApi, options: SettingsDi
 
   renderHostRows();
   hostsSection.append(hostRows, logHeader, logPre);
-  dialog.append(header, prefsSection, hostsSection);
-
-  dialog.addEventListener("close", () => {
-    unsubscribeRuntime();
-    dialog.remove();
-  });
-  document.body.append(dialog);
-  dialog.showModal();
+  modal.insert(prefsSection);
+  modal.insert(hostsSection);
+  modal.open();
   if (selectedLogWorkspaceId) loadLogs(selectedLogWorkspaceId);
 }

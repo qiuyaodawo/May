@@ -1,8 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { webUiAssets } from "@sortedyuan/web-ui/assets";
 import type { ManagedHostTarget } from "./host-supervisor.js";
@@ -17,23 +17,32 @@ export interface DesktopAssetServer {
   close(): Promise<void>;
 }
 
-const RENDERER_MODULES = [
-  "index",
-  "dom",
-  "extensions",
-  "workspace-switcher",
-  "inbox-view",
-  "onboarding-dialog",
-  "dialogs",
-  "drop-files",
-] as const;
-
-function rewriteRendererSpecifiers(source: string): string {
-  return source
-    .replaceAll('from "@sortedyuan/ui-client"', 'from "/ui/client.js"')
-    .replaceAll("from '@sortedyuan/ui-client'", 'from "/ui/client.js"')
-    .replaceAll('from "@sortedyuan/web-ui"', 'from "/webui/index.js"')
-    .replaceAll("from '@sortedyuan/web-ui'", 'from "/webui/index.js"');
+async function collectStaticBundles(
+  rootDir: string,
+  assets: Map<string, { type: string; body: string }>,
+  prefix = "",
+): Promise<void> {
+  const entries = await readdir(rootDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const absPath = join(rootDir, entry.name);
+    const webPath = prefix ? posix.join(prefix, entry.name) : `/${entry.name}`;
+    if (entry.isDirectory()) {
+      await collectStaticBundles(absPath, assets, webPath);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    if (entry.name.endsWith(".js") || entry.name.endsWith(".mjs")) {
+      assets.set(webPath, {
+        type: "text/javascript; charset=utf-8",
+        body: await readFile(absPath, "utf8"),
+      });
+    } else if (entry.name.endsWith(".map")) {
+      assets.set(webPath, {
+        type: "application/json; charset=utf-8",
+        body: await readFile(absPath, "utf8"),
+      });
+    }
+  }
 }
 
 function authorizedSession(req: IncomingMessage, expectedToken: string): boolean {
@@ -71,21 +80,15 @@ function setDesktopSecurityHeaders(res: ServerResponse): void {
 export async function startDesktopAssetServer(options: DesktopAssetServerOptions): Promise<DesktopAssetServer> {
   const sessionToken = randomBytes(32).toString("base64url");
   const here = dirname(fileURLToPath(import.meta.url));
-  const rendererDist = resolve(here, "../renderer");
+  const rendererBrowserDist = resolve(here, "../browser");
   const rendererAssets = resolve(here, "../../assets");
 
-  const baseAssets = new Map(await webUiAssets("MaybeCode", "session"));
+  const baseAssets = new Map(await webUiAssets("MaybeCode", "session", { brand: { name: "MaybeCode" } }));
 
   const desktopCss = await readFile(resolve(rendererAssets, "desktop.css"), "utf8");
   baseAssets.set("/desktop.css", { type: "text/css; charset=utf-8", body: desktopCss });
 
-  for (const name of RENDERER_MODULES) {
-    const raw = await readFile(resolve(rendererDist, `${name}.js`), "utf8");
-    baseAssets.set(`/desktop/${name}.js`, {
-      type: "text/javascript; charset=utf-8",
-      body: rewriteRendererSpecifiers(raw),
-    });
-  }
+  await collectStaticBundles(rendererBrowserDist, baseAssets);
 
   baseAssets.set("/", {
     type: "text/html; charset=utf-8",
