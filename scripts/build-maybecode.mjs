@@ -23,13 +23,17 @@ await build({
   // Core 和 Plugin 与外部插件共享模块身份；原生绑定和资源文件保留独立加载。
   external: [
     "@sortedyuan/may",
+    "@sortedyuan/config",
+    "@sortedyuan/git-workspace",
+    "@sortedyuan/goals",
+    "@sortedyuan/history-memory",
     "@sortedyuan/coding-tools",
     "@sortedyuan/lsp-tools",
     "@sortedyuan/web-ui",
-    "@sortedyuan/media",
+    "@sortedyuan/tui",
+    "@sortedyuan/ui-client",
     "@napi-rs/keyring",
     "open",
-    "clipboardy",
   ],
   banner: {
     js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',

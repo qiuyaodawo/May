@@ -10,8 +10,8 @@ import { FilePermissionRuleStore } from "../../packages/may/dist/permissions/fil
 import { FileCoordinationStore } from "../../packages/coordination/dist/file-store.js";
 import { ResourceJournal } from "../../packages/coordination/dist/resource-journal.js";
 import { CoordinationWorker } from "../../packages/coordination/dist/remote-worker.js";
-import { ProjectGitWorkspace } from "../../packages/may/dist/application/git-workspace.js";
-import { updateDefaultMayModel } from "../../packages/may/dist/config/index.js";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
+import { updateDefaultMayModel } from "@sortedyuan/config";
 import { GatewayStore } from "../../apps/maybeclaw/dist/gateway-store.js";
 import { startGatewaySetup } from "../../apps/maybeclaw/dist/gateway-setup.js";
 import { TeamVerificationStore } from "../../apps/maybecode/dist/team-verification.js";

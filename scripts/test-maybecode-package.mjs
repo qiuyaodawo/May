@@ -251,7 +251,7 @@ function resolveSmokeParent(args) {
       throw new Error("--directory requires a value");
     }
   }
-  return resolve(value ?? join(repository, "review", "impl-batch-b"));
+  return resolve(value ?? join(repository, ".test-output"));
 }
 
 async function resetSmokeDirectory(target) {
@@ -260,7 +260,7 @@ async function resetSmokeDirectory(target) {
     basename(target) !== "may-maybecode-package-smoke" ||
     target === parent ||
     target === repository ||
-    (isInside(target, repository) && !isInside(target, join(repository, "review", "impl-batch-b"))) ||
+    (isInside(target, repository) && !isInside(target, join(repository, ".test-output"))) ||
     isInside(repository, target)
   ) {
     throw new Error(`Refusing to clear unsafe smoke directory: ${target}`);

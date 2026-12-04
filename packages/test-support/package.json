@@ -5,13 +5,18 @@
   "type": "module",
   "description": "Shared helpers for repository tests.",
   "exports": {
-    ".": "./index.mjs"
+    ".": "./index.mjs",
+    "./image": "./fixtures/image.mjs",
+    "./local-telemetry-service": "./fixtures/local-telemetry-service.mjs",
+    "./mcp-catalog-server": "./fixtures/mcp-catalog-server.mjs",
+    "./mcp-task-server": "./fixtures/mcp-task-server.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "license": "MIT",
   "dependencies": {
-    "fast-check": "^4.11.0"
+    "fast-check": "^4.11.0",
+    "sharp": "^0.34.5"
   }
 }

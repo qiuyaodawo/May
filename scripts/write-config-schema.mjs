@@ -10,7 +10,7 @@ const application = applications[id];
 if (application === undefined)
   throw new Error(`Usage: write-config-schema.mjs <${Object.keys(applications).join("|")}>`);
 const repository = new URL("../", import.meta.url);
-const { createApplicationConfigSchema } = await import(new URL("packages/may/dist/config/index.js", repository).href);
+const { createApplicationConfigSchema } = await import(new URL("packages/config/dist/index.js", repository).href);
 const output = new URL(`${application.directory}/dist/`, repository);
 const section = JSON.parse(await readFile(new URL("config-schema.json", output), "utf8"));
 await writeFile(

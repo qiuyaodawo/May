@@ -1,8 +1,12 @@
 [
   "@sortedyuan/coding-tools",
+  "@sortedyuan/config",
   "@sortedyuan/coordination",
   "@sortedyuan/eval",
   "@sortedyuan/gateway",
+  "@sortedyuan/git-workspace",
+  "@sortedyuan/goals",
+  "@sortedyuan/history-memory",
   "@sortedyuan/lsp-tools",
   "@sortedyuan/may",
   "@sortedyuan/maybecode",

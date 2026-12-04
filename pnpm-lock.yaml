@@ -178,6 +178,12 @@ importers:
       '@sortedyuan/coding-tools':
         specifier: workspace:*
         version: link:packages/tools/coding-tools
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:packages/config
+      '@sortedyuan/git-workspace':
+        specifier: workspace:*
+        version: link:packages/git-workspace
       '@sortedyuan/lsp-tools':
         specifier: workspace:*
         version: link:packages/tools/lsp
@@ -232,6 +238,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../../packages/may
@@ -251,9 +260,9 @@ importers:
       '@sortedyuan/eval':
         specifier: workspace:*
         version: link:../../packages/eval
-      write-file-atomic:
-        specifier: 7.0.1
-        version: 7.0.1
+      '@sortedyuan/may':
+        specifier: workspace:*
+        version: link:../../packages/may
     devDependencies:
       '@sortedyuan/test-support':
         specifier: workspace:*
@@ -261,9 +270,6 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
-      '@types/write-file-atomic':
-        specifier: 4.0.3
-        version: 4.0.3
 
   apps/maybeclaw:
     dependencies:
@@ -276,6 +282,9 @@ importers:
       '@sortedyuan/coding-tools':
         specifier: workspace:*
         version: link:../../packages/tools/coding-tools
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@sortedyuan/coordination':
         specifier: workspace:*
         version: link:../../packages/coordination
@@ -306,9 +315,6 @@ importers:
       shell-quote:
         specifier: ^1.10.0
         version: 1.10.0
-      vscode-jsonrpc:
-        specifier: ^9.0.2
-        version: 9.0.2(patch_hash=f4280266a458a0c659987f7c4809f88177087f031b7349855764540aee508230)
     devDependencies:
       '@sortedyuan/test-support':
         specifier: workspace:*
@@ -328,9 +334,21 @@ importers:
       '@sortedyuan/coding-tools':
         specifier: workspace:*
         version: link:../../packages/tools/coding-tools
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@sortedyuan/coordination':
         specifier: workspace:*
         version: link:../../packages/coordination
+      '@sortedyuan/git-workspace':
+        specifier: workspace:*
+        version: link:../../packages/git-workspace
+      '@sortedyuan/goals':
+        specifier: workspace:*
+        version: link:../../packages/goals
+      '@sortedyuan/history-memory':
+        specifier: workspace:*
+        version: link:../../packages/history-memory
       '@sortedyuan/lsp-tools':
         specifier: workspace:*
         version: link:../../packages/tools/lsp
@@ -340,9 +358,6 @@ importers:
       '@sortedyuan/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
-      '@sortedyuan/media':
-        specifier: workspace:*
-        version: link:../../packages/media
       '@sortedyuan/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -358,18 +373,12 @@ importers:
       '@sortedyuan/web-ui':
         specifier: workspace:*
         version: link:../../packages/ui/web
-      clipboardy:
-        specifier: 5.3.2
-        version: 5.3.2
       diff:
         specifier: 9.0.0
         version: 9.0.0
       open:
         specifier: 11.0.4
         version: 11.0.4
-      write-file-atomic:
-        specifier: 7.0.1
-        version: 7.0.1
     devDependencies:
       '@sortedyuan/test-support':
         specifier: workspace:*
@@ -377,9 +386,6 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
-      '@types/write-file-atomic':
-        specifier: 4.0.3
-        version: 4.0.3
       playwright:
         specifier: 1.63.0
         version: 1.63.0
@@ -390,9 +396,15 @@ importers:
 
   apps/maybecode-desktop:
     dependencies:
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../../packages/may
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@sortedyuan/ui-client':
         specifier: workspace:*
         version: link:../../packages/ui/client
@@ -436,9 +448,21 @@ importers:
 
   examples/web-ui:
     dependencies:
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../packages/config
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../../packages/may
+      '@sortedyuan/maybeclaw':
+        specifier: workspace:*
+        version: link:../../apps/maybeclaw
+      '@sortedyuan/maybecode':
+        specifier: workspace:*
+        version: link:../../apps/maybecode
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../../packages/providers
       '@sortedyuan/ui-client':
         specifier: workspace:*
         version: link:../../packages/ui/client
@@ -446,18 +470,46 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui/web
 
+  packages/config:
+    dependencies:
+      '@sortedyuan/may':
+        specifier: workspace:*
+        version: link:../may
+      ajv:
+        specifier: ^8.17.1
+        version: 8.20.0
+      ajv-formats:
+        specifier: ^3.0.1
+        version: 3.0.1(ajv@8.20.0)
+    devDependencies:
+      '@sortedyuan/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+
   packages/coordination:
     dependencies:
       '@sortedyuan/coding-tools':
         specifier: workspace:*
         version: link:../tools/coding-tools
+      '@sortedyuan/goals':
+        specifier: workspace:*
+        version: link:../goals
+      '@sortedyuan/history-memory':
+        specifier: workspace:*
+        version: link:../history-memory
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../may
-      '@sortedyuan/mcp':
-        specifier: workspace:*
-        version: link:../mcp
     devDependencies:
+      '@sortedyuan/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../providers
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../test-support
@@ -479,9 +531,6 @@ importers:
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
-      tree-kill:
-        specifier: ^1.2.2
-        version: 1.2.2
     devDependencies:
       '@sortedyuan/test-support':
         specifier: workspace:*
@@ -495,9 +544,6 @@ importers:
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../may
-      '@sortedyuan/media':
-        specifier: workspace:*
-        version: link:../media
       vscode-jsonrpc:
         specifier: ^9.0.2
         version: 9.0.2(patch_hash=f4280266a458a0c659987f7c4809f88177087f031b7349855764540aee508230)
@@ -505,6 +551,66 @@ importers:
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../test-support
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+
+  packages/git-workspace:
+    dependencies:
+      '@sortedyuan/may':
+        specifier: workspace:*
+        version: link:../may
+      diff:
+        specifier: 9.0.0
+        version: 9.0.0
+      simple-git:
+        specifier: ^4.0.2
+        version: 4.0.2(supports-color@8.1.1)
+    devDependencies:
+      '@sortedyuan/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+
+  packages/goals:
+    dependencies:
+      '@sortedyuan/may':
+        specifier: workspace:*
+        version: link:../may
+    devDependencies:
+      '@sortedyuan/coding-tools':
+        specifier: workspace:*
+        version: link:../tools/coding-tools
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../config
+      '@sortedyuan/history-memory':
+        specifier: workspace:*
+        version: link:../history-memory
+      '@sortedyuan/observability':
+        specifier: workspace:*
+        version: link:../observability
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../providers
+      '@sortedyuan/test-support':
+        specifier: workspace:*
+        version: link:../test-support
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+
+  packages/history-memory:
+    dependencies:
+      '@sortedyuan/may':
+        specifier: workspace:*
+        version: link:../may
+    devDependencies:
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../providers
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
@@ -520,9 +626,6 @@ importers:
       ajv-formats:
         specifier: ^3.0.1
         version: 3.0.1(ajv@8.20.0)
-      diff:
-        specifier: 9.0.0
-        version: 9.0.0
       fs-native-extensions:
         specifier: 1.5.1
         version: 1.5.1
@@ -535,9 +638,6 @@ importers:
       semver:
         specifier: ^7.7.2
         version: 7.8.5
-      simple-git:
-        specifier: ^4.0.2
-        version: 4.0.2(supports-color@8.1.1)
       write-file-atomic:
         specifier: 7.0.1
         version: 7.0.1
@@ -569,22 +669,16 @@ importers:
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../may
-      '@sortedyuan/observability':
-        specifier: workspace:*
-        version: link:../observability
-      write-file-atomic:
-        specifier: 7.0.1
-        version: 7.0.1
     devDependencies:
+      '@sortedyuan/coding-tools':
+        specifier: workspace:*
+        version: link:../tools/coding-tools
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../test-support
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
-      '@types/write-file-atomic':
-        specifier: 4.0.3
-        version: 4.0.3
       playwright:
         specifier: 1.63.0
         version: 1.63.0
@@ -601,9 +695,6 @@ importers:
       sharp:
         specifier: ^0.34.5
         version: 0.34.5
-      write-file-atomic:
-        specifier: 7.0.1
-        version: 7.0.1
     devDependencies:
       '@sortedyuan/test-support':
         specifier: workspace:*
@@ -611,9 +702,6 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
-      '@types/write-file-atomic':
-        specifier: 4.0.3
-        version: 4.0.3
 
   packages/observability:
     dependencies:
@@ -639,6 +727,9 @@ importers:
         specifier: workspace:*
         version: link:../may
     devDependencies:
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../providers
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../test-support
@@ -648,12 +739,18 @@ importers:
 
   packages/providers:
     dependencies:
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../config
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../may
       eventsource-parser:
         specifier: 3.1.1
         version: 3.1.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@sortedyuan/test-support':
         specifier: workspace:*
@@ -674,6 +771,9 @@ importers:
         specifier: ^3.7.2
         version: 3.7.2
     devDependencies:
+      '@sortedyuan/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../test-support
@@ -689,15 +789,24 @@ importers:
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
+      sharp:
+        specifier: ^0.34.5
+        version: 0.34.5
 
   packages/tools/coding-tools:
     dependencies:
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../../may
+      '@sortedyuan/providers':
+        specifier: workspace:*
+        version: link:../../providers
       '@vscode/ripgrep':
         specifier: ^1.18.0
         version: 1.18.0
+      diff:
+        specifier: 9.0.0
+        version: 9.0.0
       html-to-text:
         specifier: ^10.0.1
         version: 10.0.1
@@ -708,6 +817,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../config
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../../test-support
@@ -782,6 +894,9 @@ importers:
         specifier: workspace:*
         version: link:../../media
     devDependencies:
+      '@sortedyuan/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@sortedyuan/test-support':
         specifier: workspace:*
         version: link:../../test-support
@@ -800,9 +915,9 @@ importers:
       '@sortedyuan/media':
         specifier: workspace:*
         version: link:../../media
-      '@types/pngjs':
-        specifier: 6.0.5
-        version: 6.0.5
+      '@sortedyuan/ui-client':
+        specifier: workspace:*
+        version: link:../client
       clipboardy:
         specifier: 5.3.2
         version: 5.3.2
@@ -868,6 +983,12 @@ importers:
         specifier: 1.73.0
         version: 1.73.0
     devDependencies:
+      '@sortedyuan/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@sortedyuan/git-workspace':
+        specifier: workspace:*
+        version: link:../../git-workspace
       '@sortedyuan/may':
         specifier: workspace:*
         version: link:../../may
@@ -1897,9 +2018,6 @@ packages:
 
   '@types/picomatch@4.0.3':
     resolution: {integrity: sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ==}
-
-  '@types/pngjs@6.0.5':
-    resolution: {integrity: sha512-0k5eKfrA83JOZPppLtS2C7OUtyNAl2wKNxfyYl9Q5g9lPkgBl/9hNyAu6HuEH2J4XmIv2znEpkDd0SaZVxW6iQ==}
 
   '@types/responselike@1.0.3':
     resolution: {integrity: sha512-H/+L+UkTV33uf49PH5pCAUBVPNj2nDBXTN+qS1dOwyyg24l3CcicicCA7ca+HMvJBZcFgl5r8e+RR6elsb4Lyw==}
@@ -3506,10 +3624,6 @@ packages:
     resolution: {integrity: sha512-dRXchy+C0IgK8WPC6xvCHFRIWYUbqqdEIKPaKo/AcTUNzwLTK6AH7RjdLWsEZcAN/TBdtfUw3PYEgPr5VPr6ww==}
     engines: {node: '>=14.16'}
 
-  tree-kill@1.2.2:
-    resolution: {integrity: sha512-L0Orpi8qGpRG//Nd+H90vFB+3iHnue1zSSGmNOOCh1GLJ7rUKVwV2HvijphGQS2UmhUZewS9VgvxYIdgr+fG1A==}
-    hasBin: true
-
   ts-api-utils@2.5.0:
     resolution: {integrity: sha512-OJ/ibxhPlqrMM0UiNHJ/0CKQkoKF243/AEmplt3qpRgkW8VG7IfOS41h7V8TjITqdByHzrjcS/2si+y4lIh8NA==}
     engines: {node: '>=18.12'}
@@ -4739,10 +4853,6 @@ snapshots:
       undici-types: 6.21.0
 
   '@types/picomatch@4.0.3': {}
-
-  '@types/pngjs@6.0.5':
-    dependencies:
-      '@types/node': 22.20.1
 
   '@types/responselike@1.0.3':
     dependencies:
@@ -6537,8 +6647,6 @@ snapshots:
       '@borewit/text-codec': 0.2.2
       '@tokenizer/token': 0.3.0
       ieee754: 1.2.1
-
-  tree-kill@1.2.2: {}
 
   ts-api-utils@2.5.0(typescript@5.9.3):
     dependencies:

@@ -13,17 +13,17 @@ const repository = dirname(dirname(fileURLToPath(import.meta.url)));
 test("derives exact transitive runtime closures for eval, scheduler, and plugin targets", async () => {
   const packages = await discoverWorkspacePackages(repository);
   const evalClosure = resolvePublishableRuntimeClosure(packages, ["@sortedyuan/eval"]);
-  for (const expected of [
+  assert.deepEqual(evalClosure, [
     "@sortedyuan/may",
+    "@sortedyuan/goals",
+    "@sortedyuan/history-memory",
+    "@sortedyuan/config",
+    "@sortedyuan/providers",
     "@sortedyuan/coding-tools",
-    "@sortedyuan/mcp",
     "@sortedyuan/coordination",
     "@sortedyuan/observability",
     "@sortedyuan/eval",
-  ]) {
-    assert.ok(evalClosure.includes(expected), `missing ${expected} in eval closure`);
-  }
-  assert.equal(evalClosure.at(-1), "@sortedyuan/eval");
+  ]);
 
   const schedulerClosure = resolvePublishableRuntimeClosure(packages, ["@sortedyuan/scheduler"]);
   assert.deepEqual(schedulerClosure, ["@sortedyuan/may", "@sortedyuan/scheduler"]);
@@ -35,11 +35,18 @@ test("derives exact transitive runtime closures for eval, scheduler, and plugin 
     "@sortedyuan/observability",
     "@sortedyuan/gateway",
   ]);
-  assert.ok(pluginClosure.includes("@sortedyuan/media"), "must include transitive @sortedyuan/media for gateway");
-  assert.ok(
-    pluginClosure.includes("@sortedyuan/coding-tools"),
-    "must include transitive @sortedyuan/coding-tools for coordination",
-  );
+  assert.deepEqual(pluginClosure, [
+    "@sortedyuan/may",
+    "@sortedyuan/goals",
+    "@sortedyuan/history-memory",
+    "@sortedyuan/config",
+    "@sortedyuan/providers",
+    "@sortedyuan/coding-tools",
+    "@sortedyuan/coordination",
+    "@sortedyuan/mcp",
+    "@sortedyuan/observability",
+    "@sortedyuan/gateway",
+  ]);
 });
 
 test("rejects private workspace runtime dependencies and automatically picks up new transitive deps (216f7aa)", () => {

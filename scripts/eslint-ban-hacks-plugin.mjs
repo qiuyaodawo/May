@@ -1,12 +1,17 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASELINE_PATH = path.join(ROOT, "scripts", "eslint-ban-hacks-baseline.json");
+let cachedBaseline;
 
 function loadBaseline() {
-  return JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+  const { mtimeNs, ctimeNs, ino } = statSync(BASELINE_PATH, { bigint: true });
+  if (cachedBaseline?.mtimeNs !== mtimeNs || cachedBaseline.ctimeNs !== ctimeNs || cachedBaseline.ino !== ino) {
+    cachedBaseline = { mtimeNs, ctimeNs, ino, value: JSON.parse(readFileSync(BASELINE_PATH, "utf8")) };
+  }
+  return cachedBaseline.value;
 }
 
 function relPath(filename) {

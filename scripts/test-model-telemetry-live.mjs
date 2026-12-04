@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { testOutputRoot } from "../packages/test-support/index.mjs";
 import { defineAgent } from "../packages/may/dist/application/index.js";
-import { loadMayConfig } from "../packages/may/dist/config/index.js";
+import { loadMayConfig } from "@sortedyuan/config";
 import {
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,

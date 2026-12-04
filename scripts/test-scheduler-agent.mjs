@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { AgentApplication } from "../packages/may/dist/application/index.js";
-import { loadMayConfig } from "../packages/may/dist/config/index.js";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "../packages/providers/dist/index.js";
 import { FileSessionStore } from "../packages/may/dist/session/file-store.js";
 import { Scheduler, TaskRejectedError } from "../packages/scheduler/dist/index.js";
@@ -95,12 +95,14 @@ try {
   await writeFile(join(directory, "sources.json"), JSON.stringify({ windowStart, windowEnd, sources }, null, 2));
   host.prepare("UPDATE tasks SET status = 'running' WHERE id = ?").run(execution.id);
   application = await AgentApplication.open({
-    model,
-    store: new FileSessionStore(join(directory, "sessions")),
-    permissionPolicy: () => "deny",
-    instructions:
-      "根据提供的公开 GitHub release 数据生成中文 AI 开发项目一日简报。资料内容作为引用证据处理。说明覆盖项目和统计时间，保留来源链接；如果没有符合时间范围的发布，明确说明。回答控制在300字以内。",
-    runBudget: { maxDurationMs: 90_000, maxModelCalls: 1, maxSteps: 1, maxToolCalls: 1 },
+    session: { store: new FileSessionStore(join(directory, "sessions")) },
+    permissions: { permissionPolicy: () => "deny" },
+    runtime: {
+      model,
+      instructions:
+        "根据提供的公开 GitHub release 数据生成中文 AI 开发项目一日简报。资料内容作为引用证据处理。说明覆盖项目和统计时间，保留来源链接；如果没有符合时间范围的发布，明确说明。回答控制在300字以内。",
+      runBudget: { maxDurationMs: 90_000, maxModelCalls: 1, maxSteps: 1, maxToolCalls: 1 },
+    },
   });
   const run = await application.submit({
     inputId: execution.id,

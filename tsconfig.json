@@ -2,6 +2,10 @@
   "files": [],
   "references": [
     { "path": "./packages/may" },
+    { "path": "./packages/config" },
+    { "path": "./packages/git-workspace" },
+    { "path": "./packages/goals" },
+    { "path": "./packages/history-memory" },
     { "path": "./packages/gateway" },
     { "path": "./packages/media" },
     { "path": "./packages/mcp" },

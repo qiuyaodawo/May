@@ -18,6 +18,10 @@ const RANK = { L0: 0, L1: 1, L2: 2, L3: 3, L4: 4 };
 
 const LAYERS = new Map([
   ["@sortedyuan/may", "L0"],
+  ["@sortedyuan/config", "L1"],
+  ["@sortedyuan/git-workspace", "L1"],
+  ["@sortedyuan/goals", "L1"],
+  ["@sortedyuan/history-memory", "L1"],
   ["@sortedyuan/media", "L1"],
   ["@sortedyuan/observability", "L1"],
   ["@sortedyuan/providers", "L1"],
@@ -35,9 +39,10 @@ const LAYERS = new Map([
 ]);
 
 const SAME_LAYER_ALLOW = new Map([
-  ["@sortedyuan/gateway", new Set(["@sortedyuan/media"])],
-  ["@sortedyuan/mcp", new Set(["@sortedyuan/observability"])],
+  ["@sortedyuan/coding-tools", new Set(["@sortedyuan/providers"])],
+  ["@sortedyuan/providers", new Set(["@sortedyuan/config"])],
   ["@sortedyuan/eval", new Set(["@sortedyuan/coordination"])],
+  ["@sortedyuan/tui", new Set(["@sortedyuan/ui-client"])],
   ["@sortedyuan/web-ui", new Set(["@sortedyuan/ui-client"])],
 ]);
 

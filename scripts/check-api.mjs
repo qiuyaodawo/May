@@ -12,8 +12,10 @@ const { values } = parseArgs({ options: { update: { type: "boolean" }, inventory
 assert.ok(!(values.update && values.inventory), "Choose --update or --inventory");
 const entries = await publicEntrypoints();
 const inventory = exportInventory(entries);
+const output = resolve(".test-output/api-check");
 if (values.inventory) {
-  await writeFile("review/impl-batch-c/api-inventory.json", JSON.stringify(inventory, null, 2) + "\n");
+  await mkdir(output, { recursive: true });
+  await writeFile(join(output, "api-inventory.json"), JSON.stringify(inventory, null, 2) + "\n");
   console.log(`${entries.length} entrypoints; ${inventory.length} exported symbols`);
   for (const [name, symbols] of Object.entries(Object.groupBy(inventory, (item) => item.package))) {
     console.log(`${name}: ${symbols.length}`);
@@ -83,8 +85,8 @@ async function resourceReport(entry) {
 }
 
 async function declarationReport(entry, packageName, reportName) {
-  const generated = resolve("review/impl-batch-c/api-generated", packageName);
-  const temporary = resolve("review/impl-batch-c/api-temporary", packageName);
+  const generated = join(output, "api-generated", packageName);
+  const temporary = join(output, "api-temporary", packageName);
   await mkdir(generated, { recursive: true });
   const config = ExtractorConfig.prepare({
     configObject: {
