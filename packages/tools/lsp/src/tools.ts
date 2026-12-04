@@ -2,7 +2,12 @@ import { z } from "zod";
 import { extname } from "node:path";
 import type { Tool } from "@sortedyuan/may/core";
 import { createTextChangePreview, type WorkspaceFileGuard } from "@sortedyuan/coding-tools";
-import type { LanguageServerManager, SymbolPosition, RenamePreview } from "./types.js";
+import {
+  LSP_RENAME_PREVIEW_PRESENTATION_KIND,
+  type LanguageServerManager,
+  type SymbolPosition,
+  type RenamePreview,
+} from "./types.js";
 
 const positionFields = {
   path: z.string().min(1),
@@ -172,7 +177,7 @@ export async function createRenamePreview(
   );
   manager.cacheRename(toolCallId, parsed, plan);
   return {
-    kind: "maybecode.lsp-rename-preview",
+    kind: LSP_RENAME_PREVIEW_PRESENTATION_KIND,
     files,
     ...(plan.completenessWarning ? { completenessWarning: plan.completenessWarning } : {}),
   };

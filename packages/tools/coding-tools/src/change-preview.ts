@@ -34,28 +34,10 @@ export type ToolChangePreview =
       readonly reason: string;
     };
 
-/**
- * Stable presentation identifier for persisted coding-tool previews.
- *
- * The wire value intentionally retains its original identifier so sessions
- * created by earlier MaybeCode versions remain replayable after this component
- * moved into `@sortedyuan/coding-tools`.
- * @experimental
- */
-export const TOOL_CHANGE_PREVIEW_PRESENTATION_KIND = "maybecode.change-preview";
+/** @experimental */
+export const TOOL_CHANGE_PREVIEW_PRESENTATION_KIND = "may.change-preview";
 /** @experimental */
 export const TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION = 1;
-
-/**
- * @deprecated Use `TOOL_CHANGE_PREVIEW_PRESENTATION_KIND`.
- * @experimental
- */
-export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_KIND = TOOL_CHANGE_PREVIEW_PRESENTATION_KIND;
-/**
- * @deprecated Use `TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION`.
- * @experimental
- */
-export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_VERSION = TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION;
 
 /** @experimental */
 export function decodeToolChangePreviewPresentation(
@@ -64,7 +46,7 @@ export function decodeToolChangePreviewPresentation(
   data: unknown,
 ): ToolChangePreview | undefined {
   if (
-    kind !== TOOL_CHANGE_PREVIEW_PRESENTATION_KIND ||
+    (kind !== TOOL_CHANGE_PREVIEW_PRESENTATION_KIND && kind !== "maybecode.change-preview") ||
     version !== TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION ||
     !isToolChangePreview(data)
   ) {

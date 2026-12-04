@@ -155,8 +155,16 @@ export interface RenameOutput {
   readonly completenessWarning?: string;
 }
 /** @experimental */
+export const LSP_RENAME_PREVIEW_PRESENTATION_KIND = "may.lsp-rename-preview";
+
+/** @experimental */
+export function isLspRenamePreviewPresentationKind(kind: string): boolean {
+  return kind === LSP_RENAME_PREVIEW_PRESENTATION_KIND || kind === "maybecode.lsp-rename-preview";
+}
+
+/** @experimental */
 export interface RenamePreview {
-  readonly kind: "maybecode.lsp-rename-preview";
+  readonly kind: typeof LSP_RENAME_PREVIEW_PRESENTATION_KIND;
   readonly files: readonly ToolChangePreview[];
   readonly completenessWarning?: string;
 }

@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { ChildProcess } from "node:child_process";
+import { AsyncStateSerializer } from "@sortedyuan/may/core";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import type {
   ProtocolConnection,
@@ -12,6 +13,7 @@ import picomatch from "picomatch";
 import type { CodingExecutionEnvironment, WorkspacePath } from "@sortedyuan/coding-tools";
 import type { LanguageServerStatus } from "./types.js";
 import type { serverDefinition } from "./presets.js";
+import { LspProtocolError, LspServerExitedError } from "./errors.js";
 import { tail } from "./text.js";
 
 export interface DocumentState {
@@ -43,7 +45,7 @@ export interface ServerState {
   progress: Map<string | number, string>;
   watchers: Map<string, FileSystemWatcher[]>;
   knownFiles: Set<string>;
-  sync: Promise<void>;
+  readonly sync: AsyncStateSerializer;
   exits: number;
   startedAt: number;
   used: number;
@@ -58,6 +60,22 @@ export interface WatchedPaths {
   readonly execution: CodingExecutionEnvironment;
   uri(path: WorkspacePath): string;
   hostUri(uri: string): { host?: string; environmentPath: string };
+}
+
+export function requireConnection(server: ServerState): ProtocolConnection {
+  if (server.connection === undefined)
+    throw new LspServerExitedError(`Server ${server.definition.id} has no connection`);
+  return server.connection;
+}
+
+export function requireDocument(server: ServerState, uri: string): DocumentState {
+  const document = server.documents.get(uri);
+  if (document === undefined) throw new LspProtocolError(`Document is not synchronized: ${uri}`);
+  return document;
+}
+
+export function serverBusy(server: ServerState) {
+  return server.progress.size ? { serverBusy: { titles: [...server.progress.values()] } } : {};
 }
 
 export const CLIENT_CAPABILITIES = {
@@ -103,7 +121,7 @@ export function createServerState(definition: ReturnType<typeof serverDefinition
     progress: new Map(),
     watchers: new Map(),
     knownFiles: new Set(),
-    sync: Promise.resolve(),
+    sync: new AsyncStateSerializer(),
     exits: 0,
     startedAt: 0,
     used: 0,

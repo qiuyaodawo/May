@@ -102,7 +102,18 @@ export async function openCodingExecutionEnvironment(options: {
     await docker(["version", "--format", "{{.Server.Version}}"]);
     await docker(["image", "inspect", isolation.image]);
     options.signal?.throwIfAborted();
-    const uid = process.platform === "win32" ? "1000:1000" : `${process.getuid!()}:${process.getgid!()}`;
+    let containerUser = "1000:1000";
+    if (process.platform !== "win32") {
+      const uid = process.getuid?.();
+      const gid = process.getgid?.();
+      if (uid === undefined || gid === undefined) {
+        throw new CodingToolError(
+          "CODING_EXECUTION_INVALID_OPTIONS",
+          "Container execution requires a host UID and GID",
+        );
+      }
+      containerUser = `${uid}:${gid}`;
+    }
     await docker([
       "create",
       "--init",
@@ -111,7 +122,7 @@ export async function openCodingExecutionEnvironment(options: {
       "--pull",
       "never",
       "--user",
-      uid,
+      containerUser,
       "--read-only",
       "--tmpfs",
       "/tmp:rw,nosuid,nodev,size=67108864",

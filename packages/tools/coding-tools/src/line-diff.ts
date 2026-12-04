@@ -30,7 +30,7 @@ function diffPatienceRange(
   output: DiffOperation[],
 ): void {
   while (beforeStart < beforeEnd && afterStart < afterEnd && before[beforeStart] === after[afterStart]) {
-    output.push({ type: "equal", line: before[beforeStart]! });
+    output.push({ type: "equal", line: at(before, beforeStart) });
     beforeStart += 1;
     afterStart += 1;
   }
@@ -46,11 +46,11 @@ function diffPatienceRange(
 
   if (beforeStart === middleBeforeEnd) {
     for (let index = afterStart; index < middleAfterEnd; index++) {
-      output.push({ type: "add", line: after[index]! });
+      output.push({ type: "add", line: at(after, index) });
     }
   } else if (afterStart === middleAfterEnd) {
     for (let index = beforeStart; index < middleBeforeEnd; index++) {
-      output.push({ type: "delete", line: before[index]! });
+      output.push({ type: "delete", line: at(before, index) });
     }
   } else {
     const exact = myersDiff(before.slice(beforeStart, middleBeforeEnd), after.slice(afterStart, middleAfterEnd));
@@ -60,17 +60,17 @@ function diffPatienceRange(
       const anchors = patienceAnchors(before, beforeStart, middleBeforeEnd, after, afterStart, middleAfterEnd);
       if (anchors.length === 0) {
         for (let index = beforeStart; index < middleBeforeEnd; index++) {
-          output.push({ type: "delete", line: before[index]! });
+          output.push({ type: "delete", line: at(before, index) });
         }
         for (let index = afterStart; index < middleAfterEnd; index++) {
-          output.push({ type: "add", line: after[index]! });
+          output.push({ type: "add", line: at(after, index) });
         }
       } else {
         let previousBefore = beforeStart;
         let previousAfter = afterStart;
         for (const anchor of anchors) {
           diffPatienceRange(before, previousBefore, anchor.before, after, previousAfter, anchor.after, output);
-          output.push({ type: "equal", line: before[anchor.before]! });
+          output.push({ type: "equal", line: at(before, anchor.before) });
           previousBefore = anchor.before + 1;
           previousAfter = anchor.after + 1;
         }
@@ -79,7 +79,7 @@ function diffPatienceRange(
     }
   }
   for (let offset = suffix; offset > 0; offset--) {
-    output.push({ type: "equal", line: before[beforeEnd - offset]! });
+    output.push({ type: "equal", line: at(before, beforeEnd - offset) });
   }
 }
 
@@ -117,18 +117,18 @@ function patienceAnchors(
     let high = tails.length;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (tails[middle]! < candidate.after) low = middle + 1;
+      if (at(tails, middle) < candidate.after) low = middle + 1;
       else high = middle;
     }
     tails[low] = candidate.after;
-    previous[index] = low === 0 ? -1 : tailIndices[low - 1]!;
+    previous[index] = low === 0 ? -1 : at(tailIndices, low - 1);
     tailIndices[low] = index;
   }
   const anchors: PatienceAnchor[] = [];
-  let index = tailIndices[tails.length - 1]!;
+  let index = at(tailIndices, tails.length - 1);
   while (index >= 0) {
-    anchors.push(candidates[index]!);
-    index = previous[index]!;
+    anchors.push(at(candidates, index));
+    index = at(previous, index);
   }
   return anchors.reverse();
 }
@@ -140,7 +140,7 @@ function uniqueLinePositions(
 ): Map<string, { count: number; index: number }> {
   const positions = new Map<string, { count: number; index: number }>();
   for (let index = start; index < end; index++) {
-    const line = lines[index]!;
+    const line = at(lines, index);
     const current = positions.get(line);
     positions.set(line, {
       count: (current?.count ?? 0) + 1,
@@ -187,7 +187,7 @@ function backtrackMyers(
   let y = after.length;
   const reversed: DiffOperation[] = [];
   for (let distance = finalDistance; distance >= 0; distance--) {
-    const frontier = trace[distance]!;
+    const frontier = at(trace, distance);
     const diagonal = x - y;
     const fromDelete = frontier.get(diagonal - 1) ?? Number.NEGATIVE_INFINITY;
     const fromAdd = frontier.get(diagonal + 1) ?? Number.NEGATIVE_INFINITY;
@@ -196,18 +196,24 @@ function backtrackMyers(
     const previousX = Math.max(0, frontier.get(previousDiagonal) ?? 0);
     const previousY = previousX - previousDiagonal;
     while (x > previousX && y > previousY) {
-      reversed.push({ type: "equal", line: before[x - 1]! });
+      reversed.push({ type: "equal", line: at(before, x - 1) });
       x -= 1;
       y -= 1;
     }
     if (distance === 0) break;
     if (x === previousX) {
-      reversed.push({ type: "add", line: after[y - 1]! });
+      reversed.push({ type: "add", line: at(after, y - 1) });
       y -= 1;
     } else {
-      reversed.push({ type: "delete", line: before[x - 1]! });
+      reversed.push({ type: "delete", line: at(before, x - 1) });
       x -= 1;
     }
   }
   return reversed.reverse();
+}
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new RangeError(`Invalid diff index ${index}`);
+  return item;
 }

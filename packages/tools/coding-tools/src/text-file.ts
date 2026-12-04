@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { CodingToolError } from "./errors.js";
+import { resolveExistingWorkspacePath } from "./workspace-path.js";
 
 // Keep a leading BOM so edit can round-trip bytes outside the replacement.
 const UTF8_DECODER = new TextDecoder("utf-8", {
@@ -7,11 +8,23 @@ const UTF8_DECODER = new TextDecoder("utf-8", {
   ignoreBOM: true,
 });
 
+/** @experimental */
+export async function readWorkspaceTextFile(
+  workspace: string,
+  path: string,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<string> {
+  signal.throwIfAborted();
+  const file = await resolveExistingWorkspacePath(workspace, path, { allowHardLinks: false });
+  return readTextFile(file.absolute, file.relative, maxBytes, signal);
+}
+
 export async function readTextFile(
   path: string,
   displayPath: string,
   maxBytes: number,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<string> {
   const information = await stat(path);
   if (!information.isFile()) {

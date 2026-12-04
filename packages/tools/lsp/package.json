@@ -17,7 +17,8 @@
   ],
   "scripts": {
     "build": "tsc -b",
-    "test": "pnpm --filter @sortedyuan/coordination run build && pnpm run build && node ../../../scripts/run-node-tests.mjs test/*.test.mjs",
+    "test": "pnpm --filter @sortedyuan/coordination run build && pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../../scripts/run-node-tests.mjs test/*.test.mjs",
     "test:integration": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/integration/*.test.mjs"
   },
   "dependencies": {

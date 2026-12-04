@@ -5,7 +5,7 @@ import which from "which";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import type { CodingExecutionEnvironment } from "@sortedyuan/coding-tools";
 import type { LanguageServerDefinition } from "./types.js";
-import { LspServerNotFoundError } from "./errors.js";
+import { LspProtocolError, LspServerNotFoundError } from "./errors.js";
 
 function isPathInside(root: string, target: string): boolean {
   const rel = relative(root, target);
@@ -126,8 +126,13 @@ export async function resolveServerCommand(
       cwd: execution.workspace,
       signal: controller.signal,
     });
+    const stdout = child.stdout;
+    if (stdout === null) {
+      controller.abort();
+      throw new LspProtocolError("Language server command lookup requires a stdout stream");
+    }
     let output = "";
-    child.stdout!.on("data", (data: Buffer) => {
+    stdout.on("data", (data: Buffer) => {
       output += data.toString();
     });
     const code = await new Promise<number | null>((accept, reject) => {

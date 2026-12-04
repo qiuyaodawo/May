@@ -2,6 +2,7 @@ import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { CodingToolError } from "./errors.js";
 import { isMissingPathError } from "./missing-path.js";
+import { isPathInside } from "./path-containment.js";
 
 /** @experimental */
 export interface WorkspacePath {
@@ -136,8 +137,7 @@ async function assertExistingParentInside(root: string, initialParent: string, i
 }
 
 function assertInside(root: string, target: string, inputPath: string): void {
-  const pathFromRoot = relative(root, target);
-  if (pathFromRoot === ".." || pathFromRoot.startsWith(`..${sep}`) || isAbsolute(pathFromRoot)) {
+  if (!isPathInside(root, target)) {
     throw new CodingToolError("CODING_TOOL_PATH_OUTSIDE_WORKSPACE", `Path is outside the workspace: ${inputPath}`);
   }
 }

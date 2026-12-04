@@ -72,7 +72,8 @@ typescript-language-server 6.0.3 发布没有版本号的诊断。
 
 审批重命名时，调用 `createRenamePreview(manager, input, toolCallId, signal)`，
 随后使用相同的 input 和 toolCallId 执行工具。
-预览类型为 `maybecode.lsp-rename-preview`，各个文件的差异由 coding-tools 提供。
+预览类型为 `may.lsp-rename-preview`。使用 `isLspRenamePreviewPresentationKind`
+识别当前类型和历史记录中的类型。各个文件的差异由 coding-tools 提供。
 宿主可以通过管理器选项或 `createLspTools(manager, { guard })` 提供 `WorkspaceFileGuard`。
 工具通过 `runMany` 同时保护所有修改文件。
 计划生成后文件发生变化时，在写入任何文件之前抛出 `LspRenameConflictError`。

@@ -5,7 +5,6 @@
   "apps/maybecode/src/ui/terminal-view.ts",
   "apps/maybecode/src/workspace.ts",
   "apps/maybecode/test/search-lsp.test.mjs",
-  "packages/tools/lsp/src/manager.ts",
   "packages/ui/client/src/application.ts",
   "packages/ui/tui/src/agent/transcript-store.ts",
   "packages/ui/tui/src/node-terminal.ts",

@@ -7,6 +7,6 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo",
     "types": ["node"]
   },
-  "references": [{ "path": "../../may" }],
+  "references": [{ "path": "../../may" }, { "path": "../../providers" }],
   "include": ["src/**/*.ts"]
 }

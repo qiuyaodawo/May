@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadMayConfig, resolveModelProfile } from "@sortedyuan/may/config";
+import { loadMayConfig, resolveModelProfile } from "@sortedyuan/config";
 import { createDeepSeekSearchBackend, createWebSearchTool, WebSearchToolError } from "../../dist/index.js";
 
 async function execute(tool, input) {

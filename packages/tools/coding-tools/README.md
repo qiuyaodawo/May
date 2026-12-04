@@ -249,7 +249,9 @@ caller cancellation remains an error.
 `WorkspaceFileGuard.runMany(paths, tool, operation)` protects multiple files
 together. `WorkspaceFileOperation.tool` includes `lsp_rename`. The root exports
 `atomicWriteText`; `/change-preview` exports `createTextChangePreview` for
-host-prepared text differences.
+host-prepared text differences. Use `TOOL_CHANGE_PREVIEW_PRESENTATION_KIND`
+and `TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION` when publishing previews.
+`decodeToolChangePreviewPresentation` also reads previews from earlier sessions.
 
 ### Filesystem search and fetch
 

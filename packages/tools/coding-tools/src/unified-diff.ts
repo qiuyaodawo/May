@@ -22,7 +22,8 @@ export function renderUnifiedDiff(path: string, created: boolean, operations: re
 
   const body: string[] = [];
   for (const hunk of hunks) {
-    const first = records[hunk.start]!;
+    const first = records[hunk.start];
+    if (first === undefined) throw new Error("Diff hunk starts outside the rendered operations");
     const slice = records.slice(hunk.start, hunk.end);
     const oldCount = slice.filter((record) => record.operation.type !== "add").length;
     const newCount = slice.filter((record) => record.operation.type !== "delete").length;

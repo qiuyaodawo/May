@@ -26,18 +26,22 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../../scripts/run-node-tests.mjs test/*.test.mjs",
     "test:coverage": "pnpm run build && node ../../../scripts/run-node-tests.mjs --experimental-test-coverage test/*.test.mjs",
     "test:integration": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/integration/*.test.mjs"
   },
   "dependencies": {
     "@sortedyuan/may": "workspace:*",
+    "@sortedyuan/providers": "workspace:*",
     "@vscode/ripgrep": "^1.18.0",
+    "diff": "9.0.0",
     "html-to-text": "^10.0.1",
     "ipaddr.js": "^2.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@sortedyuan/config": "workspace:*",
     "@sortedyuan/test-support": "workspace:*",
     "@types/html-to-text": "^9.0.4",
     "@types/node": "^22.0.0"

@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { SharedWorkspaceFileGuard } from "@sortedyuan/coordination/delegation/files";
 import test from "node:test";
 import { until } from "@sortedyuan/test-support";
+import { setRenameWriteBreakpoint } from "./fixtures/rename-breakpoint.mjs";
 import {
   createCodingTool,
   openCodingExecutionEnvironment,
@@ -294,6 +295,7 @@ test(
       execArgv: ["--inspect=0"],
       silent: true,
     });
+    const readyMessage = once(child, "message", { signal: t.signal });
     t.after(() => {
       if (child.exitCode === null) child.kill("SIGKILL");
     });
@@ -331,14 +333,10 @@ test(
         socket.send(JSON.stringify({ id, method, params }));
       });
     await command("Debugger.enable");
-    const [ready] = await once(child, "message");
+    const [ready] = await readyMessage;
     assert.equal(ready.files.length, 2);
     const second = ready.files[1];
-    await command("Debugger.setBreakpointByUrl", {
-      urlRegex: "[/\\\\]atomic-write\\.js$",
-      lineNumber: 8,
-      condition: `path.endsWith(${JSON.stringify(second)})`,
-    });
+    await setRenameWriteBreakpoint(command, second);
     child.send("execute");
     await stoppedAtBreakpoint;
     const first = ready.files[0];

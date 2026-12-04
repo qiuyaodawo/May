@@ -1,8 +1,11 @@
-import { lstat, readFile, realpath, stat } from "node:fs/promises";
-import { dirname, isAbsolute, resolve, relative, sep } from "node:path";
+import { lstat, realpath, stat } from "node:fs/promises";
+import { dirname, resolve, relative, sep } from "node:path";
 import { omitUndefined } from "@sortedyuan/may/core";
 import { isMissingPathError } from "./missing-path.js";
 import { CodingInstructionsError, invalidOption } from "./instruction-errors.js";
+import { CodingToolError } from "./errors.js";
+import { isPathInside } from "./path-containment.js";
+import { readTextFile } from "./text-file.js";
 
 export { CodingInstructionsError, type CodingInstructionsErrorCode } from "./instruction-errors.js";
 export { codingRuntimeInstructions, type CodingRuntimeInstructionsOptions } from "./runtime-instructions.js";
@@ -445,6 +448,7 @@ async function loadSafeFile(
   assertInside(root, candidate, candidate);
 
   let target: string;
+  let content: string;
   try {
     throwIfAborted(signal);
     let parent = root;
@@ -467,14 +471,30 @@ async function loadSafeFile(
     }
     target = await realpath(candidate);
     assertInside(root, target, candidate);
-    const information = await stat(target);
-    if (!information.isFile()) {
-      throw new CodingInstructionsError("CODING_INSTRUCTIONS_NOT_A_FILE", `${label} path is not a file: ${candidate}`);
-    }
-    assertSize(information.size, `${label} at ${candidate}`, maxBytes);
+    content = (await readTextFile(target, candidate, maxBytes, signal)).replace(/^\uFEFF/u, "");
   } catch (error) {
     if (error instanceof CodingInstructionsError) throw error;
     if (isAbortError(error, signal)) throw error;
+    if (error instanceof CodingToolError) {
+      if (error.code === "CODING_TOOL_NOT_A_FILE")
+        throw new CodingInstructionsError(
+          "CODING_INSTRUCTIONS_NOT_A_FILE",
+          `${label} path is not a file: ${candidate}`,
+          { cause: error },
+        );
+      if (error.code === "CODING_TOOL_FILE_TOO_LARGE")
+        throw new CodingInstructionsError(
+          "CODING_INSTRUCTIONS_TOO_LARGE",
+          `${label} at ${candidate} exceeds the ${maxBytes}-byte limit`,
+          { cause: error },
+        );
+      if (error.code === "CODING_TOOL_NOT_TEXT")
+        throw new CodingInstructionsError(
+          "CODING_INSTRUCTIONS_INVALID_UTF8",
+          `${label} at ${candidate} must be valid UTF-8`,
+          { cause: error },
+        );
+    }
     throw new CodingInstructionsError(
       "CODING_INSTRUCTIONS_READ_FAILED",
       `Unable to read ${label.toLowerCase()} at ${candidate}`,
@@ -482,29 +502,6 @@ async function loadSafeFile(
     );
   }
 
-  let contents: Buffer;
-  try {
-    contents = signal === undefined ? await readFile(target) : await readFile(target, { signal });
-  } catch (error) {
-    if (isAbortError(error, signal)) throw error;
-    throw new CodingInstructionsError(
-      "CODING_INSTRUCTIONS_READ_FAILED",
-      `Unable to read ${label.toLowerCase()} at ${candidate}`,
-      { cause: error },
-    );
-  }
-  assertSize(contents.byteLength, `${label} at ${candidate}`, maxBytes);
-
-  let content: string;
-  try {
-    content = new TextDecoder("utf-8", { fatal: true }).decode(contents);
-  } catch (error) {
-    throw new CodingInstructionsError(
-      "CODING_INSTRUCTIONS_INVALID_UTF8",
-      `${label} at ${candidate} must be valid UTF-8`,
-      { cause: error },
-    );
-  }
   if (label === "System instructions" && content.trim() === "") {
     throw new CodingInstructionsError("CODING_INSTRUCTIONS_EMPTY", `${label} at ${candidate} must not be empty`);
   }
@@ -520,8 +517,7 @@ async function assertInstructionDirectory(path: string, signal: AbortSignal | un
 }
 
 function assertInside(root: string, target: string, displayPath: string): void {
-  const pathFromRoot = relative(root, target);
-  if (pathFromRoot === ".." || pathFromRoot.startsWith(`..${sep}`) || isAbsolute(pathFromRoot)) {
+  if (!isPathInside(root, target)) {
     throw new CodingInstructionsError(
       "CODING_INSTRUCTIONS_OUTSIDE_WORKSPACE",
       `Instruction path resolves outside its root: ${displayPath}`,

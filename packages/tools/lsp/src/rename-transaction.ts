@@ -1,5 +1,5 @@
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import type { TextEdit, WorkspaceEdit } from "vscode-languageserver-protocol/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { z } from "zod";
@@ -138,7 +138,7 @@ export class RenameTransactions {
 
   async recover(): Promise<string | undefined> {
     await mkdir(dirname(this.journal), { recursive: true });
-    if ((await readdir(dirname(this.journal))).includes(this.journal.split(/[\\/]/u).at(-1)!)) {
+    if ((await readdir(dirname(this.journal))).includes(basename(this.journal))) {
       const journal = journalSchema.parse(JSON.parse(await readFile(this.journal, "utf8")));
       const recovered: string[] = [];
       const skipped: string[] = [];
@@ -179,7 +179,10 @@ export class RenameTransactions {
   cache(toolCallId: string, input: SymbolPosition & { readonly newName: string }, plan: RenamePlan): void {
     if (!this.ownedPlans.has(plan)) throw new TypeError("Rename plan belongs to another manager");
     this.plans.set(toolCallId, { input: JSON.stringify(input), plan });
-    if (this.plans.size > 100) this.plans.delete(this.plans.keys().next().value!);
+    if (this.plans.size > 100) {
+      const oldest = this.plans.keys().next();
+      if (!oldest.done) this.plans.delete(oldest.value);
+    }
   }
   take(toolCallId: string, input: SymbolPosition & { readonly newName: string }): RenamePlan | undefined {
     const cached = this.plans.get(toolCallId);
@@ -194,13 +197,15 @@ export class RenameTransactions {
       throw new TypeError("Invalid or already executed rename plan");
     const operation = async () => {
       signal.throwIfAborted();
-      const paths = await Promise.all(plan.files.map((file) => this.files.path(file.path.relative)));
+      const currentFiles = await Promise.all(
+        plan.files.map(async (file) => ({ file, path: await this.files.path(file.path.relative) })),
+      );
       const tickets: { path: string; ticket: WorkspaceFileFeedbackTicket }[] = [];
       const write = async () => {
-        for (const [index, file] of plan.files.entries())
+        for (const { file, path } of currentFiles)
           if (
-            workspaceFileKey(paths[index]!) !== workspaceFileKey(file.path) ||
-            hash(await this.files.read(paths[index]!, signal)) !== file.originalHash
+            workspaceFileKey(path) !== workspaceFileKey(file.path) ||
+            hash(await this.files.read(path, signal)) !== file.originalHash
           )
             throw new LspRenameConflictError(`File changed after rename preview: ${file.path.relative}`);
         await writeFileDurable(
@@ -245,7 +250,12 @@ export class RenameTransactions {
           if (ticket) tickets.push({ path: file.path.relative, ticket });
         }
       };
-      if (guard) await guard.runMany(paths, "lsp_rename", write);
+      if (guard)
+        await guard.runMany(
+          currentFiles.map(({ path }) => path),
+          "lsp_rename",
+          write,
+        );
       else await write();
       const diagnostics: Record<string, FileDiagnostics> = {};
       await Promise.all(
