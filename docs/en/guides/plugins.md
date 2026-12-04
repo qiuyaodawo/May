@@ -183,7 +183,7 @@ registration order. Each receives a cloned immutable value and a context with
 an `AbortSignal` and available Session/Run/Step identity. Transform handlers
 return a validated replacement or `undefined` to keep the value. Observers
 return no replacement. The default timeout is 30000 milliseconds, configurable
-through `PluginHostOptions.timeoutMs` or `AgentApplicationOptions.pluginHookTimeoutMs`.
+through `PluginHostOptions.timeoutMs` or the application's `plugins.hookTimeoutMs`.
 
 Errors propagate by default. Explicit observation isolation requires
 `PluginHostOptions.onHookError`; the host awaits that reporter. Transform errors
@@ -278,8 +278,8 @@ The catalog lists package and subpath imports. See
 | `@sortedyuan/may/services/models`      | `createModelPlugin`, `createModelWrapperPlugin`; Model instances and wrappers                                                            |
 | `@sortedyuan/may/services/permissions` | `createPermissionPlugin`; PermissionPolicy                                                                                               |
 | `@sortedyuan/may/services/skills`      | `createSkillsPlugin`; discovery, activation, instructions, tools and saved state                                                         |
-| `@sortedyuan/may/goals/plugin`         | `createGoalsPlugin`; persistent goals, budgets and continuation                                                                          |
-| `@sortedyuan/may/history-memory`       | `createHistoryMemoryPlugin`; historical context notes, retrieval and compaction                                                          |
+| `@sortedyuan/goals/plugin`             | `createGoalsPlugin`; persistent goals, budgets and continuation                                                                          |
+| `@sortedyuan/history-memory`           | `createHistoryMemoryPlugin`; historical context notes, retrieval and compaction                                                          |
 | `@sortedyuan/coordination/delegation`  | `createDelegationPlugin`, `createWorkspaceFilesPlugin`; child Agents, shared budgets and workspace file access                           |
 | `@sortedyuan/mcp/plugin`               | `createMcpPlugin`, `createMcpHostPlugin`, `createSharedMcpPlugin`; connections, catalogs, authentication, interactions and task journals |
 | `@sortedyuan/observability/plugin`     | application, host and shared observability factories; tracing and exporter shutdown                                                      |

@@ -8,7 +8,7 @@ creates a provider and model profile; additional settings are described in
 [the configuration reference](../reference/configuration.md).
 The application uses the selected model's API and operates in its starting directory.
 
-Applications that provide custom tools through `MaybeCodeApplicationOptions.tools`
+Applications that provide custom tools through `MaybeCodeApplicationOptions.runtime.tools`
 register those tools in the application catalog. Runtime instructions use the same
 catalog to describe the current environment.
 

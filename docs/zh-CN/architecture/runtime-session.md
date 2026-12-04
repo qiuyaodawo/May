@@ -246,10 +246,9 @@ Application 包提供位于 Session 与 Core 之上的独立于 UI 的编排。
 摘要和 FIFO 状态迁移队列。产品可以通过 `transitionApplication` 在同一 Session 上
 重建活动 Application，或用 `runStateTransition` 串行化产品自有配置操作。
 
-`git-workspace.ts` 通过 `@sortedyuan/may/application/git-workspace` 子路径提供
-`ProjectGitWorkspace`，为 Node.js 宿主管理项目的 Git 检查点、diff、恢复预览和已登记的
-worktree。该文件只引入 `core` 和 `storage`；其他 application 模块的运行与它无关，
-何时提交、何时创建 worktree 由宿主决定。
+`@sortedyuan/git-workspace` 提供 `ProjectGitWorkspace`，为 Node.js 宿主管理项目的 Git
+检查点、diff、恢复预览和已登记的 worktree。该包使用 May Core 和存储 API，宿主决定何时
+提交与创建 worktree。
 参阅 [Git 工作区与文件检查点](../guides/git-workspaces.md)。
 
 这些类提供排序和依赖注入接口。进程级 Agent-definition 注册表、Provider
@@ -303,12 +302,11 @@ Workspace 生命周期交给 `@sortedyuan/may/application`，使用 `@sortedyuan
 工具显示事件映射为变更预览事件。`MaybeCodeWorkspace` 包装 `AgentWorkspace`，负责
 Session、worktree、MCP 操作以及模型配置与推理强度策略。
 
-它明确的产品 UI 边界是 `MaybeCodeController`：用户意图通过方法表达，异步模型、
-工具、权限、Context 和 Session 变化形成 `MaybeCodeEvent` 事件流。
-`MaybeCodeWorkspace` 实现该独立于 UI 的接口。`controller.application` 返回当前 Session
-的 `MaybeCodeApplication`，用于读取状态；`controller.transition(action)` 在该 Session 的
-队列中执行状态修改。随项目提供的前端使用此接口，其他 UI 也可复用同一个控制器。
-MaybeCode 渲染和命令策略由相应前端提供。
+UI 接收 `MaybeCodeEvent` 事件流，并通过 `MaybeCodeController` 触发操作。
+`MaybeCodeWorkspace` 实现该独立于 UI 的接口，操作归入 `git`、`mcp`、`models`、
+`goals`、`followUps`、`skills` 和 `delegation`。例如，通过
+`controller.models.current` 读取当前模型，通过 `controller.goals.getGoal()` 读取当前目标。
+随项目提供的前端使用此接口，其他 UI 也可复用同一个控制器。渲染和命令策略由相应前端提供。
 
 `workspace.ts` 管理 Workspace 状态迁移和资源关闭。
 `workspace-configuration.ts` 准备配置和应用创建，`model-transition.ts` 检查模型配置

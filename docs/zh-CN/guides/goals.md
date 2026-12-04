@@ -2,7 +2,7 @@
 
 [English](../../en/guides/goals.md) | **简体中文**
 
-`@sortedyuan/may/goals` 提供独立的 `GoalController`、模型工具、Context 组合、使用量统计和保存接口。
+`@sortedyuan/goals` 提供独立的 `GoalController`、模型工具、Context 组合、使用量统计和保存接口。
 基础 Agent package 保持独立。MaybeCode 为每个 Session 连接组件，在两个 Terminal 界面和
 Web UI 中提供 `/goal`。一个目标需要跨多个 Run 处理时，可以使用本文的操作。
 应用需要已经配置模型、Session 存储和正常工具权限，
@@ -61,18 +61,16 @@ SDK 宿主可以提供独立的 `verify` 验收函数；未通过验收的说明
 `codingTools` 和持久化 `goalStore`，在应用异步入口中执行：
 
 ```ts
-import { GoalController } from "@sortedyuan/may/goals";
+import { GoalController } from "@sortedyuan/goals";
 import { AgentApplication } from "@sortedyuan/may";
 import { InMemoryContextFactory } from "@sortedyuan/may/context";
 
 const goals = new GoalController();
 const application = await AgentApplication.open({
-  model: goals.wrapModel(model),
-  store: sessionStore,
-  permissionPolicy,
-  tools: codingTools,
-  toolSource: () => goals.tools(),
-  contextFactory: goals.wrapContextFactory(new InMemoryContextFactory()),
+  session: { store: sessionStore },
+  runtime: { model: goals.wrapModel(model), tools: codingTools, toolSource: () => goals.tools() },
+  context: { contextFactory: goals.wrapContextFactory(new InMemoryContextFactory()) },
+  permissions: { permissionPolicy },
 });
 try {
   await goals.attach(application, goalStore);
@@ -105,7 +103,7 @@ MaybeCode 在这个回调完成之前保留工作区 Git 互斥保护。完成�
 Goal Context 将动态 instructions 与当前宿主状态加入模型请求，提示内容纳入上下文估计，
 发送位置的调整保留原有消息计数。状态提示会在上下文压缩后重新生成。
 这条提示不写入原始用户消息。MaybeCode 通过应用拥有的 Session 状态，将目标记录保存在
-`may.goal` 下，`@sortedyuan/may/goals` 将这个键导出为 `GOAL_STATE_KEY`。SDK 调用方可以在打开 MaybeCode 时使用 `goals: false` 禁用组件。
+`may.goal` 下，`@sortedyuan/goals` 将这个键导出为 `GOAL_STATE_KEY`。SDK 调用方可以在打开 MaybeCode 时使用 `plugins: { goals: false }` 禁用组件。
 其他应用自行决定是否导入和连接这个 package。
 
 goals plugin 将活动指导注册到 `instructionSources`，使用 `order: 40`。

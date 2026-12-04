@@ -6,13 +6,14 @@
 
 import type { ApprovalDecision } from '@sortedyuan/may/permissions';
 import { ContentPart } from '@sortedyuan/may/core';
+import { EXPLORATION_TOOL_NAMES } from '@sortedyuan/ui-client';
 import { FileMediaStore } from '@sortedyuan/media';
 import type { MayEvent } from '@sortedyuan/may/core';
 import { MediaSource as MediaSource_2 } from '@sortedyuan/may/core';
 import type { PermissionEvent } from '@sortedyuan/may/permissions';
 import { SessionEvent } from '@sortedyuan/may/session';
 import { SessionToolPresentation } from '@sortedyuan/may/session';
-import { SessionToolStatus } from '@sortedyuan/may/session';
+import type { SessionToolStatus } from '@sortedyuan/may/session';
 import type { ToolCall } from '@sortedyuan/may/core';
 import type { UserMessage } from '@sortedyuan/may/core';
 
@@ -67,8 +68,7 @@ export interface AssistantTranscriptItem {
 // @public
 export function expandTranscriptDisplayEntries(entries: readonly TranscriptDisplayEntry[], isGroupExpanded: (groupId: string) => boolean): readonly TranscriptDisplayEntry[];
 
-// @public
-export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+export { EXPLORATION_TOOL_NAMES }
 
 // @public (undocumented)
 export interface ExplorationToolGroup {

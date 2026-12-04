@@ -327,20 +327,17 @@ for correlated inspection and has its own retention limits.
 ## Evidence and persistence
 
 `FileEvalStore({ directory })` stores versioned JSON plans, trial states, JSONL
-events and evidence files. It permits one writer per experiment through a SQLite
-exclusive transaction in `writer-lock.sqlite`; the operating system releases
-ownership after process termination. State replacement is atomic; the store
-validates identities and schema before reading or writing. Keep the ownership
-database in place while any process uses the experiment.
+events and evidence files. Each experiment permits one writer through the OS file lock
+`writer.lock`. The operating system releases it after process termination. The store
+replaces state atomically and checks identities and schemas during reads and writes.
+Keep the lock file in place while any process uses the experiment.
 
-Each JSON record directory also contains `record-access.sqlite`. Short SQLite
-transactions coordinate record reads, initial plan creation, and atomic replacement
-across processes. Lock acquisition waits for at most five seconds; record reads
-and replacements execute synchronously while holding the lock. Readers need write
-access to these directories. Keep access databases in place while processes use
-the store. To upgrade an existing store, stop its readers and writers, update all
-of them together, and ensure the directories are writable. Access databases are
-created automatically; existing JSON records keep their format.
+Each JSON record uses adjacent `.access` and `.access.gate` files to coordinate
+reads, initial plan creation and atomic replacement across processes. Access waits
+up to 30 seconds. The first access requires directory write permission to create
+the marker files. Keep them while processes use the store. To upgrade an existing
+store, stop its readers and writers, update them together and allow directory
+writes to initialize the marker files. Existing JSON files use the same format.
 
 Default events include allowlisted accounting and identity fields. The evidence
 policy limits item bytes, trial bytes and item count. Content retention requires

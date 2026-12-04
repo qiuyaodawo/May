@@ -5,8 +5,8 @@
 ```ts
 
 import type { ContentPart } from '@sortedyuan/may/core';
-import { SessionToolPresentation } from '@sortedyuan/may/session';
-import { SessionToolStatus } from '@sortedyuan/may/session';
+import type { SessionToolPresentation } from '@sortedyuan/may/session';
+import type { SessionToolStatus } from '@sortedyuan/may/session';
 import type { ToolCall } from '@sortedyuan/may/core';
 import { ToolChangePreview } from '@sortedyuan/coding-tools/change-preview';
 

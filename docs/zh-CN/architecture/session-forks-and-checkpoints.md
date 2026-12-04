@@ -19,7 +19,7 @@ Session 分支关系与 Git branch 分别记录。多个 Session 可以使用同
 和当前 branch。界面必须区分当前工作区状态与历史回复记录的版本。
 
 通用 Session 分支支持任意宿主。Git 初始化、自动提交和 worktree 管理适用于具有
-项目文件工作区的应用。`Session.fork()`、`AgentApplication.open({ fork })` 和
+项目文件工作区的应用。`Session.fork()`、`AgentApplication.open({ session: { store, fork } })` 和
 `AgentWorkspace.forkSession()` 提供公共 Session 分支能力。
 `ProjectGitWorkspace` 提供 Node.js 文件版本管理；MaybeCode 将这些组件接入
 TUI、WebUI 和客户端协议。

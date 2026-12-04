@@ -7,25 +7,25 @@
 import type { AssistantMessage } from '@sortedyuan/may/core';
 import { ContentPart } from '@sortedyuan/may/core';
 import type { JsonSchema } from '@sortedyuan/may/core';
-import { MayConfig } from '@sortedyuan/may/config';
+import { MayConfig } from '@sortedyuan/config';
+import { MayError } from '@sortedyuan/may/core';
 import type { Message } from '@sortedyuan/may/core';
 import { Model } from '@sortedyuan/may/core';
-import { MODEL_CAPABILITY_KEYS } from '@sortedyuan/may/config';
-import type { ModelCapabilitiesOverride } from '@sortedyuan/may/config';
-import { ModelCapabilityDeclaration } from '@sortedyuan/may/config';
-import { ModelCapabilityKey } from '@sortedyuan/may/config';
+import { MODEL_CAPABILITY_KEYS } from '@sortedyuan/config';
+import type { ModelCapabilitiesOverride } from '@sortedyuan/config';
+import { ModelCapabilityDeclaration } from '@sortedyuan/config';
+import { ModelCapabilityKey } from '@sortedyuan/config';
 import { ModelContextCompactor } from '@sortedyuan/may/core';
 import { ModelEvent } from '@sortedyuan/may/core';
 import { ModelLimits } from '@sortedyuan/may/core';
 import { ModelRequest } from '@sortedyuan/may/core';
 import { ModelStreamOptions } from '@sortedyuan/may/core';
-import type { ProviderConfig } from '@sortedyuan/may/config';
-import { ResolveProviderOptions } from '@sortedyuan/may/config';
+import type { ProviderConfig } from '@sortedyuan/config';
+import { ResolveProviderOptions } from '@sortedyuan/config';
 import { TokenPrices } from '@sortedyuan/may/core';
-import { Tool } from '@sortedyuan/may/core';
+import type { Tool } from '@sortedyuan/may/core';
 import type { ToolDefinition } from '@sortedyuan/may/core';
-import { ToolUsageError } from '@sortedyuan/may/core';
-import { Usage } from '@sortedyuan/may/core';
+import type { Usage } from '@sortedyuan/may/core';
 import { validateStructuredModelResponse } from '@sortedyuan/may/core';
 
 // @public (undocumented)
@@ -39,6 +39,7 @@ export class AnthropicApiError extends AnthropicError {
         providerType?: string;
         requestId?: string;
         retryAfterMs?: number;
+        cause?: unknown;
     });
     // (undocumented)
     readonly providerType: string | undefined;
@@ -51,15 +52,12 @@ export class AnthropicApiError extends AnthropicError {
 }
 
 // @public (undocumented)
-export class AnthropicError extends Error {
-    constructor(code: string, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: string;
+export class AnthropicError extends ProviderError {
 }
 
 // @public (undocumented)
 export class AnthropicFinishReasonError extends AnthropicError {
-    constructor(finishReason: string);
+    constructor(finishReason: string, options?: ErrorOptions);
     // (undocumented)
     readonly finishReason: string;
 }
@@ -133,6 +131,7 @@ export class AnthropicStreamError extends AnthropicError {
         message: string;
         providerType?: string;
         requestId?: string;
+        cause?: unknown;
     });
     // (undocumented)
     readonly providerType: string | undefined;
@@ -315,10 +314,8 @@ export interface FallbackModelOptions {
 export const GEMINI_MODEL_STATE_TYPE = "google-gemini.content.v1";
 
 // @public (undocumented)
-export class GeminiApiError extends Error {
-    constructor(status: number, message: string, retryAfterMs?: number | undefined);
-    // (undocumented)
-    readonly code = "GEMINI_API_ERROR";
+export class GeminiApiError extends ProviderError<"GEMINI_API_ERROR"> {
+    constructor(status: number, message: string, retryAfterMs?: number | undefined, options?: ErrorOptions);
     // (undocumented)
     readonly retryAfterMs?: number | undefined;
     // (undocumented)
@@ -334,10 +331,8 @@ export interface GeminiContent {
 }
 
 // @public (undocumented)
-export class GeminiFinishReasonError extends Error {
-    constructor(finishReason: string);
-    // (undocumented)
-    readonly code = "GEMINI_INCOMPLETE_RESPONSE";
+export class GeminiFinishReasonError extends ProviderError<"GEMINI_INCOMPLETE_RESPONSE"> {
+    constructor(finishReason: string, options?: ErrorOptions);
     // (undocumented)
     readonly finishReason: string;
 }
@@ -466,10 +461,8 @@ export interface GeminiPart {
 }
 
 // @public (undocumented)
-export class GeminiProtocolError extends Error {
+export class GeminiProtocolError extends ProviderError<"GEMINI_PROTOCOL_ERROR"> {
     constructor(message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code = "GEMINI_PROTOCOL_ERROR";
 }
 
 // @public (undocumented)
@@ -489,23 +482,21 @@ export interface GeminiUsageMetadata {
 }
 
 // @public (undocumented)
-export class KimiFormulaError extends ToolUsageError {
+export class KimiFormulaError extends ProviderError<"KIMI_FORMULA_ERROR"> {
     constructor(message: string, status?: string | number | undefined, fiberId?: string | undefined, options?: ErrorOptions & {
         readonly usage?: Usage;
     });
     // (undocumented)
-    readonly code = "KIMI_FORMULA_ERROR";
-    // (undocumented)
     readonly fiberId?: string | undefined;
     // (undocumented)
     readonly status?: string | number | undefined;
+    // (undocumented)
+    readonly usage: Usage;
 }
 
 // @public (undocumented)
-export class KimiFormulaRawInputError extends Error {
-    constructor();
-    // (undocumented)
-    readonly code = "KIMI_FORMULA_RAW_INPUT_REQUIRED";
+export class KimiFormulaRawInputError extends ProviderError<"KIMI_FORMULA_RAW_INPUT_REQUIRED"> {
+    constructor(options?: ErrorOptions);
 }
 
 // @public (undocumented)
@@ -787,6 +778,7 @@ export class OpenAICompatibleApiError extends OpenAICompatibleError {
         providerType?: string;
         providerCode?: string | number;
         retryAfterMs?: number;
+        cause?: unknown;
     });
     // (undocumented)
     readonly providerCode: string | number | undefined;
@@ -932,18 +924,16 @@ export interface OpenAICompatibleDialect {
     readonly supportsResponseFormat: boolean;
 }
 
-// @public
-export class OpenAICompatibleError extends Error {
+// @public (undocumented)
+export class OpenAICompatibleError extends ProviderError {
     constructor(provider: string, code: string, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: string;
     // (undocumented)
     readonly provider: string;
 }
 
 // @public (undocumented)
 export class OpenAICompatibleFinishReasonError extends OpenAICompatibleError {
-    constructor(provider: string, codePrefix: string, finishReason: string);
+    constructor(provider: string, codePrefix: string, finishReason: string, options?: ErrorOptions);
     // (undocumented)
     readonly finishReason: string;
 }
@@ -1063,7 +1053,7 @@ export type OpenAIReasoningSummary = "auto" | "concise" | "detailed";
 export function openAIResponseContent(message: AssistantMessage): readonly ContentPart[];
 
 // @public (undocumented)
-export class OpenAIResponsesError extends Error {
+export class OpenAIResponsesError extends ProviderError {
     constructor(message: string, options?: {
         status?: number;
         providerType?: string;
@@ -1130,6 +1120,8 @@ export interface OpenAIResponsesModelStateData {
 // @public (undocumented)
 export class OpenAIResponsesProtocolError extends OpenAIResponsesError {
     constructor(message: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly code = "OPENAI_RESPONSES_PROTOCOL_ERROR";
 }
 
 // @public (undocumented)
@@ -1172,13 +1164,18 @@ export class ProviderAdapterRegistry {
 }
 
 // @public (undocumented)
-export class ProviderAdapterRegistryError extends Error {
+export class ProviderAdapterRegistryError extends ProviderError {
     constructor(message: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
 export class ProviderConfigurationError extends ProviderAdapterRegistryError {
-    constructor(message: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly code = "PROVIDER_CONFIGURATION_ERROR";
+}
+
+// @public (undocumented)
+export class ProviderError<Code extends string = string> extends MayError<Code> {
 }
 
 // @public (undocumented)
@@ -1267,10 +1264,8 @@ export interface RetryingModelOptions {
 export function selectProviderModel(config: MayConfig, selector?: ModelProfileSelector, resolveOptions?: ResolveProviderOptions): ProviderModelSelection;
 
 // @public (undocumented)
-export class ServerToolStateMismatchError extends Error {
-    constructor();
-    // (undocumented)
-    readonly code = "SERVER_TOOL_STATE_MISMATCH";
+export class ServerToolStateMismatchError extends ProviderError<"SERVER_TOOL_STATE_MISMATCH"> {
+    constructor(options?: ErrorOptions);
 }
 
 // @public (undocumented)

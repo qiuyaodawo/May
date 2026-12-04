@@ -166,7 +166,7 @@ finish. `Session.queryHistory()` provides bounded pages with:
 
 The default page limit is 50 and the built-in reader's maximum is 1000. An
 application can opt into the bounded `session_history` tool through
-`AgentApplication.open({ sessionHistory: ... })`; it is not installed by
+`AgentApplication.open({ session: { store, sessionHistory: ... } })`; it is not installed by
 default.
 
 Built-in storage choices are `InMemorySessionStore` and the Node-only

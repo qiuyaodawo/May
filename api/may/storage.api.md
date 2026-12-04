@@ -4,6 +4,7 @@
 
 ```ts
 
+import { ChildProcess } from 'node:child_process';
 import { FileHandle } from 'node:fs/promises';
 
 // @public
@@ -13,6 +14,38 @@ export function acquireFileLock(path: string): Promise<FileLock>;
 export function acquireFileLockSync(path: string): FileLockSync;
 
 // @public (undocumented)
+export class AppendOnlyJsonlJournal<T> {
+    // (undocumented)
+    append(record: T, compact?: () => Iterable<T>): Promise<void>;
+    // (undocumented)
+    close(): Promise<void>;
+    // (undocumented)
+    static inspect<T>(path: string, options: JsonlJournalOptions<T>): Promise<T[]>;
+    // (undocumented)
+    static open<T>(path: string, options: JsonlJournalOptions<T>): Promise<{
+        records: T[];
+        journal: AppendOnlyJsonlJournal<T>;
+    }>;
+    // (undocumented)
+    replace(records: Iterable<T>): Promise<void>;
+}
+
+// @public (undocumented)
+export function canonicalizePath(path: string, label?: string): Promise<string>;
+
+// @public (undocumented)
+export interface DurableWriteOptions {
+    // (undocumented)
+    readonly beforeReplace?: () => void | Promise<void>;
+    // (undocumented)
+    readonly mode?: number;
+    // (undocumented)
+    readonly preserveMode?: boolean;
+    // (undocumented)
+    readonly signal?: AbortSignal;
+}
+
+// @public (undocumented)
 export interface FileAccessOptions {
     // (undocumented)
     readonly initialize?: boolean;
@@ -20,6 +53,13 @@ export interface FileAccessOptions {
     readonly signal?: AbortSignal;
     // (undocumented)
     readonly timeoutMs?: number;
+}
+
+// @public (undocumented)
+export class FileDurabilityError extends Error {
+    constructor(path: string, cause: unknown);
+    // (undocumented)
+    readonly path: string;
 }
 
 // @public (undocumented)
@@ -42,17 +82,102 @@ export interface FileLockSync {
 // @public (undocumented)
 export function hasErrorCode(error: unknown, code: string): boolean;
 
+// @public (undocumented)
+export interface JsonlJournalOptions<T> {
+    // (undocumented)
+    readonly maxBytes: number;
+    // (undocumented)
+    readonly parse: (value: unknown) => T;
+    // (undocumented)
+    readonly skipEmptyLines?: boolean;
+    // (undocumented)
+    readonly writerLock?: string;
+}
+
+// @public (undocumented)
+export function parseProcessGroupMembers(stdout: string, pgid: number): ProcessGroupMember[];
+
+// @public (undocumented)
+export interface ProcessGroupMember {
+    // (undocumented)
+    readonly pid: number;
+    // (undocumented)
+    readonly stat: string;
+}
+
+// @public (undocumented)
+export interface ProcessGroupWaitOptions {
+    // (undocumented)
+    readonly kill?: (pid: number, signal: NodeJS.Signals | 0) => void;
+    // (undocumented)
+    readonly platform?: NodeJS.Platform;
+    // (undocumented)
+    readonly pollIntervalMs?: number;
+    // (undocumented)
+    readonly runCommand?: typeof runBoundedCommand;
+    // (undocumented)
+    readonly signalOnPoll?: NodeJS.Signals;
+    // (undocumented)
+    readonly timeoutMs?: number;
+}
+
+// @public (undocumented)
+export class ProcessTerminationError extends Error {
+    constructor(code: "PROCESS_TREE_TIMEOUT" | "PROCESS_TREE_FAILED", message: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly code: "PROCESS_TREE_TIMEOUT" | "PROCESS_TREE_FAILED";
+}
+
 // @public
-export function replaceJournalFile(path: string, contents: string): Promise<FileHandle>;
+export function replaceJournalFile(path: string, contents: string, beforeReplace?: () => void | Promise<void>): Promise<FileHandle>;
+
+// @public (undocumented)
+export function runBoundedCommand(command: string, args: readonly string[], timeoutMs: number, timeoutMessage?: string): Promise<string>;
 
 // @public (undocumented)
 export function syncDirectory(path: string): Promise<void>;
 
+// @public (undocumented)
+export function terminateHostProcess(pid: number, timeoutMs?: number, options?: TerminateProcessTreeOptions): Promise<void>;
+
+// @public (undocumented)
+export function terminateProcessTree(child: Pick<ChildProcess, "pid" | "exitCode" | "signalCode">, timeoutMs?: number, options?: TerminateProcessTreeOptions): Promise<boolean>;
+
+// @public (undocumented)
+export interface TerminateProcessTreeOptions {
+    // (undocumented)
+    readonly kill?: (pid: number, signal: NodeJS.Signals | 0) => void;
+    // (undocumented)
+    readonly platform?: NodeJS.Platform;
+    // (undocumented)
+    readonly runCommand?: typeof runBoundedCommand;
+    // (undocumented)
+    readonly spawnTaskkill?: NonNullable<WindowsTerminationOptions["spawnTaskkill"]>;
+    // (undocumented)
+    readonly waitForExit?: (pid: number, options?: ProcessGroupWaitOptions) => Promise<void>;
+}
+
+// @public (undocumented)
+export function terminateWindowsProcessTree(pid: number, options?: WindowsTerminationOptions): Promise<void>;
+
+// @public (undocumented)
+export function waitForProcessGroupExit(pid: number, options?: ProcessGroupWaitOptions): Promise<void>;
+
+// @public (undocumented)
+export interface WindowsTerminationOptions {
+    // (undocumented)
+    readonly kill?: ProcessGroupWaitOptions["kill"];
+    // (undocumented)
+    readonly spawnTaskkill?: (pid: number, timeoutMs: number) => ChildProcess;
+    // (undocumented)
+    readonly timeoutMs?: number;
+}
+
 // @public
 export function withFileAccess<T>(path: string, mode: "shared" | "exclusive", action: () => Promise<T>, options?: FileAccessOptions): Promise<T>;
 
-// @public
-export function writeFileDurable(path: string, contents: string | Buffer, mode?: number): Promise<void>;
+// @public (undocumented)
+export function writeFileDurable(path: string, contents: string | Buffer, modeOrOptions?: number | DurableWriteOptions): Promise<void>;
 
 // (No @packageDocumentation comment for this package)
 

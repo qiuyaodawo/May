@@ -2,7 +2,7 @@
 
 **English** | [简体中文](../../zh-CN/guides/git-workspaces.md)
 
-`@sortedyuan/may/application/git-workspace` provides the Node.js `ProjectGitWorkspace`
+`@sortedyuan/git-workspace` provides the Node.js `ProjectGitWorkspace`
 component. It requires Git 2.36 or newer on `PATH`. Applications supply their workspace and
 commit authorization policy; the component supplies repository discovery,
 durable file versions, diffs, restoration previews, and registered worktrees.
@@ -23,7 +23,7 @@ In this integration snippet, `sessionId` is the application's identity and
 `confirmProjectCommit` is the host's actual approval function:
 
 ```ts
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 
 const files = await ProjectGitWorkspace.open({
   workspace: process.cwd(),

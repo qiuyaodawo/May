@@ -28,8 +28,8 @@ export interface ContextCompactionDetails {
 }
 
 // @public (undocumented)
-export class ContextCompactionExhaustedError extends Error {
-    constructor(inspection: ContextInspection, failures?: readonly ContextCompactionFailure[]);
+export class ContextCompactionExhaustedError extends MayError<"CONTEXT_COMPACTION_EXHAUSTED"> {
+    constructor(inspection: ContextInspection, failures?: readonly ContextCompactionFailure[], options?: ErrorOptions);
     // (undocumented)
     readonly failures: readonly ContextCompactionFailure[];
     // (undocumented)

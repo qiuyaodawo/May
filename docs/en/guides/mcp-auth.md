@@ -150,6 +150,9 @@ secure backends; `InMemoryMcpCredentialStore` is an explicit non-persistent
 alternative, never the automatic desktop fallback. Login accepts an
 `onAuthorizationUrl` callback, `signal`, and `timeoutMs`.
 
+Pass `{ loginHint: (serverId) => ... }` as the manager's second argument to
+include your host's login or consent instructions in authentication errors.
+
 Credentials, callback codes/state, and OAuth response bodies are not added to
 model messages, Session history or built-in traces. Login URLs are deliberately
 shown only in the authentication UI. OAuth fetches are bounded to 30 seconds

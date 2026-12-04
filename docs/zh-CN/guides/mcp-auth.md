@@ -121,6 +121,9 @@ MaybeCode 默认使用 `~/.may/maybecode/mcp-credentials`，程序嵌入时位�
 `InMemoryMcpCredentialStore` 时，退出后不保留凭据。登录接受
 `onAuthorizationUrl`、`signal` 和 `timeoutMs`。
 
+将 `{ loginHint: (serverId) => ... }` 作为 Manager 的第二个参数，可以让认证错误包含
+宿主自己的登录或授权提示。
+
 凭据、回调 code/state 和 OAuth 响应正文不进入模型消息、Session 历史或内置追踪。
 授权 URL 仅在认证 UI 显示。OAuth 请求最多 30 秒，单个响应最多 1 MiB。
 服务端及工具内容需要按不可信数据处理。

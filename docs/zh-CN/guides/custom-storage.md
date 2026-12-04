@@ -18,7 +18,7 @@ May 将持久化对话历史与 Session 发现分开：
 | ------------------------ | ---------------------------------------------------------- |
 | 进程内历史               | `@sortedyuan/may/session` 的 `InMemorySessionStore`        |
 | 跨重启本地历史           | `@sortedyuan/may/session/file-store` 的 `FileSessionStore` |
-| 本地 Session 发现        | `@sortedyuan/may/session/catalog` 的 `FileSessionCatalog`  |
+| 本地 Session 发现        | `@sortedyuan/may/session` 的 `FileSessionCatalog`          |
 | 数据库、加密或跨进程协调 | 实现本文的存储接口                                         |
 
 使用文件存储时可以直接阅读[内置本地存储](#内置本地存储)。
@@ -165,7 +165,7 @@ Catalog 提供索引，Session 历史保存对话事实。普通 Run 的 Catalog
 
 ```ts
 import { AgentApplication, AgentWorkspace } from "@sortedyuan/may";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 
 const store = new FileSessionStore(".may/sessions");
@@ -177,12 +177,9 @@ const workspace = await AgentWorkspace.open({
   catalog,
   openApplication: ({ sessionId, resume }) =>
     AgentApplication.open({
-      model,
-      tools,
-      permissionPolicy,
-      store,
-      resume,
-      ...(sessionId === undefined ? {} : { sessionId }),
+      session: { store, resume, ...(sessionId === undefined ? {} : { sessionId }) },
+      runtime: { model, tools },
+      permissions: { permissionPolicy },
     }),
 });
 

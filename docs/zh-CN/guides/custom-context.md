@@ -68,10 +68,10 @@ export class AuditedContextFactory implements ContextFactory {
 
 ```ts
 const application = await AgentApplication.open({
-  model,
-  store,
-  permissionPolicy,
-  contextFactory: new AuditedContextFactory((entry) => console.log(entry)),
+  session: { store },
+  runtime: { model },
+  context: { contextFactory: new AuditedContextFactory((entry) => console.log(entry)) },
+  permissions: { permissionPolicy },
 });
 ```
 

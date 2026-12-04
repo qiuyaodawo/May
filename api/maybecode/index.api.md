@@ -4,104 +4,59 @@
 
 ```ts
 
-import type { AgentApplication } from '@sortedyuan/may';
 import type { AgentApplicationEvent } from '@sortedyuan/may';
-import type { AgentApplicationFork } from '@sortedyuan/may';
 import { AgentSessionForkedEvent } from '@sortedyuan/may';
-import type { AgentStateTransitionOptions } from '@sortedyuan/may';
 import type { AgentWorkspaceController } from '@sortedyuan/may';
 import type { AnyPlugin } from '@sortedyuan/may/plugin';
-import type { ApprovalDecision } from '@sortedyuan/may/permissions';
-import type { ApprovalDenialOptions } from '@sortedyuan/may/permissions';
-import type { ApprovalResolveOptions } from '@sortedyuan/may/permissions';
-import { CodingExecutionEnvironment } from '@sortedyuan/coding-tools';
-import { CodingExecutionIsolation } from '@sortedyuan/coding-tools';
 import { CodingInstructions } from '@sortedyuan/coding-tools/instructions';
-import { ContextBudget } from '@sortedyuan/may/context';
-import { ContextCompactionResult } from '@sortedyuan/may/context';
+import type { ContextBudget } from '@sortedyuan/may/context';
 import type { ContextCompactionStrategy } from '@sortedyuan/may/context';
 import type { ContextFactory } from '@sortedyuan/may/context';
-import { ContextInspection } from '@sortedyuan/may/context';
 import type { ContextSummarizer } from '@sortedyuan/may/context';
-import type { CreatePermissionRuleOptions } from '@sortedyuan/may/permissions';
+import type { DelegationEvent } from '@sortedyuan/coordination/delegation/types';
+import type { DelegationRequest } from '@sortedyuan/coordination/delegation/types';
+import type { DelegationState } from '@sortedyuan/coordination/delegation/types';
+import type { DelegationToolRecords } from '@sortedyuan/coordination/delegation/types';
 import { DiagnosticQuery } from '@sortedyuan/observability';
 import { DiagnosticResult } from '@sortedyuan/observability';
-import { FetchToolOptions } from '@sortedyuan/coding-tools';
-import { GitCheckpoint } from '@sortedyuan/may/application/git-workspace';
-import type { GoalAgent } from '@sortedyuan/may/goals';
-import { GoalBudget } from '@sortedyuan/may/goals';
-import type { GoalController } from '@sortedyuan/may/goals';
-import { GoalEvent } from '@sortedyuan/may/goals';
-import { GoalState } from '@sortedyuan/may/goals';
-import type { LanguageServerDefinition } from '@sortedyuan/lsp-tools';
+import { GitCheckpoint } from '@sortedyuan/git-workspace';
+import type { GoalBudget } from '@sortedyuan/goals';
+import { GoalEvent } from '@sortedyuan/goals';
+import type { GoalState } from '@sortedyuan/goals';
 import type { LanguageServerManager } from '@sortedyuan/lsp-tools';
-import type { LanguageServerManagerOptions } from '@sortedyuan/lsp-tools';
-import type { loadMayConfig } from '@sortedyuan/may/config';
-import type { LoadMayConfigOptions } from '@sortedyuan/may/config';
-import { MaybeCodeConfigError } from '@sortedyuan/coordination/delegation';
-import type { MaybeCodeDelegationEvent } from '@sortedyuan/coordination/delegation/types';
-import { MaybeCodeDelegationRequest } from '@sortedyuan/coordination/delegation/types';
-import type { MaybeCodeDelegationState } from '@sortedyuan/coordination/delegation/types';
-import type { MaybeCodeDelegationToolRecords } from '@sortedyuan/coordination/delegation/types';
-import { MaybeCodeRun } from '@sortedyuan/coordination/delegation/types';
-import type { MaybeCodeSubagentConfiguration } from '@sortedyuan/coordination/delegation/configuration';
-import type { MaybeCodeSubagentRole } from '@sortedyuan/coordination/delegation/configuration';
-import { MayConfig } from '@sortedyuan/may/config';
+import type { loadMayConfig } from '@sortedyuan/config';
+import type { LoadMayConfigOptions } from '@sortedyuan/config';
+import { DelegationConfigError as MaybeCodeConfigError } from '@sortedyuan/coordination/delegation';
+import { DelegationRun as MaybeCodeRun } from '@sortedyuan/coordination/delegation/types';
+import { MayConfig } from '@sortedyuan/config';
 import type { McpClientEvent } from '@sortedyuan/mcp';
 import type { McpClientPool } from '@sortedyuan/mcp';
-import type { McpCompletionParams } from '@sortedyuan/mcp';
 import type { McpInteractionBroker } from '@sortedyuan/mcp';
 import type { McpInteractionEvent } from '@sortedyuan/mcp';
-import { McpInteractionRequest } from '@sortedyuan/mcp';
 import { McpOAuthManager } from '@sortedyuan/mcp';
-import type { McpOperationOptions } from '@sortedyuan/mcp';
-import { McpPromptExpansion } from '@sortedyuan/mcp';
-import type { McpReadOptions } from '@sortedyuan/mcp';
-import { McpResourceRead } from '@sortedyuan/mcp';
 import type { McpResourceSubscription } from '@sortedyuan/mcp';
-import { McpServerCatalog } from '@sortedyuan/mcp';
-import { McpServerOptions } from '@sortedyuan/mcp';
+import type { McpServerOptions } from '@sortedyuan/mcp';
 import type { McpServerStatus } from '@sortedyuan/mcp';
-import { McpTaskJournal } from '@sortedyuan/mcp';
-import { McpTaskRecord } from '@sortedyuan/mcp';
-import { McpTaskSnapshot } from '@sortedyuan/mcp';
-import type { McpTaskUpdateOptions } from '@sortedyuan/mcp';
-import type { McpTaskWaitOptions } from '@sortedyuan/mcp';
-import { Model } from '@sortedyuan/may/core';
+import type { McpTaskJournal } from '@sortedyuan/mcp';
+import type { Model } from '@sortedyuan/may/core';
 import { ModelCapabilities } from '@sortedyuan/providers';
 import type { ModelCapabilityResolver } from '@sortedyuan/providers';
 import { ModelProfileSelector } from '@sortedyuan/providers';
 import type { OpenMcpClientPoolOptions } from '@sortedyuan/mcp';
-import type { PermissionCheck } from '@sortedyuan/may/permissions';
-import type { PermissionPolicy } from '@sortedyuan/may/permissions';
-import type { PermissionRuleStore } from '@sortedyuan/may/permissions';
-import { PersistentPermissionRule } from '@sortedyuan/may/permissions';
-import type { ProjectGitWorkspace } from '@sortedyuan/may/application/git-workspace';
-import { ProjectGitWorkspaceOptions } from '@sortedyuan/may/application/git-workspace';
+import type { ProjectGitWorkspaceOptions } from '@sortedyuan/git-workspace';
 import type { ProviderAdapterRegistry } from '@sortedyuan/providers';
 import { ProviderModelSelection } from '@sortedyuan/providers';
 import type { RetryingModelOptions } from '@sortedyuan/providers';
-import { RunBudget } from '@sortedyuan/may/core';
-import { SessionBranchPosition } from '@sortedyuan/may/session';
-import type { SessionCatalog } from '@sortedyuan/may/session/catalog';
-import { SessionEvent } from '@sortedyuan/may/session';
-import type { SessionHistoryPage } from '@sortedyuan/may/session';
-import type { SessionHistoryQuery } from '@sortedyuan/may/session';
-import { SessionRecovery } from '@sortedyuan/may/session';
+import type { RunBudget } from '@sortedyuan/may/core';
 import { SessionSteeringInput } from '@sortedyuan/may/session';
 import { SessionSteerOptions } from '@sortedyuan/may/session';
-import type { SessionStore } from '@sortedyuan/may/session';
-import type { SessionSubmitOptions } from '@sortedyuan/may/session';
-import type { SessionSummary } from '@sortedyuan/may/session/catalog';
 import type { SkillDescriptor } from '@sortedyuan/may/skills';
-import { SkillDocument } from '@sortedyuan/may/skills';
+import type { SkillDocument } from '@sortedyuan/may/skills';
 import type { SkillRegistry } from '@sortedyuan/may/skills';
-import { SubagentHost } from '@sortedyuan/coordination/delegation/host';
+import type { SubagentConfiguration } from '@sortedyuan/coordination/delegation/configuration';
+import type { SubagentRole } from '@sortedyuan/coordination/delegation/configuration';
 import { TerminalIO } from '@sortedyuan/tui/node-terminal';
-import { Tool } from '@sortedyuan/may/core';
 import type { ToolChangePreview } from '@sortedyuan/coding-tools/change-preview';
-import { TraceAttributes } from '@sortedyuan/may/core';
-import { Tracer } from '@sortedyuan/may/core';
 import type { UiCheckpoint } from '@sortedyuan/ui-client';
 import type { UiForkPoint } from '@sortedyuan/ui-client';
 import type { UiWorkspaceDiff } from '@sortedyuan/ui-client';
@@ -135,137 +90,71 @@ export type MaybeCodeCompactionStrategyName = "prune-old-tool-results" | "summar
 
 export { MaybeCodeConfigError }
 
-// @public
+// @public (undocumented)
 export interface MaybeCodeController extends Omit<AgentWorkspaceController<MaybeCodeSessionEvent, MaybeCodeProductEvent, MaybeCodeCompactionSelection, MaybeCodeRun>, "forkSession"> {
     // (undocumented)
-    activateSkill?(name: string): Promise<SkillDocument>;
+    readonly agentMode: MaybeCodeAgentMode;
     // (undocumented)
-    readonly agentMode?: MaybeCodeAgentMode;
-    readonly application: MaybeCodeApplication;
+    askAside(question: string, signal?: AbortSignal): Promise<string>;
     // (undocumented)
-    askAside?(question: string, signal?: AbortSignal): Promise<string>;
+    readonly delegation: MaybeCodeDelegationController;
     // (undocumented)
-    cancelFollowUp?(id?: string): boolean;
-    // (undocumented)
-    cancelGoal?(): Promise<GoalState>;
-    // (undocumented)
-    cancelMcpTask?: McpClientPool["cancelTask"];
-    // (undocumented)
-    clearFollowUps?(): void;
-    // (undocumented)
-    completeMcp?: McpClientPool["complete"];
-    // (undocumented)
-    readonly delegationNotifications?: boolean;
-    // (undocumented)
-    deleteWorktree?(id: string): Promise<void>;
-    // (undocumented)
-    enqueueFollowUp?(message: string): MaybeCodeFollowUp;
-    // (undocumented)
-    forgetMcpTask?(serverId: string, id: string): Promise<void>;
-    // (undocumented)
-    forkSession?(pointId: string, mode: "current" | "worktree"): Promise<string>;
-    // (undocumented)
-    getChanges?(query: {
-        readonly scope: "run" | "session" | "workspace";
-        readonly runId?: string;
-        readonly commit?: string;
-    }): Promise<UiWorkspaceDiff>;
-    // (undocumented)
-    getCheckpoints?(sessionId?: string): Promise<readonly UiCheckpoint[]>;
-    // (undocumented)
-    getForkPoints?(sessionId?: string): Promise<readonly UiForkPoint[]>;
-    // (undocumented)
-    getMcpCatalog?: McpClientPool["catalog"];
-    // (undocumented)
-    getMcpInteractions?(): ReturnType<McpInteractionBroker["list"]>;
-    // (undocumented)
-    getMcpPrompt?: McpClientPool["getPrompt"];
-    // (undocumented)
-    getMcpStatus(): Promise<readonly McpServerStatus[]>;
-    // (undocumented)
-    getMcpTask?: McpClientPool["getTask"];
-    // (undocumented)
-    getModelCapabilities?(profile?: string, refresh?: boolean): Promise<ModelCapabilities>;
-    // (undocumented)
-    getReasoningEffort(): Promise<MaybeCodeReasoningEffortState>;
+    readonly followUps: MaybeCodeFollowUpsController;
     // (undocumented)
     getTelemetry?(query?: DiagnosticQuery): DiagnosticResult | undefined;
     // (undocumented)
-    getWorkspaceGit?(): Promise<UiWorkspaceGit>;
+    readonly git?: MaybeCodeGitController;
     // (undocumented)
-    getWorktrees?(): Promise<readonly UiWorktree[]>;
+    readonly goals: MaybeCodeGoalsController;
     // (undocumented)
-    listFollowUps?(): readonly MaybeCodeFollowUp[];
+    readonly instructions: MaybeCodeInstructions;
     // (undocumented)
-    listMcpTasks?(): ReturnType<McpClientPool["listTasks"]>;
+    listSteeringInputs(): readonly SessionSteeringInput[];
     // (undocumented)
-    listModels(): Promise<readonly MaybeCodeModelProfile[]>;
+    readonly lsp?: Pick<LanguageServerManager, "status" | "restart"> | undefined;
     // (undocumented)
-    readonly modelCapabilitiesAvailable?: boolean;
+    readonly mcp: MaybeCodeMcpController;
     // (undocumented)
-    openWorktree?(id: string): Promise<void>;
+    readonly models: MaybeCodeModelsController;
+    // (undocumented)
     ownsSession?(sessionId: string): boolean;
-    // (undocumented)
-    pauseGoal?(): Promise<GoalState>;
     // (undocumented)
     readonly permissionMode: MaybeCodePermissionMode;
     // (undocumented)
-    previewRestore?(runId: string, paths: readonly string[]): Promise<{
-        previewId: string;
-        diff: UiWorkspaceDiff;
-    }>;
+    readonly persistentRulesEnabled: boolean;
     // (undocumented)
-    readMcpResource?: McpClientPool["readResource"];
+    readonly planPath: string;
     // (undocumented)
-    readMcpResourceTemplate?: McpClientPool["readResourceTemplate"];
+    readPlan(): Promise<string | undefined>;
     // (undocumented)
-    readSkill?(name: string): Promise<SkillDocument>;
+    setAgentMode(mode: MaybeCodeAgentMode): Promise<void>;
     // (undocumented)
-    reconnectMcp?(serverId: string): Promise<void>;
+    setPermissionMode(mode: MaybeCodePermissionMode): Promise<void>;
     // (undocumented)
-    refreshMcp?(serverId?: string): Promise<void>;
+    readonly skills: MaybeCodeSkillsController;
+    // (undocumented)
+    steer?(options: SessionSteerOptions): Promise<SessionSteeringInput>;
+}
+
+// @public (undocumented)
+export interface MaybeCodeDelegationController {
+    // (undocumented)
+    readonly enabled: boolean;
+    // (undocumented)
+    getState(): DelegationState | undefined;
+    // (undocumented)
+    listRequests(): readonly DelegationRequest[];
+    // (undocumented)
+    readonly notifications?: boolean;
     // (undocumented)
     resolveDelegationRecovery?(requestId: string, taskId: string, finding: string, outcome: {
         readonly status: "completed" | "failed" | "cancelled";
         readonly detail: string;
-    }): Promise<MaybeCodeDelegationRequest>;
+    }): Promise<DelegationRequest>;
     // (undocumented)
-    respondMcpInteraction?(id: string, response: Parameters<McpInteractionBroker["respond"]>[2]): boolean;
+    setNotifications?(enabled: boolean): void;
     // (undocumented)
-    restoreFiles?(previewId: string): Promise<void>;
-    // (undocumented)
-    resumeGoal?(): Promise<GoalState>;
-    // (undocumented)
-    setAgentMode?(mode: MaybeCodeAgentMode): Promise<void>;
-    setDefaultModel(profile: string): Promise<void>;
-    // (undocumented)
-    setDelegationNotifications?(enabled: boolean): void;
-    // (undocumented)
-    setPermissionMode(mode: MaybeCodePermissionMode): Promise<void>;
-    setReasoningEffort(effort?: string): Promise<MaybeCodeReasoningEffortState>;
-    // (undocumented)
-    startGoal?(objective: string, budget?: GoalBudget): Promise<GoalState>;
-    // (undocumented)
-    steer?(options: SessionSteerOptions): Promise<SessionSteeringInput>;
-    // (undocumented)
-    submitMcpPrompt?(serverId: string, name: string, args?: Readonly<Record<string, string>>): Promise<MaybeCodeRun>;
-    // (undocumented)
-    submitMcpResource?(serverId: string, uri: string, instruction?: string): Promise<MaybeCodeRun>;
-    // (undocumented)
-    submitMcpTask?(serverId: string, id: string, instruction?: string): Promise<MaybeCodeRun>;
-    // (undocumented)
-    submitSkill?(name: string, input: string): Promise<MaybeCodeRun>;
-    // (undocumented)
-    switchModel(profile: string): Promise<MaybeCodeModelInfo>;
-    transition<T>(action: (application: MaybeCodeApplication) => T | Promise<T>, options?: AgentStateTransitionOptions): Promise<T>;
-    // (undocumented)
-    unwatchMcpResource?(serverId: string, uri: string): Promise<void>;
-    // (undocumented)
-    updateMcpTask?: McpClientPool["updateTask"];
-    // (undocumented)
-    waitMcpTask?: McpClientPool["waitTask"];
-    // (undocumented)
-    watchMcpResource?(serverId: string, uri: string): Promise<McpResourceSubscription>;
+    toolRecords(taskId: string): Promise<DelegationToolRecords>;
 }
 
 // @public (undocumented)
@@ -292,6 +181,109 @@ export type MaybeCodeEvent = AgentSessionForkedEvent | {
     type: "model.default.changed";
     profile: string;
 };
+
+// @public (undocumented)
+export interface MaybeCodeFollowUpsController {
+    // (undocumented)
+    cancelFollowUp(id?: string): boolean;
+    // (undocumented)
+    clearFollowUps(): void;
+    // (undocumented)
+    enqueueFollowUp(message: string): MaybeCodeFollowUp;
+    // (undocumented)
+    listFollowUps(): readonly MaybeCodeFollowUp[];
+}
+
+// @public (undocumented)
+export interface MaybeCodeGitController {
+    // (undocumented)
+    deleteWorktree?(id: string): Promise<void>;
+    // (undocumented)
+    forkSession?(pointId: string, mode: "current" | "worktree"): Promise<string>;
+    // (undocumented)
+    getChanges?(query: {
+        readonly scope: "run" | "session" | "workspace";
+        readonly runId?: string;
+        readonly commit?: string;
+    }): Promise<UiWorkspaceDiff>;
+    // (undocumented)
+    getCheckpoints?(sessionId?: string): Promise<readonly UiCheckpoint[]>;
+    // (undocumented)
+    getForkPoints?(sessionId?: string): Promise<readonly UiForkPoint[]>;
+    // (undocumented)
+    getWorkspaceGit?(): Promise<UiWorkspaceGit>;
+    // (undocumented)
+    getWorktrees?(): Promise<readonly UiWorktree[]>;
+    // (undocumented)
+    openWorktree?(id: string): Promise<void>;
+    // (undocumented)
+    previewRestore?(runId: string, paths: readonly string[]): Promise<{
+        previewId: string;
+        diff: UiWorkspaceDiff;
+    }>;
+    // (undocumented)
+    restoreFiles?(previewId: string): Promise<void>;
+}
+
+// @public (undocumented)
+export interface MaybeCodeGoalsController {
+    // (undocumented)
+    cancelGoal?(): Promise<GoalState>;
+    // (undocumented)
+    getGoal(): GoalState | undefined;
+    // (undocumented)
+    pauseGoal?(): Promise<GoalState>;
+    // (undocumented)
+    resumeGoal?(): Promise<GoalState>;
+    // (undocumented)
+    startGoal?(objective: string, budget?: GoalBudget): Promise<GoalState>;
+}
+
+// @public (undocumented)
+export interface MaybeCodeMcpController {
+    // (undocumented)
+    cancelMcpTask?: McpClientPool["cancelTask"];
+    // (undocumented)
+    completeMcp?: McpClientPool["complete"];
+    // (undocumented)
+    forgetMcpTask?(serverId: string, id: string): Promise<void>;
+    // (undocumented)
+    getMcpCatalog?: McpClientPool["catalog"];
+    // (undocumented)
+    getMcpInteractions?(): ReturnType<McpInteractionBroker["list"]>;
+    // (undocumented)
+    getMcpPrompt?: McpClientPool["getPrompt"];
+    // (undocumented)
+    getMcpStatus(): Promise<readonly McpServerStatus[]>;
+    // (undocumented)
+    getMcpTask?: McpClientPool["getTask"];
+    // (undocumented)
+    listMcpTasks?(): ReturnType<McpClientPool["listTasks"]>;
+    // (undocumented)
+    readMcpResource?: McpClientPool["readResource"];
+    // (undocumented)
+    readMcpResourceTemplate?: McpClientPool["readResourceTemplate"];
+    // (undocumented)
+    reconnectMcp?(serverId: string): Promise<void>;
+    // (undocumented)
+    refreshMcp?(serverId?: string): Promise<void>;
+    // (undocumented)
+    respondMcpInteraction?(id: string, response: Parameters<McpInteractionBroker["respond"]>[2]): boolean;
+    // (undocumented)
+    submitMcpPrompt?(serverId: string, name: string, args?: Readonly<Record<string, string>>): Promise<MaybeCodeRun>;
+    // (undocumented)
+    submitMcpResource?(serverId: string, uri: string, instruction?: string): Promise<MaybeCodeRun>;
+    // (undocumented)
+    submitMcpTask?(serverId: string, id: string, instruction?: string): Promise<MaybeCodeRun>;
+    // (undocumented)
+    unwatchMcpResource?(serverId: string, uri: string): Promise<void>;
+    // (undocumented)
+    updateMcpTask?: McpClientPool["updateTask"];
+    // (undocumented)
+    waitMcpTask?: McpClientPool["waitTask"];
+    // (undocumented)
+    watchMcpResource?(serverId: string, uri: string): Promise<McpResourceSubscription>;
+}
 
 // @public (undocumented)
 export interface MaybeCodeMcpOptions {
@@ -335,12 +327,32 @@ export interface MaybeCodeModelProfile {
 }
 
 // @public (undocumented)
+export interface MaybeCodeModelsController {
+    // (undocumented)
+    readonly current: MaybeCodeModelInfo | undefined;
+    // (undocumented)
+    getModelCapabilities?(profile?: string, refresh?: boolean): Promise<ModelCapabilities>;
+    // (undocumented)
+    getReasoningEffort(): Promise<MaybeCodeReasoningEffortState>;
+    // (undocumented)
+    listModels(): Promise<readonly MaybeCodeModelProfile[]>;
+    // (undocumented)
+    readonly modelCapabilitiesAvailable?: boolean;
+    setDefaultModel(profile: string): Promise<void>;
+    setReasoningEffort(effort?: string): Promise<MaybeCodeReasoningEffortState>;
+    // (undocumented)
+    switchModel(profile: string): Promise<MaybeCodeModelInfo>;
+}
+
+// @public (undocumented)
 export interface MaybeCodeObservabilityOptions {
+    // (undocumented)
     readonly file?: string;
     // (undocumented)
     readonly maxExportBatchSize?: number;
     // (undocumented)
     readonly maxQueueSize?: number;
+    // (undocumented)
     readonly retentionDays?: number;
     // (undocumented)
     readonly samplingRatio?: number;
@@ -370,7 +382,7 @@ export { MaybeCodeRun }
 export type MaybeCodeSessionEvent = {
     type: "workspace.git.changed";
     checkpoint: GitCheckpoint;
-} | GoalEvent | MaybeCodeDelegationEvent | AgentApplicationEvent | {
+} | GoalEvent | DelegationEvent | AgentApplicationEvent | {
     type: "change.preview";
     runId: string;
     step: number;
@@ -385,9 +397,23 @@ export interface MaybeCodeSkillInfo extends SkillDescriptor {
 }
 
 // @public (undocumented)
+export interface MaybeCodeSkillsController {
+    // (undocumented)
+    activateSkill?(name: string): Promise<SkillDocument>;
+    // (undocumented)
+    readonly diagnostics: SkillRegistry["diagnostics"];
+    // (undocumented)
+    listSkills(): readonly MaybeCodeSkillInfo[];
+    // (undocumented)
+    readSkill?(name: string): Promise<SkillDocument>;
+    // (undocumented)
+    submitSkill?(name: string, input: string): Promise<MaybeCodeRun>;
+}
+
+// @public (undocumented)
 export interface MaybeCodeSubagentConfigurationOptions {
-    readonly configuration?: MaybeCodeSubagentConfiguration;
-    readonly createModel?: (role: MaybeCodeSubagentRole) => MaybeCodeModelConfiguration;
+    readonly configuration?: SubagentConfiguration;
+    readonly createModel?: (role: SubagentRole) => MaybeCodeModelConfiguration;
     readonly dataDirectory?: string;
 }
 
@@ -397,7 +423,7 @@ export class MaybeCodeUsageError extends Error {
 }
 
 // @public (undocumented)
-export function openConfiguredMaybeCode(options?: OpenConfiguredMaybeCodeOptions, dependencies?: ConfiguredMaybeCodeDependencies): Promise<MaybeCodeWorkspace>;
+export function openConfiguredMaybeCode(options?: OpenConfiguredMaybeCodeOptions, dependencies?: ConfiguredMaybeCodeDependencies): Promise<MaybeCodeController>;
 
 // @public (undocumented)
 export interface OpenConfiguredMaybeCodeOptions extends MaybeCodeModelSelector {

@@ -67,7 +67,7 @@ The Electron desktop client (`apps/maybecode-desktop`) reuses `@sortedyuan/web-u
 pnpm maybecode:desktop
 ```
 
-- The unified sidebar includes a top workspace switcher and a toggleable **Inbox** view (**Needs Attention**, **Working**, and **Recent / Idle**) for managing multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens. When `~/.may/config.json` is missing, an in-app first-run onboarding screen writes the initial configuration atomically via `@sortedyuan/may/config` before starting the workspace host.
+- The unified sidebar includes a top workspace switcher and a toggleable **Inbox** view (**Needs Attention**, **Working**, and **Recent / Idle**) for managing multiple local folders, pinned workspaces, running/approval indicators, and per-host memory-only control tokens. When `~/.may/config.json` is missing, an in-app first-run onboarding screen writes the initial configuration atomically via `@sortedyuan/config` before starting the workspace host.
 - Attach to external loopback `/web` ticket URLs or local URL + token pairs; detaching never stops the external CLI host.
 - Dragging local code files or folders into the window adds `@path` reference chips above the composer, while dragging valid image files (`PNG`, `JPEG`, `WebP`, `GIF`) attaches them as multimodal image preview chips; shortcuts include `Ctrl/Cmd+B`, `Ctrl/Cmd+I`, `Ctrl/Cmd+Shift+D`, `Ctrl/Cmd+,`, and `Ctrl/Cmd+1..9`.
 - Only workspace lists, window geometry, and preferences are persisted locally (`~/.may-dev/desktop/` in development, `~/.may/desktop/` when packaged, overridable via `MAYBECODE_DESKTOP_DATA_DIR`); control tokens and provider credentials are never written to disk.
@@ -380,7 +380,7 @@ Checks that require configured providers have separate prerequisites:
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | MaybeCode controls and shared terminal/Web | `MAYBECODE_WEB_LIVE=1`; `pnpm --filter @sortedyuan/maybecode exec node --test test/integration/web-controls.test.mjs test/integration/web-terminal.test.mjs` |
 | Workspace file versions                    | `MAY_LIVE_PROVIDER_UI_TESTS=1`; `node --test packages/ui/web/test/browser/workspace-versions.test.mjs`                                                       |
-| Session fork and isolated test commits     | Both `MAY_LIVE_PROVIDER_UI_TESTS=1` and `MAY_GIT_CHECKPOINT_TEST_COMMITS=1`; `node --test packages/ui/web/test/browser/workspace-session-fork.test.mjs`      |
+| Session fork and isolated test commits     | Both `MAY_LIVE_PROVIDER_UI_TESTS=1` and `MAY_GIT_CHECKPOINT_TEST_COMMITS=1`; `node --test apps/maybecode/test/browser/workspace-session-fork.test.mjs`       |
 
 The file-version check initializes the configured Model and checks Git and the
 page. Tests that submit messages use configured credentials and consume provider

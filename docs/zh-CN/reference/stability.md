@@ -19,12 +19,20 @@
 审批类型及插件资源释放接口。其他 API 属于 experimental。符号记录定义每个入口的
 准确范围。
 
+`AgentApplication.open()` 的选项归入 `session`、`runtime`、`context`、
+`permissions`、`plugins` 和 `tracing`。Session 存储使用 `session.store`，
+Model 使用 `runtime.model`，PermissionPolicy 使用 `permissions.permissionPolicy`。
+升级时参阅[导入迁移指南](../guides/package-subpaths.md)。
+
 ## 持久数据和配置
 
 文件 Session store 校验 JSONL 事件内容、Session 身份和连续序号，恢复受支持的历史。
 未知事件类型和无效内容会被拒绝。末尾缺少换行符的记录视为未完成写入，普通读取时
 会修复。`inspect` 读取已提交记录，保持原有文件内容。格式没有全局数字 schema 版本。
 Runtime 版本和呈现数据版本分别标识对应内容。
+
+历史记忆默认使用 Session 状态键 `may.history-memory.notes`。插件会读取已有的
+`maybecode.context-notes` 记录，应用可以通过 `stateKey` 指定自己的存储键。
 
 恢复 Session 时，程序比较已保存的 runtime descriptor 和当前运行时。两者不匹配时
 需要 `migrateState`；缺少该方法会导致打开失败。恢复状态需要 `restoreState`。

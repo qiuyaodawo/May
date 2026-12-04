@@ -33,7 +33,7 @@ import type { UserMessage } from '@sortedyuan/may/core';
 // @public (undocumented)
 export function appError(): McpCapabilityError;
 
-// @public
+// @public (undocumented)
 export function assertMcpContentSize(value: unknown): void;
 
 // @public (undocumented)
@@ -137,7 +137,7 @@ export function mcpAppUri(tool: Tool_2): string | undefined;
 
 // @public (undocumented)
 export class McpAuthenticationError extends MayError {
-    constructor(serverId: string, required?: boolean);
+    constructor(serverId: string, required?: boolean, loginHint?: string);
     // (undocumented)
     readonly serverId: string;
 }
@@ -171,11 +171,13 @@ export type McpClientEvent = (McpClientEventBase & {
 export interface McpClientPool {
     // (undocumented)
     cancelTask(serverId: string, id: string, options?: McpOperationOptions): Promise<McpTaskRecord>;
+    // (undocumented)
     catalog(): readonly McpServerCatalog[];
     // (undocumented)
     close(): Promise<void>;
     // (undocumented)
     complete(serverId: string, params: McpCompletionParams, options?: McpOperationOptions): Promise<McpCompletion>;
+    // (undocumented)
     readonly events: AsyncIterable<McpClientEvent>;
     // (undocumented)
     forgetTask(serverId: string, id: string, owner: McpInteractionOwner): Promise<void>;
@@ -183,19 +185,27 @@ export interface McpClientPool {
     getPrompt(serverId: string, name: string, args?: Readonly<Record<string, string>>, options?: McpOperationOptions): Promise<McpPromptExpansion>;
     // (undocumented)
     getTask(serverId: string, id: string, options?: McpOperationOptions): Promise<McpTaskSnapshot>;
+    // (undocumented)
     readonly interactions?: McpInteractionBroker | undefined;
+    // (undocumented)
     listTasks(owner: McpInteractionOwner): Promise<readonly McpTaskRecord[]>;
     // (undocumented)
     openApp(serverId: string, toolName: string, options: McpAppOpenOptions): Promise<McpAppSession>;
+    // (undocumented)
     readResource(serverId: string, uri: string, options?: McpReadOptions): Promise<McpResourceRead>;
     // (undocumented)
     readResourceTemplate(serverId: string, template: string, variables: Readonly<Record<string, string | string[]>>, options?: McpReadOptions): Promise<McpResourceRead>;
+    // (undocumented)
     reconnect(serverId: string, signal?: AbortSignal): Promise<void>;
+    // (undocumented)
     refresh(serverId?: string, signal?: AbortSignal): Promise<void>;
+    // (undocumented)
     status(): readonly McpServerStatus[];
     // (undocumented)
     subscribeResource(serverId: string, uri: string, options?: McpOperationOptions): Promise<McpResourceSubscription>;
+    // (undocumented)
     readonly tools: readonly Tool[];
+    // (undocumented)
     updateTask(serverId: string, id: string, options?: McpOperationOptions & McpTaskUpdateOptions): Promise<McpTaskSnapshot>;
     // (undocumented)
     waitTask(serverId: string, id: string, options?: McpOperationOptions & McpTaskWaitOptions): Promise<McpTaskSnapshot>;
@@ -380,7 +390,7 @@ export interface McpLoginOptions {
 
 // @public
 export class McpOAuthManager {
-    constructor(store: McpCredentialStore);
+    constructor(store: McpCredentialStore, options?: McpOAuthManagerOptions);
     authorizationIdentity(server: McpHttpServerOptions): Promise<string>;
     binding(server: McpHttpServerOptions): AuthProvider;
     // (undocumented)
@@ -397,6 +407,12 @@ export class McpOAuthManager {
     }>;
     // (undocumented)
     readonly store: McpCredentialStore;
+}
+
+// @public (undocumented)
+export interface McpOAuthManagerOptions {
+    // (undocumented)
+    readonly loginHint?: (serverId: string) => string;
 }
 
 // @public (undocumented)
@@ -600,11 +616,13 @@ export interface McpStdioServerOptions extends McpServerBaseOptions {
 
 // @public (undocumented)
 export interface McpTaskBinding {
+    // (undocumented)
     readonly endpointIdentity: string;
     // (undocumented)
     readonly protocolVersion: "2026-07-28";
     // (undocumented)
     readonly serverId: string;
+    // (undocumented)
     readonly toolDefinitionHash: string;
     // (undocumented)
     readonly toolName: string;
@@ -658,6 +676,7 @@ export interface McpTaskRecord {
     readonly cancellation?: "requested" | "acknowledged";
     // (undocumented)
     readonly createdAt: number;
+    // (undocumented)
     readonly id: string;
     // (undocumented)
     readonly initialUsage?: {
@@ -667,9 +686,11 @@ export interface McpTaskRecord {
     };
     // (undocumented)
     readonly inputAttempts?: number;
+    // (undocumented)
     readonly inputs: Readonly<Record<string, McpTaskInputClaim>>;
     // (undocumented)
     readonly owner: McpInteractionOwner;
+    // (undocumented)
     readonly remote?: Omit<McpRemoteTask, "statusMessage">;
     // (undocumented)
     readonly samplingCalls: number;
@@ -786,6 +807,7 @@ export function openMcpClientPool(options: OpenMcpClientPoolOptions): Promise<Mc
 
 // @public (undocumented)
 export interface OpenMcpClientPoolOptions {
+    // (undocumented)
     readonly apps?: McpAppsHostOptions;
     // (undocumented)
     readonly clientInfo?: {
@@ -794,7 +816,9 @@ export interface OpenMcpClientPoolOptions {
     };
     // (undocumented)
     readonly hostServices?: McpHostServices;
+    // (undocumented)
     readonly interactions?: McpInteractionBroker;
+    // (undocumented)
     readonly oauth?: McpOAuthManager;
     // (undocumented)
     readonly servers: readonly McpServerOptions[];

@@ -8,6 +8,9 @@
 export type AnyPlugin = PluginDefinition<any>;
 
 // @public (undocumented)
+export function composeDefaultPlugins(defaults: readonly AnyPlugin[], selected: readonly AnyPlugin[]): AnyPlugin[];
+
+// @public (undocumented)
 export function definePlugin<C = unknown>(definition: PluginDefinition<C>): PluginDefinition<C>;
 
 // @public (undocumented)
@@ -193,6 +196,9 @@ export interface PluginScopeOptions {
     // (undocumented)
     readonly state?: PluginStateSnapshot;
 }
+
+// @public (undocumented)
+export function pluginsProvide(plugins: readonly AnyPlugin[], service: PluginService): boolean;
 
 // @public (undocumented)
 export interface PluginState {

@@ -19,7 +19,7 @@ observability 插件管理 processor，并在应用关闭时完成资源清理�
 
 ```ts
 import { defineAgent } from "@sortedyuan/may";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import {
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,

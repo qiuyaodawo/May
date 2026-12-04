@@ -6,6 +6,7 @@
 
 import type { AssistantMessage } from '@sortedyuan/may/core';
 import type { ContentPart } from '@sortedyuan/may/core';
+import { MayError } from '@sortedyuan/may/core';
 import type { Model } from '@sortedyuan/may/core';
 import type { ModelContextCompactor } from '@sortedyuan/may/core';
 import type { ModelEvent } from '@sortedyuan/may/core';
@@ -25,7 +26,7 @@ export type OpenAIReasoningSummary = "auto" | "concise" | "detailed";
 export function openAIResponseContent(message: AssistantMessage): readonly ContentPart[];
 
 // @public (undocumented)
-export class OpenAIResponsesError extends Error {
+export class OpenAIResponsesError extends ProviderError {
     constructor(message: string, options?: {
         status?: number;
         providerType?: string;
@@ -92,6 +93,8 @@ export interface OpenAIResponsesModelStateData {
 // @public (undocumented)
 export class OpenAIResponsesProtocolError extends OpenAIResponsesError {
     constructor(message: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly code = "OPENAI_RESPONSES_PROTOCOL_ERROR";
 }
 
 // @public (undocumented)

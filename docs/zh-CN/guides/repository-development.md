@@ -53,9 +53,8 @@ Web 服务资源在使用时加载。
   `trackServer(t, server)` / `closeServer(server)`（安全关闭测试 HTTP/Net 服务并断开长连接），
   以及用于共用目录的 `testOutputRoot`。
 - 工作区 `test` 脚本统一通过 `scripts/run-node-tests.mjs` 启动 `node --test`，默认启用单测超时（`MAY_TEST_TIMEOUT_MS`，默认 120000 ms，可被单个用例的 `timeout` 覆盖）以及 `scripts/test-leak-guard.mjs` 活跃句柄泄漏护栏（所有用例结束后若子进程在 `MAY_TEST_LEAK_GRACE_MS`，默认 5000 ms 内未自然退出，则打印 `process.getActiveResourcesInfo()` 并以非零状态失败）。
-- `pnpm test` 依次执行工作区各个 package 的离线测试脚本。当前脚本完成构建和测试后，
-  下一个 package 才能重新构建共用的依赖。命令在所有脚本执行结束后报告失败情况，
-  全部通过时继续执行文件锁检查。
+- `pnpm test` 构建一次工作区，基于构建结果运行离线测试，全部通过后执行文件锁检查。
+  工作区单元测试最多并行运行四个 package。`pnpm test:unit` 使用已有的构建结果。
 - `pnpm test:locks`：在 `pnpm build` 后运行，通过实际 package 与应用 API 检查
   锁所有权、进程终止、初始化失败和释放。Windows 还通过 PowerShell 与 Windows
   文件 API 控制待删除状态，验证竞争时序。测试数据位于忽略的
@@ -83,10 +82,10 @@ Web 服务资源在使用时加载。
 **Actions → CI → Run workflow** 手动启动。检查环境包括 Linux 的 Node.js 22 和
 24，以及 Windows、macOS 的 Node.js 24。
 
-每种环境安装固定版本依赖、构建并执行一遍离线测试。手动启动时，Windows 使用
-路径别名测试。Linux 的 Node.js 24 另外检查文档、文件大小、WebUI 资源同步、MCP Apps
-浏览器隔离、MaybeCode / MaybeClaw / MaybeCode Desktop 浏览器测试、示例导入冒烟与基础示例，
-以及 May、MaybeClaw 和 Eval CLI 帮助。浏览器检查安装无头 Chromium。
+每种环境安装固定版本依赖、构建并执行一遍离线测试。手动启动时，Windows 使用路径别名
+测试。Linux 的 Node.js 24 并行运行静态检查、离线测试和浏览器测试三个任务。离线测试
+任务还检查示例导入、运行基础示例，并检查 May、MaybeClaw 和 Eval CLI 帮助。浏览器任务
+安装无头 Chromium，运行 Web UI、MCP Apps、MaybeCode、MaybeClaw 和 MaybeCode Desktop 的测试。
 
 独立的 Linux 和 Windows 任务使用 `.node-version`，检查打包后的 MaybeCode、插件
 宿主和评估 package。工作目录 package 使用本地 tarball；外部依赖使用 pnpm 存储

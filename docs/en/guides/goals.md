@@ -2,7 +2,7 @@
 
 **English** | [简体中文](../../zh-CN/guides/goals.md)
 
-`@sortedyuan/may/goals` provides an external `GoalController`, model tools, context composition,
+`@sortedyuan/goals` provides an external `GoalController`, model tools, context composition,
 usage accounting and a storage interface. Agent packages remain independent of it.
 MaybeCode connects the component to each Session and exposes `/goal` in both
 terminal frontends and the Web UI. Use this guide when one objective may span
@@ -75,18 +75,16 @@ This integration snippet assumes the host has initialized a real `model`,
 Run it in the application's async entry point:
 
 ```ts
-import { GoalController } from "@sortedyuan/may/goals";
+import { GoalController } from "@sortedyuan/goals";
 import { AgentApplication } from "@sortedyuan/may";
 import { InMemoryContextFactory } from "@sortedyuan/may/context";
 
 const goals = new GoalController();
 const application = await AgentApplication.open({
-  model: goals.wrapModel(model),
-  store: sessionStore,
-  permissionPolicy,
-  tools: codingTools,
-  toolSource: () => goals.tools(),
-  contextFactory: goals.wrapContextFactory(new InMemoryContextFactory()),
+  session: { store: sessionStore },
+  runtime: { model: goals.wrapModel(model), tools: codingTools, toolSource: () => goals.tools() },
+  context: { contextFactory: goals.wrapContextFactory(new InMemoryContextFactory()) },
+  permissions: { permissionPolicy },
 });
 try {
   await goals.attach(application, goalStore);
@@ -146,7 +144,7 @@ is cancelled immediately, and its result and host finalization finish before the
 Goal stops.
 
 MaybeCode stores goal records under `may.goal` using application-owned Session
-state. `@sortedyuan/may/goals` exports this key as `GOAL_STATE_KEY`. SDK callers can disable the component with `goals: false` when opening
+state. `@sortedyuan/goals` exports this key as `GOAL_STATE_KEY`. SDK callers can disable the component with `plugins: { goals: false }` when opening
 MaybeCode. Other applications choose whether to import and connect the package.
 
 ## Verify execution and saved state

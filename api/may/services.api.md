@@ -58,6 +58,9 @@ export interface ContributionRegistry<T> {
 export function factoryMetadata<C>(options: PluginFactoryMetadata<C>, defaults?: readonly ServiceDependency[]): Omit<PluginDefinition<C>, "id" | "provides" | "setup">;
 
 // @public (undocumented)
+export const hostTracer: ServiceToken<Tracer>;
+
+// @public (undocumented)
 export type InstructionSource = () => string;
 
 // @public (undocumented)

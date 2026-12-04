@@ -91,9 +91,9 @@ import { InMemorySessionStore } from "@sortedyuan/may/session";
 import { UppercaseModel } from "./uppercase-model.js";
 
 const application = await AgentApplication.open({
-  model: new UppercaseModel(),
-  store: new InMemorySessionStore(),
-  permissionPolicy: () => "deny",
+  session: { store: new InMemorySessionStore() },
+  runtime: { model: new UppercaseModel() },
+  permissions: { permissionPolicy: () => "deny" },
 });
 
 try {

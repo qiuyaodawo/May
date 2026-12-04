@@ -13,13 +13,13 @@
     },
     {
       "heading": "Stability levels",
-      "en": "65951f8761638ef344c67eaa51dfd613795c42c37ef292f5afe45da489432cb0",
-      "zh": "8f89b1cf9cd1de19df5ec4e54a3dc7fcfafa1b57206cdb1e9042efb9ec28a983"
+      "en": "bce375ba21e183456ffadb9c4b2c4a214fa18605c4897b6dc19cbb6588dd357d",
+      "zh": "4a067377c739b2d140ca507787974ea438f5decadda756a6f0c19d688b1f56fd"
     },
     {
       "heading": "Persistent data and configuration",
-      "en": "0706024883e0cf620d02f3e9312b90fb90fd4b22007660e69ffa9c4dae8dfed0",
-      "zh": "f85bb98fc4df92d30b2c7dfab69a246adcba5379734cabbf878cd4b1cff93e49"
+      "en": "7ecd48f74155d67192cc89d35e862b718df8b9232dfffec786a0d14016758e7d",
+      "zh": "5098f79288f7e993ebae1ee9bd0dc47ad03940c596b8da5821c74177a90c99c4"
     },
     {
       "heading": "Inspect the API boundary",

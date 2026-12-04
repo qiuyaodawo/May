@@ -4,17 +4,25 @@
 
 ```ts
 
-import type { UiBlock } from '@sortedyuan/ui-client';
+import { EXPLORATION_TOOL_NAMES } from '@sortedyuan/ui-client';
+import { UiBlock } from '@sortedyuan/ui-client';
 import type { UiClient } from '@sortedyuan/ui-client';
 import type { UiClientState } from '@sortedyuan/ui-client';
+import type { UiCompletion } from '@sortedyuan/ui-client';
 import type { UiDiagnostic } from '@sortedyuan/ui-client';
+import type { UiFileDiff } from '@sortedyuan/ui-client';
 import type { UiForkPoint } from '@sortedyuan/ui-client';
 import type { UiInteraction } from '@sortedyuan/ui-client';
 import type { UiPanel } from '@sortedyuan/ui-client';
-import type { UiSnapshot } from '@sortedyuan/ui-client';
+import { UiSnapshot } from '@sortedyuan/ui-client';
 
 // @public (undocumented)
 export function appendHighlightedCode(target: HTMLElement, code: string, language?: string): void;
+
+// @public
+export function appendLazyHighlightedCode(target: HTMLElement, code: string, language?: string, options?: {
+    readonly thresholdChars?: number;
+}): void;
 
 // @public (undocumented)
 export function approvalCard(interaction: UiInteraction, decide: (value: string, feedback?: string) => void, disabled: boolean, extensions?: WebUiExtensions, context?: WebUiContext): HTMLElement;
@@ -24,6 +32,28 @@ export const changePreviewRenderer: WebUiRenderer<UiBlock>;
 
 // @public (undocumented)
 export const COMPOSER_ATTACH_IMAGES_EVENT = "may:attach-images";
+
+// @public (undocumented)
+export function computeDiffCommentTarget(options: {
+    readonly filePath: string;
+    readonly side: "old" | "new";
+    readonly lineNum: number;
+    readonly lineText: string;
+    readonly shiftKey: boolean;
+    readonly previous?: DiffCommentTarget | undefined;
+    readonly parsedRows: readonly ParsedPatchRow[];
+}): DiffCommentTarget;
+
+// @public (undocumented)
+export function computeReadingStats(blocks: readonly UiBlock[], interactions: readonly UiInteraction[]): ReadingSummaryStats;
+
+// @public (undocumented)
+export function computeScrollFollowState(current: ScrollFollowState, metrics: ScrollMetrics, thresholdPx?: number): ScrollFollowState;
+
+// @public
+export function computeTranscriptWindow(blocks: readonly UiBlock[], windowSize: number, options?: {
+    readonly disableWindowing?: boolean;
+}): TranscriptWindowSlice;
 
 // @public (undocumented)
 export interface CoordinatorNotification {
@@ -39,10 +69,31 @@ export interface CoordinatorNotification {
 export function createDiffCommentStore(): DiffCommentStore;
 
 // @public
+export function createErrorBanner(className?: string): ErrorBannerHandle;
+
+// @public
 export function createFileAutocomplete(textarea: HTMLTextAreaElement, provider?: WebUiFileSuggestionProvider): {
     readonly popup: HTMLElement;
     dispose(): void;
 };
+
+// @public
+export function createFormField(options: FormFieldOptions & {
+    readonly kind: "textarea";
+}): FormFieldHandle<HTMLTextAreaElement>;
+
+// @public (undocumented)
+export function createFormField(options: FormFieldOptions & {
+    readonly kind: "select";
+}): FormFieldHandle<HTMLSelectElement>;
+
+// @public (undocumented)
+export function createFormField(options: FormFieldOptions & {
+    readonly kind?: "input";
+}): FormFieldHandle<HTMLInputElement>;
+
+// @public
+export function createModalDialog(options: ModalDialogOptions): ModalDialogHandle;
 
 // @public (undocumented)
 export function createNavigation(navigation: WebUiNavigation | readonly WebUiNavigationGroup[], getContext: () => WebUiContext, onAfterAction?: () => void, onError?: (error: unknown) => void): {
@@ -68,6 +119,23 @@ export function createSessionExportControl(getContext: () => {
 };
 
 // @public
+export function createSignal<T>(initial: T, equals?: (a: T, b: T) => boolean): Signal<T>;
+
+// @public
+export function createStatusPill(label: string, tone?: StatusPillTone, className?: string): HTMLSpanElement;
+
+// @public
+export function createStore<T extends object>(initial: T): Store<T>;
+
+// @public (undocumented)
+export function createWebUiI18n(options?: {
+    readonly locale?: WebUiLocale;
+    readonly messages?: Partial<WebUiMessages>;
+    readonly brand?: WebUiBrand;
+    readonly title?: string;
+}): WebUiI18n;
+
+// @public
 export function createWorkspaceUI(client: UiClient, options?: WorkspaceUiOptions): {
     status: HTMLSpanElement;
     actions: HTMLDivElement;
@@ -78,6 +146,12 @@ export function createWorkspaceUI(client: UiClient, options?: WorkspaceUiOptions
     update(next: UiClientState): void;
     dispose(): Promise<void>;
 };
+
+// @public (undocumented)
+export function dedupeBlocks(blocks: readonly UiBlock[]): UiBlock[];
+
+// @public (undocumented)
+export const DEFAULT_TRANSCRIPT_WINDOW_SIZE = 120;
 
 // @public (undocumented)
 export function detailPanel(panel: UiPanel): HTMLElement;
@@ -107,6 +181,20 @@ export interface DiffCommentStore {
 }
 
 // @public (undocumented)
+export interface DiffCommentTarget {
+    // (undocumented)
+    readonly endLine: number;
+    // (undocumented)
+    readonly excerpt: string;
+    // (undocumented)
+    readonly filePath: string;
+    // (undocumented)
+    readonly side: "old" | "new";
+    // (undocumented)
+    readonly startLine: number;
+}
+
+// @public (undocumented)
 export interface DiffLineComment {
     // (undocumented)
     readonly comment: string;
@@ -124,8 +212,26 @@ export interface DiffLineComment {
     readonly startLine: number;
 }
 
-// @public
-export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+// @public (undocumented)
+export const EN_MESSAGES: Readonly<WebUiMessages>;
+
+// @public (undocumented)
+export interface ErrorBannerHandle {
+    // (undocumented)
+    clear(): void;
+    // (undocumented)
+    readonly element: HTMLDivElement;
+    // (undocumented)
+    isVisible(): boolean;
+    // (undocumented)
+    readonly localMessage: () => string | null;
+    // (undocumented)
+    show(error: unknown, fallback?: string): void;
+    // (undocumented)
+    sync(remoteError: string | null | undefined): void;
+}
+
+export { EXPLORATION_TOOL_NAMES }
 
 // @public
 export function exportSessionToMarkdown(snapshot: UiSnapshot, blocks: readonly UiBlock[]): string;
@@ -137,6 +243,9 @@ export function exportSessionToSanitizedJson(snapshot: UiSnapshot, blocks: reado
 export function extractFileMentionQuery(value: string, caret: number): FileMentionMatch | null;
 
 // @public (undocumented)
+export function filterLocalCommandCompletions(prefix: string, description: string): readonly UiCompletion[];
+
+// @public (undocumented)
 export function formatDiffCommentLocation(comment: Pick<DiffLineComment, "filePath" | "startLine" | "endLine" | "side">): string;
 
 // @public (undocumented)
@@ -145,14 +254,76 @@ export function formatDiffCommentsForPrompt(comments: readonly DiffLineComment[]
 // @public
 export function formatExplorationGroupSummary(blocks: readonly UiBlock[]): string;
 
+// @public (undocumented)
+export function formatMessage(template: string, params?: Readonly<Record<string, string | number>>): string;
+
+// @public (undocumented)
+export interface FormFieldHandle<T extends HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement = HTMLInputElement> {
+    // (undocumented)
+    readonly control: T;
+    // (undocumented)
+    readonly root: HTMLLabelElement;
+    // (undocumented)
+    setHidden(hidden: boolean): void;
+}
+
+// @public (undocumented)
+export interface FormFieldOptions {
+    // (undocumented)
+    readonly autocomplete?: AutoFill;
+    // (undocumented)
+    readonly className?: string;
+    // (undocumented)
+    readonly controlClassName?: string;
+    // (undocumented)
+    readonly id?: string;
+    // (undocumented)
+    readonly kind?: "input" | "textarea" | "select";
+    // (undocumented)
+    readonly label: string;
+    // (undocumented)
+    readonly labelClassName?: string;
+    // (undocumented)
+    readonly max?: string;
+    // (undocumented)
+    readonly maxLength?: number;
+    // (undocumented)
+    readonly min?: string;
+    // (undocumented)
+    readonly minLength?: number;
+    // (undocumented)
+    readonly options?: ReadonlyArray<readonly [string, string]>;
+    // (undocumented)
+    readonly placeholder?: string;
+    // (undocumented)
+    readonly readOnly?: boolean;
+    // (undocumented)
+    readonly required?: boolean;
+    // (undocumented)
+    readonly rows?: number;
+    // (undocumented)
+    readonly type?: string;
+    // (undocumented)
+    readonly value?: string;
+}
+
+// @public (undocumented)
+export function groupBlocksByRun(blocks: readonly UiBlock[]): readonly RunBlockGroup[];
+
 // @public
 export function groupExplorationBlocks(blocks: readonly UiBlock[], pendingApprovalBlockIds: ReadonlySet<string>, minGroupSize?: number): readonly TranscriptRenderUnit[];
 
 // @public
 export function healStreamingMarkdown(source: string): string;
 
+// @public (undocumented)
+export function isExceptionalBlock(block: Pick<UiBlock, "status">): boolean;
+
 // @public
 export function isExplorationToolBlock(block: UiBlock, pendingApprovalBlockIds: ReadonlySet<string>): boolean;
+
+// @public (undocumented)
+export function isQuitSlashCommand(input: string): boolean;
 
 // @public
 export function markdown(source: string, options?: MarkdownOptions): HTMLElement;
@@ -169,8 +340,52 @@ export const MAX_COMPOSER_IMAGE_BYTES: number;
 // @public (undocumented)
 export const MAX_COMPOSER_IMAGES = 4;
 
+// @public (undocumented)
+export interface ModalDialogHandle {
+    // (undocumented)
+    readonly actions: HTMLDivElement;
+    // (undocumented)
+    clearError(): void;
+    // (undocumented)
+    close(): void;
+    // (undocumented)
+    readonly dialog: HTMLDialogElement;
+    // (undocumented)
+    readonly error: HTMLParagraphElement;
+    // (undocumented)
+    readonly form: HTMLFormElement;
+    // (undocumented)
+    readonly heading: HTMLHeadingElement;
+    // (undocumented)
+    insert(node: Node): void;
+    // (undocumented)
+    open(): void;
+    // (undocumented)
+    setError(reason: unknown, fallback?: string): void;
+}
+
+// @public (undocumented)
+export interface ModalDialogOptions {
+    // (undocumented)
+    readonly className?: string;
+    // (undocumented)
+    readonly container?: HTMLElement;
+    // (undocumented)
+    readonly formClassName?: string;
+    // (undocumented)
+    readonly onClose?: () => void;
+    // (undocumented)
+    readonly removeOnClose?: boolean;
+    // (undocumented)
+    readonly restoreFocus?: boolean;
+    // (undocumented)
+    readonly signal?: AbortSignal;
+    // (undocumented)
+    readonly title: string;
+}
+
 // @public
-export function mountWebUI(root: HTMLElement, client: UiClient, options?: WebUiOptions): () => Promise<void>;
+export function mountWebUI(root: HTMLElement, client: UiClient, options?: WebUiOptions): WorkbenchHandle;
 
 // @public (undocumented)
 export interface NotificationCoordinator {
@@ -197,6 +412,24 @@ export interface NotificationCoordinatorOptions {
 }
 
 // @public (undocumented)
+export function pairSplitRows(rows: readonly ParsedPatchRow[]): SplitPatchRow[];
+
+// @public (undocumented)
+export interface ParsedPatchRow {
+    // (undocumented)
+    readonly kind: "hunk" | "added" | "removed" | "context";
+    // (undocumented)
+    readonly newLine: string;
+    // (undocumented)
+    readonly oldLine: string;
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public (undocumented)
+export function parsePatchRows(patch: string): ParsedPatchRow[];
+
+// @public (undocumented)
 export interface QuoteCommentEditorOptions {
     // (undocumented)
     readonly canSendNow: boolean;
@@ -218,8 +451,116 @@ export interface QuoteCommentEditorOptions {
     readonly startLine: number;
 }
 
+// @public (undocumented)
+export interface ReadingSummaryStats {
+    // (undocumented)
+    readonly exceptionalTools: number;
+    // (undocumented)
+    readonly pendingApprovals: number;
+    // (undocumented)
+    readonly runningTools: number;
+    // (undocumented)
+    readonly toolCount: number;
+}
+
+// @public (undocumented)
+export function resolveRowLine(row: ParsedPatchRow): {
+    readonly side: "old" | "new";
+    readonly line: number;
+} | null;
+
+// @public (undocumented)
+export function resolveWebUiLocale(locale?: string): WebUiLocale;
+
+// @public (undocumented)
+export interface RunBlockGroup {
+    // (undocumented)
+    readonly blocks: readonly UiBlock[];
+    // (undocumented)
+    readonly key: string;
+}
+
 // @public
 export function sanitizeExportText(text: string): string;
+
+// @public (undocumented)
+export interface ScrollFollowState {
+    // (undocumented)
+    readonly following: boolean;
+    // (undocumented)
+    readonly unread: boolean;
+}
+
+// @public (undocumented)
+export interface ScrollMetrics {
+    // (undocumented)
+    readonly clientHeight: number;
+    // (undocumented)
+    readonly scrollHeight: number;
+    // (undocumented)
+    readonly scrollTop: number;
+}
+
+// @public (undocumented)
+export function shallowEqualArray<T>(a: readonly T[] | undefined, b: readonly T[] | undefined): boolean;
+
+// @public (undocumented)
+export function shallowEqualRecord<T extends Record<string, unknown>>(a: T | undefined, b: T | undefined): boolean;
+
+// @public (undocumented)
+export interface Signal<T> {
+    // (undocumented)
+    get(): T;
+    // (undocumented)
+    set(next: T): void;
+    // (undocumented)
+    subscribe(listener: (value: T) => void, options?: SubscribeOptions): () => void;
+    // (undocumented)
+    update(updater: (current: T) => T): void;
+}
+
+// @public (undocumented)
+export interface SplitPatchRow {
+    // (undocumented)
+    readonly hunk?: string;
+    // (undocumented)
+    readonly left?: ParsedPatchRow;
+    // (undocumented)
+    readonly right?: ParsedPatchRow;
+}
+
+// @public (undocumented)
+export type StatusPillTone = "neutral" | "ok" | "warning" | "danger";
+
+// @public (undocumented)
+export interface Store<T extends object> {
+    // (undocumented)
+    get(): T;
+    // (undocumented)
+    select<S>(selector: (state: T) => S, listener: (selected: S) => void, options?: SubscribeOptions & {
+        readonly equals?: (a: S, b: S) => boolean;
+    }): () => void;
+    // (undocumented)
+    set(next: T): void;
+    // (undocumented)
+    subscribe(listener: (state: T) => void, options?: SubscribeOptions): () => void;
+    // (undocumented)
+    update(updater: (current: T) => T): void;
+}
+
+// @public (undocumented)
+export interface SubscribeOptions {
+    // (undocumented)
+    readonly immediate?: boolean;
+    // (undocumented)
+    readonly signal?: AbortSignal;
+}
+
+// @public (undocumented)
+export function summarizeDiffFiles(files: readonly Pick<UiFileDiff, "additions" | "deletions">[]): {
+    readonly additions: number;
+    readonly deletions: number;
+};
 
 // @public (undocumented)
 export interface SyntaxToken {
@@ -249,7 +590,30 @@ export type TranscriptRenderUnit = {
 };
 
 // @public (undocumented)
+export interface TranscriptWindowSlice {
+    // (undocumented)
+    readonly hiddenCount: number;
+    // (undocumented)
+    readonly rendered: readonly UiBlock[];
+}
+
+// @public (undocumented)
 export function triggerBrowserDownload(filename: string, content: string, mimeType: string): void;
+
+// @public (undocumented)
+export function validateMcpHttpsUrl(rawUrl: string | undefined): URL | null;
+
+// @public (undocumented)
+export interface WebUiAssetsOptions {
+    // (undocumented)
+    readonly brand?: WebUiBrand;
+    // (undocumented)
+    readonly browserLogin?: boolean;
+    // (undocumented)
+    readonly extensionModule?: string;
+    // (undocumented)
+    readonly locale?: WebUiLocale;
+}
 
 // @public
 export interface WebUiAttachmentProvider {
@@ -272,6 +636,16 @@ export interface WebUiAuthentication {
     login(password: string): Promise<string>;
     // (undocumented)
     logout(): Promise<void>;
+}
+
+// @public (undocumented)
+export interface WebUiBrand {
+    // (undocumented)
+    readonly hostName?: string;
+    // (undocumented)
+    readonly name?: string;
+    // (undocumented)
+    readonly subtitle?: string;
 }
 
 // @public (undocumented)
@@ -310,6 +684,115 @@ export interface WebUiFileSuggestion {
 
 // @public (undocumented)
 export type WebUiFileSuggestionProvider = (query: string) => Promise<readonly WebUiFileSuggestion[]> | readonly WebUiFileSuggestion[];
+
+// @public (undocumented)
+export interface WebUiI18n {
+    // (undocumented)
+    readonly brandName: string;
+    // (undocumented)
+    readonly hostName: string;
+    // (undocumented)
+    readonly locale: WebUiLocale;
+    // (undocumented)
+    readonly messages: Readonly<WebUiMessages>;
+    // (undocumented)
+    t<K extends keyof WebUiMessages>(key: K, params?: Readonly<Record<string, string | number>>): string;
+}
+
+// @public (undocumented)
+export type WebUiLocale = "zh-CN" | "en";
+
+// @public (undocumented)
+export interface WebUiMessages {
+    // (undocumented)
+    readonly "app.defaultBrand": string;
+    // (undocumented)
+    readonly "app.noscript": string;
+    // (undocumented)
+    readonly "app.operationFailed": string;
+    // (undocumented)
+    readonly "app.sessionWorkbench": string;
+    // (undocumented)
+    readonly "app.taskWorkbench": string;
+    // (undocumented)
+    readonly "command.cancel": string;
+    // (undocumented)
+    readonly "command.confirm": string;
+    // (undocumented)
+    readonly "command.localSetting": string;
+    // (undocumented)
+    readonly "command.quitConfirm": string;
+    // (undocumented)
+    readonly "command.quitLabel": string;
+    // (undocumented)
+    readonly "command.sessionChanged": string;
+    // (undocumented)
+    readonly "connection.browserLoginHint": string;
+    // (undocumented)
+    readonly "connection.close": string;
+    // (undocumented)
+    readonly "connection.connect": string;
+    // (undocumented)
+    readonly "connection.connected": string;
+    // (undocumented)
+    readonly "connection.connectFailed": string;
+    // (undocumented)
+    readonly "connection.connecting": string;
+    // (undocumented)
+    readonly "connection.defaultHint": string;
+    // (undocumented)
+    readonly "connection.dialogTitle": string;
+    // (undocumented)
+    readonly "connection.disconnect": string;
+    // (undocumented)
+    readonly "connection.disconnected": string;
+    // (undocumented)
+    readonly "connection.logoutFailed": string;
+    // (undocumented)
+    readonly "connection.reconnecting": string;
+    // (undocumented)
+    readonly "connection.tokenLabel": string;
+    // (undocumented)
+    readonly "details.cancel": string;
+    // (undocumented)
+    readonly "details.close": string;
+    // (undocumented)
+    readonly "details.compactContext": string;
+    // (undocumented)
+    readonly "details.dispatchTask": string;
+    // (undocumented)
+    readonly "details.panelLabel": string;
+    // (undocumented)
+    readonly "details.recoverTask": string;
+    // (undocumented)
+    readonly "details.renameSession": string;
+    // (undocumented)
+    readonly "details.resize": string;
+    // (undocumented)
+    readonly "details.save": string;
+    // (undocumented)
+    readonly "details.sessionName": string;
+    // (undocumented)
+    readonly "details.title": string;
+    // (undocumented)
+    readonly "details.toggle": string;
+    // (undocumented)
+    readonly "notifications.approvalTitle": string;
+    // (undocumented)
+    readonly "sidebar.close": string;
+    // (undocumented)
+    readonly "sidebar.new": string;
+    // (undocumented)
+    readonly "sidebar.newSession": string;
+    // (undocumented)
+    readonly "sidebar.newTask": string;
+    // (undocumented)
+    readonly "sidebar.resize": string;
+    // (undocumented)
+    readonly "sidebar.toggle": string;
+    // (undocumented)
+    readonly "transcript.ariaLabel": string;
+}
 
 // @public (undocumented)
 export interface WebUiNavigation {
@@ -364,6 +847,8 @@ export interface WebUiOptions {
     // (undocumented)
     readonly authentication?: WebUiAuthentication;
     // (undocumented)
+    readonly brand?: WebUiBrand;
+    // (undocumented)
     readonly connectionHint?: string;
     // (undocumented)
     readonly extensions?: WebUiExtensions;
@@ -371,6 +856,10 @@ export interface WebUiOptions {
     readonly initialToken?: Promise<string | undefined>;
     // (undocumented)
     readonly kind?: "session" | "task";
+    // (undocumented)
+    readonly locale?: WebUiLocale;
+    // (undocumented)
+    readonly messages?: Partial<WebUiMessages>;
     // (undocumented)
     readonly navigation?: WebUiNavigation | readonly WebUiNavigationGroup[];
     // (undocumented)
@@ -402,6 +891,26 @@ export interface WebUiPreferenceStorage {
 // @public
 export type WebUiRenderer<T> = (value: T, context?: WebUiContext) => HTMLElement | null;
 
+// @public
+export interface WorkbenchHandle {
+    // (undocumented)
+    (): Promise<void>;
+    // (undocumented)
+    getSidebarElement(): HTMLElement;
+    // (undocumented)
+    getWorkbenchElement(): HTMLElement;
+    // (undocumented)
+    toggleDetails(): void;
+    // (undocumented)
+    toggleSidebar(): void;
+    // (undocumented)
+    toggleTheme(): void;
+    // (undocumented)
+    triggerNew(): void;
+    // (undocumented)
+    readonly unmount: () => Promise<void>;
+}
+
 // @public (undocumented)
 export interface WorkspaceUiOptions {
     // (undocumented)
@@ -409,6 +918,9 @@ export interface WorkspaceUiOptions {
     // (undocumented)
     readonly onSendReviewComment?: (text: string) => Promise<void>;
 }
+
+// @public (undocumented)
+export const ZH_CN_MESSAGES: Readonly<WebUiMessages>;
 
 // (No @packageDocumentation comment for this package)
 

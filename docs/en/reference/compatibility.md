@@ -94,9 +94,9 @@ See [events](../concepts/events.md).
 
 Consumers must handle unknown event variants. Persisted application presentation
 data uses `kind` and numeric `version`; reject unsupported versions without
-modifying the Session. The change-preview decoder recognizes
-`maybecode.change-preview` for existing saved data. The name is a persisted format
-identifier; package dependency direction is defined by the package imports.
+modifying the Session. Writers use `may.change-preview` and
+`may.lsp-rename-preview`. Readers also recognize the corresponding
+`maybecode.*` kinds when reopening saved Sessions.
 
 ## Session persistence
 

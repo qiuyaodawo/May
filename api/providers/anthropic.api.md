@@ -4,6 +4,7 @@
 
 ```ts
 
+import { MayError } from '@sortedyuan/may/core';
 import type { Model } from '@sortedyuan/may/core';
 import type { ModelEvent } from '@sortedyuan/may/core';
 import type { ModelRequest } from '@sortedyuan/may/core';
@@ -20,6 +21,7 @@ export class AnthropicApiError extends AnthropicError {
         providerType?: string;
         requestId?: string;
         retryAfterMs?: number;
+        cause?: unknown;
     });
     // (undocumented)
     readonly providerType: string | undefined;
@@ -32,15 +34,12 @@ export class AnthropicApiError extends AnthropicError {
 }
 
 // @public (undocumented)
-export class AnthropicError extends Error {
-    constructor(code: string, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: string;
+export class AnthropicError extends ProviderError {
 }
 
 // @public (undocumented)
 export class AnthropicFinishReasonError extends AnthropicError {
-    constructor(finishReason: string);
+    constructor(finishReason: string, options?: ErrorOptions);
     // (undocumented)
     readonly finishReason: string;
 }
@@ -114,6 +113,7 @@ export class AnthropicStreamError extends AnthropicError {
         message: string;
         providerType?: string;
         requestId?: string;
+        cause?: unknown;
     });
     // (undocumented)
     readonly providerType: string | undefined;

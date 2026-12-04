@@ -12,7 +12,7 @@ pnpm `12.4.2`。公开 API 和持久化格式的稳定性见
 安装和发布范围由仓库的发布配置管理。
 
 `@sortedyuan/may` 包含下列框架模块；安装一次即可通过公开子路径导入所需能力。
-Providers、Gateway、外部集成与 UI 使用各自的包。发布清单包含 15 个包。
+Providers、Gateway、外部集成与 UI 使用各自的包。发布清单包含 19 个包。
 
 ## 根据任务选择 package
 
@@ -21,16 +21,16 @@ Providers、Gateway、外部集成与 UI 使用各自的包。发布清单包含
 | 在内存中运行模型与工具循环    | `@sortedyuan/may/core`                                | Provider adapter                                                 |
 | 定义可复用的 Agent 行为与策略 | `@sortedyuan/may` 的 `defineAgent()`                  | `@sortedyuan/may/core` 的 `ToolRegistry`                         |
 | 构建持久化单 Session Agent    | `AgentDefinition.open()` 或 `AgentApplication.open()` | `@sortedyuan/may/session`、`@sortedyuan/may/context`、权限和工具 |
-| 管理多个 Session              | `@sortedyuan/may` 的 `AgentWorkspace`                 | `@sortedyuan/may/session/catalog` 的 `SessionCatalog`            |
+| 管理多个 Session              | `@sortedyuan/may` 的 `AgentWorkspace`                 | `@sortedyuan/may/session` 的 `SessionCatalog`                    |
 | 协调团队和远程 Worker         | `@sortedyuan/coordination`                            | Agent definition、持久化存储和宿主策略                           |
-| 持续执行持久化目标            | `@sortedyuan/may/goals`                               | 宿主 Agent 和有界 continuation 策略                              |
+| 持续执行持久化目标            | `@sortedyuan/goals`                                   | 宿主 Agent 和有界 continuation 策略                              |
 | 根据时间或事件触发任务        | `@sortedyuan/scheduler`                               | SQLite 存储和幂等 dispatcher                                     |
 | 评估不同配置的任务结果        | `@sortedyuan/eval`                                    | Execution adapter、隔离环境、evaluator 和报告                    |
 | 通过生命周期 Hook 扩展应用    | `@sortedyuan/may/plugin`                              | `@sortedyuan/may/services` 和可复用插件                          |
 | 构建终端 Agent                | Application controller                                | `@sortedyuan/tui` 及其 `keybindings` 子路径                      |
 | 构建浏览器 Agent              | `UiHost` 或 `ApplicationUiHost`                       | `@sortedyuan/ui-client` 和 `@sortedyuan/web-ui`                  |
 | 构建编码 Agent                | Application controller                                | `@sortedyuan/coding-tools` 和执行隔离策略                        |
-| 根据配置选择模型              | `@sortedyuan/may/config`                              | `@sortedyuan/providers`                                          |
+| 根据配置选择模型              | `@sortedyuan/config`                                  | `@sortedyuan/providers`                                          |
 | 通过工具读取持久化历史        | `@sortedyuan/may/session/tools`                       | 活动 `Session` 或 `AgentApplication`                             |
 | 校验并保存图片回复            | `@sortedyuan/media`                                   | 读取 URL 或文件来源的宿主 `MediaReader`                          |
 | 追踪执行过程和查看诊断        | Core 的 `Tracer` 接口                                 | `@sortedyuan/observability`                                      |
@@ -55,6 +55,10 @@ Providers、Gateway、外部集成与 UI 使用各自的包。发布清单包含
 和 UI 由宿主应用提供。它还导出依次执行异步状态修改的 `AsyncStateSerializer`，以及复制对象并
 去掉值为 `undefined` 的字段、同时把这些字段的类型改为可选字段的 `omitUndefined()`。
 
+`MayError` 提供有类型的 `code` 和可选的 `cause`。可以捕获
+`@sortedyuan/providers` 的 `ProviderError` 或 `@sortedyuan/lsp-tools` 的
+`LspError` 处理对应领域的错误。需要针对某种错误执行恢复操作时，捕获具体的子类。
+
 `ToolRegistry` 实现 `Iterable<Tool>`，提供 `register()`、原子 `registerAll()`、
 `has()`、`get()`、`require()`、`size`、`names()`、`values()`、`definitions()`、
 `clone()`、迭代和静态 `compose()`。有歧义的名称会抛出
@@ -64,7 +68,7 @@ Providers、Gateway、外部集成与 UI 使用各自的包。发布清单包含
 `May` 在构造时保存 iterable 成员快照。每次 Run 使用 `ToolRegistry.snapshot()`
 冻结复制后的 descriptor 和 schema，并捕获回调。可选的追加式 `toolSource`
 在每次 Run/continue 时解析一次；授权绑定工具定义和宿主版本。
-`@sortedyuan/may/core/plugins` 导出 `createToolLoopGuardPlugin`、
+`@sortedyuan/may/plugin/built-ins` 导出 `createToolLoopGuardPlugin`、
 `createToolInputRepairPlugin` 和 `createSecretObfuscatorPlugin`，分别提供重复调用拦截、
 Schema 驱动入参自修复和出站密钥脱敏。参阅
 [自定义工具](../guides/custom-tool.md)和 [Core README](../../../packages/may/docs/core/README.md)。
@@ -86,7 +90,7 @@ Definition 创建时保存工具 iterable 成员快照。每次 `open({ store, .
 
 `AgentWorkspace` 与 `AgentWorkspace.open` 使用泛型参数顺序
 `<Event, Extension, Compaction, Run, Application>`。
-`@sortedyuan/may/application/git-workspace` 导出 `ProjectGitWorkspace` 及 checkpoint、diff、
+`@sortedyuan/git-workspace` 导出 `ProjectGitWorkspace` 及 checkpoint、diff、
 restore 和 worktree 类型，用于宿主控制的 Git 操作，同时导出 `openShadowGitSnapshotStore`，
 提供仓库外无锁影子 Git 快照与两阶段可撤销恢复（`stageRevert`、`clearRevert`、`commitRevert`）。
 参阅[Agent 与 Application](../concepts/agent-application.md)和
@@ -146,7 +150,7 @@ Runtime 尚未启动且没有活动执行时，`resolveRecovery()` 也接受 que
 [远程 Worker](../guides/coordination-remote.md)和
 [MaybeCode 团队](../guides/maybecode-team.md)。
 
-### `@sortedyuan/may/goals`
+### `@sortedyuan/goals`
 
 持久化目标状态、有界 continuation 和模型可见目标工具通过公开的 Agent、Model
 和 Context 接口组合。宿主提供执行能力和 continuation 策略。参阅
@@ -257,7 +261,7 @@ resource/template、prompt、completion 和 watch 使用有界内容及显式附
 可替换的 Context factory 和压缩策略包含内存托管 Context、检查、自动压缩、
 summary-tail、history-reference、裁剪、`createIncrementalInstructionTracker`（基于 epoch
 的稳定前缀增量指令）、`EmergencyOverflowShrinkStrategy`（多级溢出兜底缩容）和
-`ShakeCompactionStrategy`（零 LLM 机械卸载）。`@sortedyuan/may/context/model-summarizer`
+`ShakeCompactionStrategy`（零 LLM 机械卸载）。`@sortedyuan/may/context`
 提供模型摘要能力，`@sortedyuan/may/context/checkpoint` 导出 `createContextCheckpointTools` /
 `createContextCheckpointPlugin`，支持模型自控探索性 checkpoint 与回退。
 Context 保存当前模型可见内容，Session 保留持久化历史。参阅
@@ -267,7 +271,7 @@ Context 保存当前模型可见内容，Session 保留持久化历史。参阅
 
 持久化对话身份和事实包括串行提交、continuation、事件历史、基于 cursor 的
 查询、内存存储和 `Session.fork()` 分支。`@sortedyuan/may/session/file-store` 提供 JSONL
-存储，`@sortedyuan/may/session/catalog` 提供内存和文件 Catalog。Catalog 发现 Session，
+存储，`@sortedyuan/may/session` 提供内存和文件 Catalog。Catalog 发现 Session，
 Session Store 读取并追加单个 Session 的记录。参阅
 [配置 Session 存储](../guides/custom-storage.md)和
 [Session、Run 与 Step](../concepts/session-run-step.md)。
@@ -282,9 +286,9 @@ Headless `ToolExecutor` 评估 `PermissionPolicy`、发布审批请求并接受�
 `@sortedyuan/may/permissions/file-store` 导出 `FilePermissionRuleStore`。宿主提供审批 UI 和
 需要的执行隔离。作用域、过期和撤销见[权限策略](../guides/permission-policy.md)。
 
-### `@sortedyuan/may/config`
+### `@sortedyuan/config`
 
-加载并校验 provider 连接、model profile 和应用自有配置。`@sortedyuan/may/config/schema`
+加载并校验 provider 连接、model profile 和应用自有配置。`@sortedyuan/config/schema`
 导出 JSON Schema。Runtime 的 `apps` 值为通用结构；内置编辑器 schema 另外描述
 MaybeCode 配置。第三方应用自行校验它们的应用配置区段。参阅
 [配置参考](configuration.md)。

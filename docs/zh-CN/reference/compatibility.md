@@ -79,8 +79,8 @@ Run 和权限事件流提供实时观察。消费者处理过慢时，有界队�
 详见[事件](../concepts/events.md)。
 
 消费者需要处理未知事件类型。持久化的应用呈现数据使用 `kind` 和数字 `version`；
-拒绝不支持的版本时保留 Session。变更预览 decoder 识别已有记录中的
-`maybecode.change-preview`。该名称属于持久化格式标识，包依赖方向由导入关系定义。
+拒绝不支持的版本时保留 Session。写入时使用 `may.change-preview` 和
+`may.lsp-rename-preview`。重新打开已有 Session 时，读取端也识别对应的 `maybecode.*` 类型。
 
 ## Session 持久化
 

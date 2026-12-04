@@ -4,35 +4,33 @@
 
 ```ts
 
+import { MayError } from '@sortedyuan/may/core';
 import { Model } from '@sortedyuan/may/core';
 import { ModelEvent } from '@sortedyuan/may/core';
 import { ModelRequest } from '@sortedyuan/may/core';
 import { ModelStreamOptions } from '@sortedyuan/may/core';
-import { Tool } from '@sortedyuan/may/core';
-import { ToolUsageError } from '@sortedyuan/may/core';
-import { Usage } from '@sortedyuan/may/core';
+import type { Tool } from '@sortedyuan/may/core';
+import type { Usage } from '@sortedyuan/may/core';
 
 // @public (undocumented)
 export function createKimiFormulaTools(options: KimiFormulaToolsOptions): Promise<Tool[]>;
 
 // @public (undocumented)
-export class KimiFormulaError extends ToolUsageError {
+export class KimiFormulaError extends ProviderError<"KIMI_FORMULA_ERROR"> {
     constructor(message: string, status?: string | number | undefined, fiberId?: string | undefined, options?: ErrorOptions & {
         readonly usage?: Usage;
     });
     // (undocumented)
-    readonly code = "KIMI_FORMULA_ERROR";
-    // (undocumented)
     readonly fiberId?: string | undefined;
     // (undocumented)
     readonly status?: string | number | undefined;
+    // (undocumented)
+    readonly usage: Usage;
 }
 
 // @public (undocumented)
-export class KimiFormulaRawInputError extends Error {
-    constructor();
-    // (undocumented)
-    readonly code = "KIMI_FORMULA_RAW_INPUT_REQUIRED";
+export class KimiFormulaRawInputError extends ProviderError<"KIMI_FORMULA_RAW_INPUT_REQUIRED"> {
+    constructor(options?: ErrorOptions);
 }
 
 // @public (undocumented)

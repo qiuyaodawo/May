@@ -13,8 +13,8 @@
     },
     {
       "heading": "Select a backend",
-      "en": "7974ca07c7fe0ce7f4af9ccfb1799213da0b12300568f75d7a298e7665722023",
-      "zh": "37ff651e0276457450646c6eb2fe4ee8cc21cd1272f529c6c13b700411576c12"
+      "en": "129398c933a9637a04e24eb87e8048554d5f9439d2c17e5d80b2fcaca286db4d",
+      "zh": "cc1bbb5f69ba303ccd39e70adc9a11e63563bdb42c5d00f0ae08695e0bf42634"
     },
     {
       "heading": "SessionStore contract",
@@ -33,8 +33,8 @@
     },
     {
       "heading": "Built-in local storage",
-      "en": "4db0dbfe9700b48f9f11cd2b7d06f6b03b4f4363af34fc0de5a8ae69a6b34f81",
-      "zh": "617962e3c1309dfa594d4f272514c1844425e12b43b2c08e28c2848965935be7"
+      "en": "c4c7be68e8f25e705efd1e8f7438259196753647fe097f330a601a2f78ec2bcb",
+      "zh": "5fe71c65cbdfebe3d8eb2945563e03ebb006888c617537b08cfa4f964109e6d1"
     },
     {
       "heading": "Coordinate local file access",

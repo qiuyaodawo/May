@@ -5,9 +5,10 @@
 ## Enable recording
 
 Set `requestRecording: "required"` on `Session.create()`, `Session.resume()`,
-`Session.fork()`, `AgentApplication.open()`, or `defineAgent()`. The default is
-`"required"`. Set `providerBodyRecording: true` to also save the provider body;
-this independent option defaults to false and must be supplied again on resume or fork. Configure a model,
+`Session.fork()`, or `defineAgent()`. For `AgentApplication.open()`, set
+`tracing.requestRecording`. Recording defaults to `"required"`. To also save
+the provider body, set `providerBodyRecording: true`, under `tracing` for
+`AgentApplication.open()`. Supply this option again on resume or fork. Configure a model,
 runtime and Session store before enabling recording. FileSessionStore flushes
 each request definition/reference batch before the provider sends its request.
 

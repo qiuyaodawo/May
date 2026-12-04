@@ -15,7 +15,7 @@ and release scope are governed by the repository's release configuration.
 
 `@sortedyuan/may` contains the framework modules listed below; install the package
 once and import the required subpaths. Providers, Gateway, integrations and UI
-retain their own packages. The release list contains 15 packages.
+retain their own packages. The release list contains 19 packages.
 
 ## Choose a package for your task
 
@@ -24,16 +24,16 @@ retain their own packages. The release list contains 15 packages.
 | Run a model/tool loop in memory             | `@sortedyuan/may/core`                                | A provider adapter                                                          |
 | Define reusable Agent behavior and policy   | `defineAgent()` from `@sortedyuan/may`                | `ToolRegistry` from `@sortedyuan/may/core`                                  |
 | Build a durable single-session Agent        | `AgentDefinition.open()` or `AgentApplication.open()` | `@sortedyuan/may/session`, `@sortedyuan/may/context`, permissions and tools |
-| Manage several Sessions                     | `AgentWorkspace` from `@sortedyuan/may`               | `SessionCatalog` from `@sortedyuan/may/session/catalog`                     |
+| Manage several Sessions                     | `AgentWorkspace` from `@sortedyuan/may`               | `SessionCatalog` from `@sortedyuan/may/session`                             |
 | Coordinate teams and remote workers         | `@sortedyuan/coordination`                            | Agent definitions, durable stores and host policies                         |
-| Continue work toward a durable goal         | `@sortedyuan/may/goals`                               | A host Agent and bounded continuation policy                                |
+| Continue work toward a durable goal         | `@sortedyuan/goals`                                   | A host Agent and bounded continuation policy                                |
 | Trigger tasks on a schedule or event        | `@sortedyuan/scheduler`                               | SQLite storage and an idempotent dispatcher                                 |
 | Evaluate task results across configurations | `@sortedyuan/eval`                                    | Execution adapters, isolated environments, evaluators and reports           |
 | Extend an application with lifecycle Hooks  | `@sortedyuan/may/plugin`                              | `@sortedyuan/may/services` and reusable plugins                             |
 | Build a terminal Agent                      | An application controller                             | `@sortedyuan/tui` and its `keybindings` subpath                             |
 | Build a browser Agent                       | `UiHost` or `ApplicationUiHost`                       | `@sortedyuan/ui-client` and `@sortedyuan/web-ui`                            |
 | Build a coding Agent                        | An application controller                             | `@sortedyuan/coding-tools` and an execution isolation policy                |
-| Select models from configuration            | `@sortedyuan/may/config`                              | `@sortedyuan/providers`                                                     |
+| Select models from configuration            | `@sortedyuan/config`                                  | `@sortedyuan/providers`                                                     |
 | Read durable history through a tool         | `@sortedyuan/may/session/tools`                       | An active `Session` or `AgentApplication`                                   |
 | Validate and store image replies            | `@sortedyuan/media`                                   | A host `MediaReader` for URL or file sources                                |
 | Trace execution and inspect diagnostics     | Core's `Tracer` interface                             | `@sortedyuan/observability`                                                 |
@@ -62,6 +62,11 @@ those fields as optional. Storage, provider
 selection, application configuration, permission policy and UI belong to the
 host application.
 
+`MayError` exposes a typed `code` and supports an optional `cause`.
+Catch `ProviderError` from `@sortedyuan/providers` or `LspError` from
+`@sortedyuan/lsp-tools` to handle errors in that domain. Catch a concrete
+subclass when the caller needs recovery behavior specific to that error.
+
 `ToolRegistry` implements `Iterable<Tool>`. Its API includes `register()`, atomic
 `registerAll()`, `has()`, `get()`, `require()`, `size`, `names()`, `values()`,
 `definitions()`, `clone()`, iteration and static `compose()`. Ambiguous names
@@ -73,7 +78,7 @@ registration keeps schema references without deep freezing them.
 `ToolRegistry.snapshot()` to freeze copied descriptors and schemas and capture
 callbacks. An optional additive `toolSource` is resolved once for each
 Run/continue; authorization binds the tool definition and host version.
-`@sortedyuan/may/core/plugins` exports `createToolLoopGuardPlugin`,
+`@sortedyuan/may/plugin/built-ins` exports `createToolLoopGuardPlugin`,
 `createToolInputRepairPlugin`, and `createSecretObfuscatorPlugin` for loop detection,
 schema-guided input repair, and outbound secret obfuscation. See
 [Custom tools](../guides/custom-tool.md) and the
@@ -97,7 +102,7 @@ install `session_history` and tool presentation support.
 
 `AgentWorkspace` and `AgentWorkspace.open` use the generic parameter order
 `<Event, Extension, Compaction, Run, Application>`.
-`@sortedyuan/may/application/git-workspace` exports `ProjectGitWorkspace` and its checkpoint,
+`@sortedyuan/git-workspace` exports `ProjectGitWorkspace` and its checkpoint,
 diff, restore and worktree types for host-controlled Git workflows, along with
 `openShadowGitSnapshotStore` for lock-free out-of-repo shadow Git snapshots and two-stage
 reversible revert (`stageRevert`, `clearRevert`, `commitRevert`).
@@ -165,7 +170,7 @@ See [Task graphs](../guides/coordination.md),
 [Remote Workers](../guides/coordination-remote.md) and
 [MaybeCode teams](../guides/maybecode-team.md).
 
-### `@sortedyuan/may/goals`
+### `@sortedyuan/goals`
 
 Durable goal state, bounded continuation and model-facing goal tools compose
 through public Agent, Model and Context interfaces. The host supplies execution
@@ -288,7 +293,7 @@ Context, inspection, automatic compaction, summary-tail, history-reference, prun
 `createIncrementalInstructionTracker` (epoch-based stable-prefix instruction deltas),
 `EmergencyOverflowShrinkStrategy` (multi-stage overflow fallback), and
 `ShakeCompactionStrategy` (zero-LLM mechanical offload).
-`@sortedyuan/may/context/model-summarizer` provides model-backed summarization, and
+`@sortedyuan/may/context` also provides model-backed summarization, and
 `@sortedyuan/may/context/checkpoint` exports `createContextCheckpointTools` /
 `createContextCheckpointPlugin` for model-controlled exploratory checkpoint and rewind.
 Context contains the current model-visible view; Session retains durable history.
@@ -299,7 +304,7 @@ See [Context and history](../concepts/context-and-history.md).
 Durable conversation identity and facts include serialized submission and
 continuation, event history, cursor-based queries, in-memory storage and branching
 through `Session.fork()`. `@sortedyuan/may/session/file-store` supplies JSONL storage;
-`@sortedyuan/may/session/catalog` supplies in-memory and file Catalogs. A Catalog discovers
+`@sortedyuan/may/session` supplies in-memory and file Catalogs. A Catalog discovers
 Sessions; a Session Store reads and appends one Session's records.
 See [Configure Session storage](../guides/custom-storage.md) and
 [Session, Run and Step](../concepts/session-run-step.md).
@@ -317,10 +322,10 @@ and `InMemoryPermissionRuleStore` support persistent approval rules;
 The host provides approval UI and any required execution isolation. See
 [Permission policy](../guides/permission-policy.md) for scope, expiry and revocation.
 
-### `@sortedyuan/may/config`
+### `@sortedyuan/config`
 
 Loads and validates provider connections, model profiles and application-owned
-configuration. `@sortedyuan/may/config/schema` exports JSON Schema. The runtime `apps` value
+configuration. `@sortedyuan/config/schema` exports JSON Schema. The runtime `apps` value
 is generic; the bundled editor schema additionally describes MaybeCode settings.
 Third-party applications validate their own application section. See
 [Configuration reference](configuration.md).

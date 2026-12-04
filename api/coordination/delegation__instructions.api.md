@@ -7,12 +7,12 @@
 import { RunBudget } from '@sortedyuan/may/core';
 
 // @public
-export function delegationInstructions(configuration: MaybeCodeSubagentConfiguration, available: boolean): string;
+export function delegationInstructions(configuration: SubagentConfiguration, available: boolean): string;
 
 // @public
 export function subagentInstructions(options: {
     readonly base: string;
-    readonly role: MaybeCodeSubagentRole;
+    readonly role: SubagentRole;
     readonly workspace: string;
     readonly maxDepthReached: boolean;
     readonly files?: readonly string[];

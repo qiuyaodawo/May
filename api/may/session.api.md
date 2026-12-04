@@ -630,10 +630,8 @@ export interface SessionRecovery {
 }
 
 // @public (undocumented)
-export class SessionRecoveryRequiredError extends Error {
-    constructor(recoveries: readonly SessionRecovery[]);
-    // (undocumented)
-    readonly code = "SESSION_RECOVERY_REQUIRED";
+export class SessionRecoveryRequiredError extends MayError<"SESSION_RECOVERY_REQUIRED"> {
+    constructor(recoveries: readonly SessionRecovery[], options?: ErrorOptions);
     // (undocumented)
     readonly recoveries: readonly SessionRecovery[];
 }

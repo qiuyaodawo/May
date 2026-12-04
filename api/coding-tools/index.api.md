@@ -5,8 +5,13 @@
 ```ts
 
 import { ChildProcess } from 'node:child_process';
+import { createDeepSeekSearchBackend } from '@sortedyuan/providers/search-backends';
+import { createZhipuSearchBackend } from '@sortedyuan/providers/search-backends';
 import { Tool } from '@sortedyuan/may/core';
 import { Usage } from '@sortedyuan/may/core';
+import { WebSearchBackend } from '@sortedyuan/providers/search-backends';
+import { WebSearchResultItem } from '@sortedyuan/providers/search-backends';
+import { WebSearchToolError } from '@sortedyuan/providers/search-backends';
 
 // @public (undocumented)
 export interface ApplyPatchToolOptions {
@@ -207,8 +212,7 @@ export function createCodingTool(name: CodingToolName, options: CodingToolsOptio
 // @public (undocumented)
 export function createCodingTools(options: CodingToolsOptions): Tool[];
 
-// @public (undocumented)
-export function createDeepSeekSearchBackend(options: BackendOptions): WebSearchBackend;
+export { createDeepSeekSearchBackend }
 
 // @public (undocumented)
 export function createDefaultShellProfile(platform?: NodeJS.Platform): ShellProfile;
@@ -281,10 +285,7 @@ export function createWebSearchTool(options: WebSearchToolOptions): Tool<{
 // @public (undocumented)
 export function createWriteTool(options: WriteToolOptions): Tool<WriteToolInput, WriteToolOutput>;
 
-// @public (undocumented)
-export function createZhipuSearchBackend(options: BackendOptions & {
-    readonly searchEngine: "search_std" | "search_pro" | "search_pro_sogou" | "search_pro_quark";
-}): WebSearchBackend;
+export { createZhipuSearchBackend }
 
 // @public (undocumented)
 export function decodeToolChangePreviewPresentation(kind: string, version: number, data: unknown): ToolChangePreview | undefined;
@@ -451,6 +452,9 @@ export interface GrepOutput {
     readonly truncated: boolean;
 }
 
+// @public (undocumented)
+export function isProtectedRulesPath(target: string, rules: string): boolean;
+
 // @public
 export function loadCodingInstructions(options: Readonly<LoadCodingInstructionsOptions>): Promise<CodingInstructions>;
 
@@ -473,12 +477,6 @@ export interface LoadCodingInstructionsOptions {
 // @public (undocumented)
 export function loadSubdirectoryInstructions(workspace: string, targetFilePath: string, options?: SubdirectoryInstructionsOptions): Promise<readonly CodingInstructionDocument[]>;
 
-// @public @deprecated (undocumented)
-export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_KIND = "maybecode.change-preview";
-
-// @public @deprecated (undocumented)
-export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_VERSION = 1;
-
 // @public (undocumented)
 export const minimizeShellOutput: ShellOutputMinimizer;
 
@@ -497,6 +495,9 @@ export function openCodingExecutionEnvironment(options: {
     readonly signal?: AbortSignal;
     readonly cacheDirectory?: string;
 }): Promise<CodingExecutionEnvironment>;
+
+// @public (undocumented)
+export function permissionMutationPaths(tool: string, input: unknown): readonly string[];
 
 // @public (undocumented)
 export interface QuestionToolOptions {
@@ -560,6 +561,9 @@ export interface ReadToolOutput {
 }
 
 // @public (undocumented)
+export function readWorkspaceTextFile(workspace: string, path: string, maxBytes: number, signal: AbortSignal): Promise<string>;
+
+// @public (undocumented)
 export function resolveExistingWorkspacePath(cwd: string, inputPath: string, options?: WorkspacePathOptions): Promise<WorkspacePath>;
 
 // @public (undocumented)
@@ -580,6 +584,9 @@ export function searchLimits(options: SearchToolOptions): {
     maxOutputBytes: number;
     timeoutMs: number;
 };
+
+// @public (undocumented)
+export function searchTargetsProtectedRules(tool: "grep" | "glob", input: unknown, target: string, rules: string): boolean;
 
 // @public (undocumented)
 export interface SearchToolOptions {
@@ -723,8 +730,8 @@ export interface TodoToolInput {
     }[] | undefined;
 }
 
-// @public
-export const TOOL_CHANGE_PREVIEW_PRESENTATION_KIND = "maybecode.change-preview";
+// @public (undocumented)
+export const TOOL_CHANGE_PREVIEW_PRESENTATION_KIND = "may.change-preview";
 
 // @public (undocumented)
 export const TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION = 1;
@@ -788,21 +795,7 @@ export interface ToolTodoStore {
     write(update: (current: readonly ToolTodo[]) => readonly ToolTodo[]): Promise<readonly ToolTodo[]>;
 }
 
-// @public (undocumented)
-export interface WebSearchBackend {
-    // (undocumented)
-    readonly id: string;
-    // (undocumented)
-    search(query: {
-        readonly query: string;
-        readonly count: number;
-    }, signal: AbortSignal, options?: {
-        readonly maxResponseBytes: number;
-    }): Promise<{
-        readonly items: readonly WebSearchResultItem[];
-        readonly usage: Usage;
-    }>;
-}
+export { WebSearchBackend }
 
 // @public (undocumented)
 export interface WebSearchOutput {
@@ -812,28 +805,9 @@ export interface WebSearchOutput {
     readonly usage: Usage;
 }
 
-// @public (undocumented)
-export interface WebSearchResultItem {
-    // (undocumented)
-    readonly published?: string;
-    // (undocumented)
-    readonly siteName?: string;
-    // (undocumented)
-    readonly summary: string;
-    // (undocumented)
-    readonly title: string;
-    // (undocumented)
-    readonly url: string;
-}
+export { WebSearchResultItem }
 
-// @public (undocumented)
-export class WebSearchToolError extends Error {
-    constructor(message: string, status?: number | undefined, code?: string | undefined);
-    // (undocumented)
-    readonly code?: string | undefined;
-    // (undocumented)
-    readonly status?: number | undefined;
-}
+export { WebSearchToolError }
 
 // @public (undocumented)
 export interface WebSearchToolOptions {

@@ -10,15 +10,15 @@ import type { RunResult } from '@sortedyuan/may/core';
 import type { Usage } from '@sortedyuan/may/core';
 
 // @public (undocumented)
-export type MaybeCodeDelegationEvent = {
+export type DelegationEvent = {
     readonly type: "delegation.started";
-    readonly state: MaybeCodeDelegationState;
+    readonly state: DelegationState;
 } | {
     readonly type: "delegation.updated";
-    readonly state: MaybeCodeDelegationState;
+    readonly state: DelegationState;
 } | {
     readonly type: "delegation.finished";
-    readonly state: MaybeCodeDelegationState;
+    readonly state: DelegationState;
 } | {
     readonly type: "delegation.event";
     readonly taskId: string;
@@ -29,7 +29,7 @@ export type MaybeCodeDelegationEvent = {
 };
 
 // @public
-export interface MaybeCodeDelegationRequest {
+export interface DelegationRequest {
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
@@ -39,13 +39,32 @@ export interface MaybeCodeDelegationRequest {
     // (undocumented)
     readonly startedAt: number;
     // (undocumented)
-    readonly status: MaybeCodeDelegationStatus;
+    readonly status: DelegationStatus;
     // (undocumented)
-    readonly tasks: readonly MaybeCodeDelegationTask[];
+    readonly tasks: readonly DelegationTask[];
 }
 
 // @public
-export interface MaybeCodeDelegationState {
+export interface DelegationRequestRun {
+    // (undocumented)
+    readonly result: RunResult;
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly sessionId: string;
+    readonly turn: number;
+}
+
+// @public (undocumented)
+export interface DelegationRun extends AgentRun {
+    // (undocumented)
+    readonly requestId: string;
+    // (undocumented)
+    runs(): Promise<readonly DelegationRequestRun[]>;
+}
+
+// @public
+export interface DelegationState {
     // (undocumented)
     readonly budget?: {
         readonly modelCalls: number;
@@ -60,18 +79,18 @@ export interface MaybeCodeDelegationState {
     // (undocumented)
     readonly startedAt: number;
     // (undocumented)
-    readonly status: MaybeCodeDelegationStatus;
+    readonly status: DelegationStatus;
     // (undocumented)
-    readonly tasks: readonly MaybeCodeDelegationTask[];
+    readonly tasks: readonly DelegationTask[];
     // (undocumented)
     readonly updatedAt: number;
 }
 
 // @public (undocumented)
-export type MaybeCodeDelegationStatus = "running" | "completed" | "failed" | "cancelled" | "recovery-required" | "interrupted";
+export type DelegationStatus = "running" | "completed" | "failed" | "cancelled" | "recovery-required" | "interrupted";
 
-// @public
-export interface MaybeCodeDelegationTask {
+// @public (undocumented)
+export interface DelegationTask {
     // (undocumented)
     readonly budget?: {
         readonly modelCalls: number;
@@ -99,7 +118,7 @@ export interface MaybeCodeDelegationTask {
 }
 
 // @public
-export interface MaybeCodeDelegationToolRecord {
+export interface DelegationToolRecord {
     // (undocumented)
     readonly name: string;
     // (undocumented)
@@ -111,34 +130,15 @@ export interface MaybeCodeDelegationToolRecord {
 }
 
 // @public (undocumented)
-export interface MaybeCodeDelegationToolRecords {
+export interface DelegationToolRecords {
     // (undocumented)
-    readonly records: readonly MaybeCodeDelegationToolRecord[];
+    readonly records: readonly DelegationToolRecord[];
     // (undocumented)
     readonly sessionId: string;
     // (undocumented)
     readonly taskId: string;
     // (undocumented)
     readonly truncated: boolean;
-}
-
-// @public
-export interface MaybeCodeRequestRun {
-    // (undocumented)
-    readonly result: RunResult;
-    // (undocumented)
-    readonly runId: string;
-    // (undocumented)
-    readonly sessionId: string;
-    readonly turn: number;
-}
-
-// @public (undocumented)
-export interface MaybeCodeRun extends AgentRun {
-    // (undocumented)
-    readonly requestId: string;
-    // (undocumented)
-    runs(): Promise<readonly MaybeCodeRequestRun[]>;
 }
 
 // (No @packageDocumentation comment for this package)

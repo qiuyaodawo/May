@@ -167,7 +167,7 @@ try {
 不可修改的数据，以及包含 `AbortSignal` 和当前 Session、Run、Step 标识的上下文。
 转换 handler 返回经过验证的替换数据，返回 `undefined` 时保留当前值。观察 handler
 不返回替换值。默认超时为 30000 毫秒，通过 `PluginHostOptions.timeoutMs` 或
-`AgentApplicationOptions.pluginHookTimeoutMs` 配置。
+应用的 `plugins.hookTimeoutMs` 配置。
 
 错误默认传播。明确启用观察错误隔离时，需要提供 `PluginHostOptions.onHookError`，
 宿主等待错误报告完成。转换错误始终传播。终止观察 Hooks 声明 `allowAborted`，
@@ -246,8 +246,8 @@ provider、model、adapter 和 profile。仅提供 `model` 的插件将未知名
 | `@sortedyuan/may/services/models`      | `createModelPlugin`、`createModelWrapperPlugin`；Model 实例及包装                                                             |
 | `@sortedyuan/may/services/permissions` | `createPermissionPlugin`；PermissionPolicy                                                                                    |
 | `@sortedyuan/may/services/skills`      | `createSkillsPlugin`；发现、激活、指令、工具及状态保存                                                                        |
-| `@sortedyuan/may/goals/plugin`         | `createGoalsPlugin`；持久目标、预算及继续执行                                                                                 |
-| `@sortedyuan/may/history-memory`       | `createHistoryMemoryPlugin`；历史 Context 笔记、查询和压缩                                                                    |
+| `@sortedyuan/goals/plugin`             | `createGoalsPlugin`；持久目标、预算及继续执行                                                                                 |
+| `@sortedyuan/history-memory`           | `createHistoryMemoryPlugin`；历史 Context 笔记、查询和压缩                                                                    |
 | `@sortedyuan/coordination/delegation`  | `createDelegationPlugin`、`createWorkspaceFilesPlugin`；子 Agent、共享预算及工作区文件访问                                    |
 | `@sortedyuan/mcp/plugin`               | `createMcpPlugin`、`createMcpHostPlugin`、`createSharedMcpPlugin`；连接、工具目录、认证、交互及任务日志                       |
 | `@sortedyuan/observability/plugin`     | application、host 和共享资源工厂；tracing 及 exporter 关闭                                                                    |

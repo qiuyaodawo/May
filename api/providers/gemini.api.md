@@ -5,6 +5,7 @@
 ```ts
 
 import type { JsonSchema } from '@sortedyuan/may/core';
+import { MayError } from '@sortedyuan/may/core';
 import type { Message } from '@sortedyuan/may/core';
 import { Model } from '@sortedyuan/may/core';
 import { ModelEvent } from '@sortedyuan/may/core';
@@ -19,10 +20,8 @@ export function convertGeminiUsage(metadata: GeminiUsageMetadata): Usage;
 export const GEMINI_MODEL_STATE_TYPE = "google-gemini.content.v1";
 
 // @public (undocumented)
-export class GeminiApiError extends Error {
-    constructor(status: number, message: string, retryAfterMs?: number | undefined);
-    // (undocumented)
-    readonly code = "GEMINI_API_ERROR";
+export class GeminiApiError extends ProviderError<"GEMINI_API_ERROR"> {
+    constructor(status: number, message: string, retryAfterMs?: number | undefined, options?: ErrorOptions);
     // (undocumented)
     readonly retryAfterMs?: number | undefined;
     // (undocumented)
@@ -38,10 +37,8 @@ export interface GeminiContent {
 }
 
 // @public (undocumented)
-export class GeminiFinishReasonError extends Error {
-    constructor(finishReason: string);
-    // (undocumented)
-    readonly code = "GEMINI_INCOMPLETE_RESPONSE";
+export class GeminiFinishReasonError extends ProviderError<"GEMINI_INCOMPLETE_RESPONSE"> {
+    constructor(finishReason: string, options?: ErrorOptions);
     // (undocumented)
     readonly finishReason: string;
 }
@@ -170,10 +167,8 @@ export interface GeminiPart {
 }
 
 // @public (undocumented)
-export class GeminiProtocolError extends Error {
+export class GeminiProtocolError extends ProviderError<"GEMINI_PROTOCOL_ERROR"> {
     constructor(message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code = "GEMINI_PROTOCOL_ERROR";
 }
 
 // @public (undocumented)

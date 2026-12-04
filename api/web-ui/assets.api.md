@@ -7,10 +7,7 @@
 import type { UiAssets } from '@sortedyuan/ui-client/server';
 
 // @public
-export function webUiAssets(title: string, kind: "session" | "task", options?: {
-    readonly extensionModule?: string;
-    readonly browserLogin?: boolean;
-}): Promise<UiAssets>;
+export function webUiAssets(title: string, kind: "session" | "task", options?: WebUiAssetsOptions): Promise<UiAssets>;
 
 // (No @packageDocumentation comment for this package)
 

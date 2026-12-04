@@ -8,13 +8,13 @@
     },
     {
       "heading": "Package reference",
-      "en": "8ecfaf03cdac6bd825c6f52ea0caf0744a8937271fc5088329bf244cc1600021",
-      "zh": "41d711c92dea192fe905bdef1a1ec7506bba3fd8c2fa8c4ec2089ad8aa4b8ede"
+      "en": "969091ae33c2bcadcf591f5fd9977135484c799d66e9701b26af7e3fbf2769fb",
+      "zh": "321b350adce0292af4aa882d25c5ca9ef8848f0957dc71a202ca4ecbf6cb193c"
     },
     {
       "heading": "Choose a package for your task",
-      "en": "5e7ff48c8c2398462ae1588fa09ce4e7c9bdfeabd6da6ba651be2ef448d7023f",
-      "zh": "22746e2d710536e70d4d4d3579d0b4c38c1791824a7f4d166fa075a92956578a"
+      "en": "202f444accf2430b4d5ce6a2c80b5c5a46ec8135489dd0e73d3c94ff2515b192",
+      "zh": "87efbfc5e641b9ee28fd5407adce7328b66d61d6897d88bcde872bb511a6c051"
     },
     {
       "heading": "Runtime and application",
@@ -28,13 +28,13 @@
     },
     {
       "heading": "@sortedyuan/may/core",
-      "en": "8c40a18e94d1bdb3d997b99eb9fa2c2807b35b886f89e72245f7a31d0f503db6",
-      "zh": "ff83d51af67625fddeaa0ea7390ae4ae80dd86bb9201ba5284af06e2f246a9a4"
+      "en": "cd8db0d14a9bbe36fe5dc0b07da9776434b1bc28c08a41f841b8dd546f0caf80",
+      "zh": "dd8d2c833717604a0621c948562401991dbbec26e31986ea409d75785fd9ab52"
     },
     {
       "heading": "@sortedyuan/may and @sortedyuan/may/application",
-      "en": "c68b0572235e9abac480cacd8470a3657a9006803d1f579b1fff0779951e515c",
-      "zh": "c66985c938611cf6b010705693be36db9c6f786513894c23f5305c97c3867608"
+      "en": "dadb498c190029ee858e1e7b7301b2235c459fc8158826f8eb2e159d5c4b412f",
+      "zh": "70896af4a33ad65d746aca28523f601a2d0c48018d18e4a430c75275f32a6642"
     },
     {
       "heading": "@sortedyuan/coordination",
@@ -42,9 +42,9 @@
       "zh": "d2739eedaa9e1aba90f1e4f252d4b9e7cbfea74c29e26efe8151938f46fe74c6"
     },
     {
-      "heading": "@sortedyuan/may/goals",
-      "en": "157354d2839def3ae796f0cdfb6ded8baffc86b29b40690b56244c0dd328b652",
-      "zh": "5bbc4b124ffca8076f4664d81f269654c03f91d75dd05f1e0119e7445dbbc075"
+      "heading": "@sortedyuan/goals",
+      "en": "bdbe6a40e5d46b704864a015de150e438e51f797133945a72a0dd2c63d4b69e4",
+      "zh": "fd74e7972c1d2f1fb284930959222d2d4d6f3399d5fa52cca4cf04edf49956e9"
     },
     {
       "heading": "@sortedyuan/scheduler",
@@ -93,13 +93,13 @@
     },
     {
       "heading": "@sortedyuan/may/context",
-      "en": "b399420188b54c9c9e814c640943702e465acaa5b17b62a61743c3a4d1ddceb6",
-      "zh": "1e953fd61f36311db956ec717b80e13b350172d3abe7fda43da3bb4ea0b5421b"
+      "en": "92ca756cdecf3f5f7a338156d0f5005b4a5c83d0170e147a20c7f7c8836e11d3",
+      "zh": "276e1220c2184026878ce48f53a1f8fb11b60911a8bedaea3c758882f260baf5"
     },
     {
       "heading": "@sortedyuan/may/session",
-      "en": "b3bd923145e819070e71841a430117742ab36b23cfb6d936c4043b6c0eabcf36",
-      "zh": "d8457b1494ec6fb2782a5a6224e71a6c984efd44900316fcc7e4b9f13a48254a"
+      "en": "d8601788ca17c7925f5865b2ba41e7b246fa4579a5f98a1a687058996c342ee8",
+      "zh": "b2dd7f326738095dc2fafb15e1b7a6859536782aeed4a0cc2d352f55f38255cd"
     },
     {
       "heading": "@sortedyuan/may/permissions",
@@ -107,9 +107,9 @@
       "zh": "477bf8ba14be09d7a5c24eb8f8e4757784c3f4e4c8db49a54df2c4d896f99b8b"
     },
     {
-      "heading": "@sortedyuan/may/config",
-      "en": "d88ced7d398ec3ebad442f4f1994d1153233da1eb8319a97c8d02348f9432877",
-      "zh": "d380b5c3fb8afda400ef8f1694c11886d6c6039a0f9da0a43f2c0b21aa5bfbf2"
+      "heading": "@sortedyuan/config",
+      "en": "c3d6c21dd29113f9248c8eeb2d0166b98f173c84ec669d6e5b752181b3edf948",
+      "zh": "713bfabc621d5aa431f08133b0e97b85d9edfaf9d1d9c510059e272e1c1b18ac"
     },
     {
       "heading": "Models and providers",

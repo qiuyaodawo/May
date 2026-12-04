@@ -20,8 +20,8 @@ MaybeCode 在[首次启动配置](../guides/maybecode.md#首次启动配置)中�
 本文用于查询字段与默认值。应用启动及操作见[MaybeCode](../guides/maybecode.md)和
 [MaybeClaw](../guides/maybeclaw.md)。
 
-[`packages/may/may-config.schema.json`](../../../packages/may/may-config.schema.json)
-（导出为 `@sortedyuan/may/config/schema`）描述 `providers`、`models` 和 `defaultModel`。
+[`packages/config/may-config.schema.json`](../../../packages/config/may-config.schema.json)
+（导出为 `@sortedyuan/config/schema`）描述 `providers`、`models` 和 `defaultModel`。
 每个应用持有自己 `apps.<id>` 部分的 schema，并在启动时校验；取值无效时报告带有字段路径的
 `MayConfigValidationError`。为了在编辑器中补全整个文件，请把文件关联到使用它的应用的组合 schema：
 
@@ -41,7 +41,7 @@ MaybeCode 在[首次启动配置](../guides/maybecode.md#首次启动配置)中�
 ```
 
 具体文件 URL 取决于仓库位置。也可以在编辑器的工作区设置中把
-`~/.may/config.json` 映射到 schema。应用通过 `@sortedyuan/may/config` 的
+`~/.may/config.json` 映射到 schema。应用通过 `@sortedyuan/config` 的
 `createApplicationConfigSchema(id, section, title)` 生成组合 schema，并通过
 `createApplicationConfigValidator(id, section)` 校验自己的部分。
 

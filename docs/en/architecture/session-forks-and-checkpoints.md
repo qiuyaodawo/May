@@ -23,7 +23,7 @@ state from versions recorded with historical replies.
 
 General Session branching supports any host. Git initialization, automatic commits,
 and worktree management apply to applications with project file workspaces.
-`Session.fork()`, `AgentApplication.open({ fork })`, and `AgentWorkspace.forkSession()`
+`Session.fork()`, `AgentApplication.open({ session: { store, fork } })`, and `AgentWorkspace.forkSession()`
 provide reusable branching. `ProjectGitWorkspace` supplies Node.js file version management.
 MaybeCode integrates both components with its TUI, WebUI, and client protocol.
 

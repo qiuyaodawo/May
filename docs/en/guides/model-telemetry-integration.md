@@ -23,7 +23,7 @@ The observability plugin owns its processor and closes it with the application.
 
 ```ts
 import { defineAgent } from "@sortedyuan/may";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import {
   createBuiltinProviderAdapterRegistry,
   createModelCapabilityResolver,

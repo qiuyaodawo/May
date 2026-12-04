@@ -25,6 +25,9 @@ optional creation metadata, a monotonically sequenced event history, and a
 configured `May` runtime. It can outlive any individual Run and can be resumed
 with a newly constructed runtime.
 
+May includes a UUID in automatically generated Session identifiers. Store the
+full identifier and use it as `sessionId` when calling `Session.resume()`.
+
 `Session.create()` requires a runtime and uses an in-memory store unless a
 `SessionStore` is supplied. It refuses to create over a non-empty history and
 first appends `session.created`. `Session.resume()` requires an existing,

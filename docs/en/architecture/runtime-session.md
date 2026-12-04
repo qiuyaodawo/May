@@ -298,11 +298,10 @@ queue. A product can rebuild the active application on the same Session through
 `transitionApplication`, or serialize product-only configuration work through
 `runStateTransition`.
 
-`git-workspace.ts` provides `ProjectGitWorkspace` through the
-`@sortedyuan/may/application/git-workspace` subpath. It manages project Git
+`@sortedyuan/git-workspace` provides `ProjectGitWorkspace`. It manages project Git
 checkpoints, diffs, restoration previews and registered worktrees for a Node.js
-host. The file imports only `core` and `storage`; the other application modules
-run without it, and the host decides when to commit and when to create worktrees.
+host. The package uses May Core and storage APIs. The host decides when to
+commit and when to create worktrees.
 See [Git workspaces and file checkpoints](../guides/git-workspaces.md).
 
 These classes provide ordering and dependency-injection seams; they do not
@@ -369,12 +368,11 @@ model updates and input serialization, and maps generic tool-presentation events
 to the change-preview event. `MaybeCodeWorkspace` wraps `AgentWorkspace` for
 sessions, worktrees, MCP operations and model-profile and effort policy.
 
-Its explicit product UI boundary is `MaybeCodeController`: user intents are
-methods, while asynchronous model, tool, permission, context, and session
-changes are a `MaybeCodeEvent` stream. `MaybeCodeWorkspace` implements this
-headless interface. `controller.application` returns the `MaybeCodeApplication` of
-the active Session for reading its state, and `controller.transition(action)` runs a
-state change on that Session's queue.
+The UI receives `MaybeCodeEvent` streams and sends actions through
+`MaybeCodeController`. `MaybeCodeWorkspace` implements this headless interface
+with operations grouped under `git`, `mcp`, `models`, `goals`, `followUps`,
+`skills` and `delegation`. For example, use `controller.models.current` to read
+the active model and `controller.goals.getGoal()` to read the current goal.
 The bundled frontends consume this interface. Another UI can consume the same
 controller without inheriting MaybeCode's rendering or command policy.
 

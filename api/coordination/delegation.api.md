@@ -5,16 +5,17 @@
 ```ts
 
 import type { AgentApplicationEvent } from '@sortedyuan/may';
-import { AgentApplicationOptions } from '@sortedyuan/may';
+import { AgentApplicationPermissionOptions } from '@sortedyuan/may';
 import type { AgentRun } from '@sortedyuan/may';
-import { ApplicationExecution } from '@sortedyuan/may';
+import type { ApplicationExecution } from '@sortedyuan/may';
 import type { ApprovalDecision } from '@sortedyuan/may/permissions';
-import type { AutoCompactionMode } from '@sortedyuan/may/history-memory';
-import { CodingExecutionEnvironment } from '@sortedyuan/coding-tools';
+import type { AutoCompactionMode } from '@sortedyuan/history-memory';
+import type { CodingExecutionEnvironment } from '@sortedyuan/coding-tools';
 import { CodingToolsOptions } from '@sortedyuan/coding-tools';
-import { ContextBudget } from '@sortedyuan/may/context';
-import { ContextCompactionStrategy } from '@sortedyuan/may/context';
-import { FetchToolOptions } from '@sortedyuan/coding-tools';
+import type { ContextBudget } from '@sortedyuan/may/context';
+import type { ContextCompactionStrategy } from '@sortedyuan/may/context';
+import type { FetchToolOptions } from '@sortedyuan/coding-tools';
+import { MayError } from '@sortedyuan/may/core';
 import { Model } from '@sortedyuan/may/core';
 import type { ModelEvent } from '@sortedyuan/may/core';
 import type { ModelStreamOptions } from '@sortedyuan/may/core';
@@ -35,7 +36,7 @@ import { TraceAttributes } from '@sortedyuan/may/core';
 import { Tracer } from '@sortedyuan/may/core';
 import type { Usage } from '@sortedyuan/may/core';
 import { UsageCost } from '@sortedyuan/may/core';
-import { UserMessage } from '@sortedyuan/may/core';
+import type { UserMessage } from '@sortedyuan/may/core';
 import type { WorkspaceFileFeedback } from '@sortedyuan/coding-tools';
 import { WorkspaceFileGuard } from '@sortedyuan/coding-tools';
 
@@ -56,7 +57,7 @@ export function createWorkspaceFilesPlugin(options: {
 export const DEFAULT_SUBAGENT_ROLE = "worker";
 
 // @public
-export function defaultSubagentConfiguration(): MaybeCodeSubagentConfiguration;
+export function defaultSubagentConfiguration(): SubagentConfiguration;
 
 // @public (undocumented)
 export interface DelegationAccess {
@@ -64,29 +65,69 @@ export interface DelegationAccess {
     get(): SubagentHost;
 }
 
-// @public
-export function delegationInstructions(configuration: MaybeCodeSubagentConfiguration, available: boolean): string;
+// @public (undocumented)
+export class DelegationConfigError extends MayError<"DELEGATION_CONFIG_ERROR"> {
+    constructor(message: string, options?: ErrorOptions);
+}
 
 // @public (undocumented)
-export interface DelegationPluginOptions {
+export type DelegationEvent = {
+    readonly type: "delegation.started";
+    readonly state: DelegationState;
+} | {
+    readonly type: "delegation.updated";
+    readonly state: DelegationState;
+} | {
+    readonly type: "delegation.finished";
+    readonly state: DelegationState;
+} | {
+    readonly type: "delegation.event";
+    readonly taskId: string;
+    readonly role: string;
+    readonly depth: number;
+    readonly sessionId: string;
+    readonly event: AgentApplicationEvent;
+};
+
+// @public (undocumented)
+export interface DelegationHostBehavior {
+    // (undocumented)
+    readonly agentName?: string;
+    // (undocumented)
+    readonly closingMessage?: string;
+    // (undocumented)
+    readonly recoveryHint?: string;
+    // (undocumented)
+    readonly version?: string;
+}
+
+// @public
+export function delegationInstructions(configuration: SubagentConfiguration, available: boolean): string;
+
+// @public (undocumented)
+export interface DelegationPluginOptions extends DelegationHostBehavior {
     // (undocumented)
     readonly autoCompactionMode?: AutoCompactionMode;
     // (undocumented)
-    readonly beforeToolExecute?: AgentApplicationOptions["beforeToolExecute"];
+    readonly beforeToolExecute?: AgentApplicationPermissionOptions["beforeToolExecute"];
     // (undocumented)
     readonly compactionStrategy?: ContextCompactionStrategy;
     // (undocumented)
-    readonly configuration?: MaybeCodeSubagentConfiguration;
+    readonly configuration?: SubagentConfiguration;
     // (undocumented)
     readonly contextBudget?: ContextBudget;
     // (undocumented)
-    readonly contextBudgetFor?: (role: MaybeCodeSubagentRole) => ContextBudget | undefined;
+    readonly contextBudgetFor?: (role: SubagentRole) => ContextBudget | undefined;
     // (undocumented)
-    readonly createRoleModel?: (role: MaybeCodeSubagentRole) => Model | undefined;
+    readonly createRoleModel?: (role: SubagentRole) => Model | undefined;
     // (undocumented)
     readonly dataDirectory?: string;
     // (undocumented)
     readonly execution?: CodingExecutionEnvironment;
+    // (undocumented)
+    readonly externalTools?: ServiceToken<{
+        readonly tools: Iterable<Tool>;
+    }>;
     // (undocumented)
     readonly fetch?: FetchToolOptions;
     // (undocumented)
@@ -115,41 +156,8 @@ export interface DelegationPluginOptions {
     readonly workspace: string;
 }
 
-// @public (undocumented)
-export const delegationService: ServiceToken<DelegationAccess>;
-
-// @public (undocumented)
-export const MAIN_AGENT = "main";
-
 // @public
-export const MAIN_TASK_ID = "request";
-
-// @public (undocumented)
-export class MaybeCodeConfigError extends Error {
-    constructor(message: string, options?: ErrorOptions);
-}
-
-// @public (undocumented)
-export type MaybeCodeDelegationEvent = {
-    readonly type: "delegation.started";
-    readonly state: MaybeCodeDelegationState;
-} | {
-    readonly type: "delegation.updated";
-    readonly state: MaybeCodeDelegationState;
-} | {
-    readonly type: "delegation.finished";
-    readonly state: MaybeCodeDelegationState;
-} | {
-    readonly type: "delegation.event";
-    readonly taskId: string;
-    readonly role: string;
-    readonly depth: number;
-    readonly sessionId: string;
-    readonly event: AgentApplicationEvent;
-};
-
-// @public
-export interface MaybeCodeDelegationRequest {
+export interface DelegationRequest {
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
@@ -159,13 +167,35 @@ export interface MaybeCodeDelegationRequest {
     // (undocumented)
     readonly startedAt: number;
     // (undocumented)
-    readonly status: MaybeCodeDelegationStatus;
+    readonly status: DelegationStatus;
     // (undocumented)
-    readonly tasks: readonly MaybeCodeDelegationTask[];
+    readonly tasks: readonly DelegationTask[];
 }
 
 // @public
-export interface MaybeCodeDelegationState {
+export interface DelegationRequestRun {
+    // (undocumented)
+    readonly result: RunResult;
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly sessionId: string;
+    readonly turn: number;
+}
+
+// @public (undocumented)
+export interface DelegationRun extends AgentRun {
+    // (undocumented)
+    readonly requestId: string;
+    // (undocumented)
+    runs(): Promise<readonly DelegationRequestRun[]>;
+}
+
+// @public (undocumented)
+export const delegationService: ServiceToken<DelegationAccess>;
+
+// @public
+export interface DelegationState {
     // (undocumented)
     readonly budget?: {
         readonly modelCalls: number;
@@ -180,18 +210,18 @@ export interface MaybeCodeDelegationState {
     // (undocumented)
     readonly startedAt: number;
     // (undocumented)
-    readonly status: MaybeCodeDelegationStatus;
+    readonly status: DelegationStatus;
     // (undocumented)
-    readonly tasks: readonly MaybeCodeDelegationTask[];
+    readonly tasks: readonly DelegationTask[];
     // (undocumented)
     readonly updatedAt: number;
 }
 
 // @public (undocumented)
-export type MaybeCodeDelegationStatus = "running" | "completed" | "failed" | "cancelled" | "recovery-required" | "interrupted";
+export type DelegationStatus = "running" | "completed" | "failed" | "cancelled" | "recovery-required" | "interrupted";
 
-// @public
-export interface MaybeCodeDelegationTask {
+// @public (undocumented)
+export interface DelegationTask {
     // (undocumented)
     readonly budget?: {
         readonly modelCalls: number;
@@ -219,7 +249,7 @@ export interface MaybeCodeDelegationTask {
 }
 
 // @public
-export interface MaybeCodeDelegationToolRecord {
+export interface DelegationToolRecord {
     // (undocumented)
     readonly name: string;
     // (undocumented)
@@ -231,9 +261,9 @@ export interface MaybeCodeDelegationToolRecord {
 }
 
 // @public (undocumented)
-export interface MaybeCodeDelegationToolRecords {
+export interface DelegationToolRecords {
     // (undocumented)
-    readonly records: readonly MaybeCodeDelegationToolRecord[];
+    readonly records: readonly DelegationToolRecord[];
     // (undocumented)
     readonly sessionId: string;
     // (undocumented)
@@ -242,93 +272,14 @@ export interface MaybeCodeDelegationToolRecords {
     readonly truncated: boolean;
 }
 
-// @public
-export interface MaybeCodeRequestRun {
-    // (undocumented)
-    readonly result: RunResult;
-    // (undocumented)
-    readonly runId: string;
-    // (undocumented)
-    readonly sessionId: string;
-    readonly turn: number;
-}
-
 // @public (undocumented)
-export interface MaybeCodeRun extends AgentRun {
-    // (undocumented)
-    readonly requestId: string;
-    // (undocumented)
-    runs(): Promise<readonly MaybeCodeRequestRun[]>;
-}
-
-// @public (undocumented)
-export interface MaybeCodeSubagentConfiguration {
-    // (undocumented)
-    readonly defaultRole: string;
-    // (undocumented)
-    readonly limits: MaybeCodeSubagentLimits;
-    readonly maxModelCalls: number;
-    // (undocumented)
-    readonly maxTotalTokens?: number;
-    readonly reservationTokens: number;
-    // (undocumented)
-    readonly roles: readonly MaybeCodeSubagentRole[];
-    readonly runBudget: RunBudget;
-}
-
-// @public (undocumented)
-export interface MaybeCodeSubagentLimits {
-    readonly maxConcurrent: number;
-    readonly maxDepth: number;
-    // (undocumented)
-    readonly maxDurationMs: number;
-    // (undocumented)
-    readonly maxInputBytes: number;
-    // (undocumented)
-    readonly maxOutputBytes: number;
-    readonly maxTasks: number;
-    readonly maxTaskTurns: number;
-}
-
-// @public (undocumented)
-export interface MaybeCodeSubagentRole {
-    readonly delegateTo: readonly string[];
-    // (undocumented)
-    readonly instructions?: string;
-    // (undocumented)
-    readonly model?: string;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly reasoningEffort?: string;
-    // (undocumented)
-    readonly runBudget?: RunBudget;
-    // (undocumented)
-    readonly tools: readonly SubagentToolName[];
-}
+export const MAIN_AGENT = "main";
 
 // @public
-export interface MaybeCodeSubagentSettings {
-    // (undocumented)
-    readonly defaultRole?: string;
-    // (undocumented)
-    readonly enabled?: boolean;
-    // (undocumented)
-    readonly limits?: Partial<MaybeCodeSubagentLimits>;
-    // (undocumented)
-    readonly maxModelCalls?: number;
-    // (undocumented)
-    readonly maxTotalTokens?: number;
-    // (undocumented)
-    readonly reservationTokens?: number;
-    // (undocumented)
-    readonly roles?: Readonly<Record<string, Omit<Partial<MaybeCodeSubagentRole>, "name">>>;
-    // (undocumented)
-    readonly runBudget?: RunBudget;
-}
+export const MAIN_TASK_ID = "request";
 
-// @public
-export function resolveSubagentConfiguration(settings: false | MaybeCodeSubagentSettings | undefined): false | MaybeCodeSubagentConfiguration;
+// @public (undocumented)
+export function resolveSubagentConfiguration(settings: false | SubagentSettings | undefined, field?: string): false | SubagentConfiguration;
 
 // @public
 export class SharedWorkspaceFileGuard {
@@ -354,6 +305,21 @@ export interface SubagentBudgetLimits extends SharedBudgetLimits {
 }
 
 // @public (undocumented)
+export interface SubagentConfiguration {
+    // (undocumented)
+    readonly defaultRole: string;
+    // (undocumented)
+    readonly limits: SubagentLimits;
+    readonly maxModelCalls: number;
+    // (undocumented)
+    readonly maxTotalTokens?: number;
+    readonly reservationTokens: number;
+    // (undocumented)
+    readonly roles: readonly SubagentRole[];
+    readonly runBudget: RunBudget;
+}
+
+// @public (undocumented)
 export interface SubagentFileGuard {
     changedFiles(): readonly string[];
     note(): string;
@@ -361,7 +327,7 @@ export interface SubagentFileGuard {
     readonly tools: readonly Tool[];
 }
 
-// @public
+// @public (undocumented)
 export class SubagentHost {
     constructor(options: SubagentHostOptions);
     // @internal
@@ -378,8 +344,8 @@ export class SubagentHost {
     // (undocumented)
     directory(requestId: string): string;
     // (undocumented)
-    emit(event: MaybeCodeDelegationEvent): void;
-    readonly events: AsyncIterable<MaybeCodeDelegationEvent>;
+    emit(event: DelegationEvent): void;
+    readonly events: AsyncIterable<DelegationEvent>;
     // (undocumented)
     forgetApproval(requestId: string): void;
     initialize(): Promise<void>;
@@ -391,7 +357,7 @@ export class SubagentHost {
     // @internal
     limits(): Partial<CoordinationLimits>;
     // (undocumented)
-    listRequests(): readonly MaybeCodeDelegationRequest[];
+    listRequests(): readonly DelegationRequest[];
     // (undocumented)
     readonly options: SubagentHostOptions;
     ownedSessions(): readonly string[];
@@ -408,57 +374,62 @@ export class SubagentHost {
         }) => boolean;
     };
     // @internal (undocumented)
-    projectTask(task: CoordinationTask, snapshot: CoordinationSnapshot, changedFiles: ReadonlyMap<string, readonly string[]>): MaybeCodeDelegationTask;
+    projectTask(task: CoordinationTask, snapshot: CoordinationSnapshot, changedFiles: ReadonlyMap<string, readonly string[]>): DelegationTask;
     reconcile(): Promise<void>;
     // @internal
     release(request: SubagentRequest): Promise<void>;
     // @internal
-    requests: MaybeCodeDelegationRequest[];
+    requests: DelegationRequest[];
     // (undocumented)
-    requestState(): MaybeCodeDelegationState | undefined;
+    requestState(): DelegationState | undefined;
     resolveApproval(requestId: string, decision: ApprovalDecision): Promise<boolean>;
     resolveRecovery(requestId: string, taskId: string, finding: string, outcome: {
         readonly status: "completed" | "failed" | "cancelled";
         readonly detail: string;
         readonly output?: TaskOutput;
-    }): Promise<MaybeCodeDelegationRequest>;
+    }): Promise<DelegationRequest>;
     // @internal
-    roleModel(role: MaybeCodeSubagentRole): Model;
-    start(plan: SubagentRequestPlan, mode?: "submit" | "continue"): Promise<MaybeCodeRun>;
+    roleModel(role: SubagentRole): Model;
+    start(plan: SubagentRequestPlan, mode?: "submit" | "continue"): Promise<DelegationRun>;
     // (undocumented)
-    toolRecords(taskId: string): Promise<MaybeCodeDelegationToolRecords>;
+    toolRecords(taskId: string): Promise<DelegationToolRecords>;
     tools(): readonly Tool[];
     // (undocumented)
     trackApproval(requestId: string, taskId: string): void;
 }
 
 // @public (undocumented)
-export interface SubagentHostOptions {
+export interface SubagentHostOptions extends DelegationHostBehavior {
     // (undocumented)
     readonly application: Pick<ApplicationExecution, "submit" | "continue" | "resolveApproval">;
+    // (undocumented)
     readonly autoCompactionMode: AutoCompactionMode;
     // (undocumented)
-    readonly beforeToolExecute?: AgentApplicationOptions["beforeToolExecute"];
+    readonly beforeToolExecute?: AgentApplicationPermissionOptions["beforeToolExecute"];
     // (undocumented)
     readonly compactionStrategy?: ContextCompactionStrategy;
     // (undocumented)
-    readonly configuration: MaybeCodeSubagentConfiguration;
+    readonly configuration: SubagentConfiguration;
     // (undocumented)
     readonly contextBudget?: ContextBudget;
-    readonly contextBudgetFor?: (role: MaybeCodeSubagentRole) => ContextBudget | undefined;
-    readonly createRoleModel?: (role: MaybeCodeSubagentRole) => Model | undefined;
+    // (undocumented)
+    readonly contextBudgetFor?: (role: SubagentRole) => ContextBudget | undefined;
+    // (undocumented)
+    readonly createRoleModel?: (role: SubagentRole) => Model | undefined;
+    // (undocumented)
     readonly dataDirectory: string;
     // (undocumented)
     readonly execution?: CodingExecutionEnvironment;
     // (undocumented)
     readonly fetch?: FetchToolOptions;
+    // (undocumented)
     readonly fileGuard?: SharedWorkspaceFileGuard;
     // (undocumented)
     readonly instructions: string;
     // (undocumented)
     readonly instructionsSource?: () => string;
     // (undocumented)
-    readonly loadRequests: () => Promise<readonly MaybeCodeDelegationRequest[]>;
+    readonly loadRequests: () => Promise<readonly DelegationRequest[]>;
     // (undocumented)
     readonly maxSteps?: number;
     // (undocumented)
@@ -476,13 +447,14 @@ export interface SubagentHostOptions {
     // (undocumented)
     readonly requestRecording: "off" | "required";
     // (undocumented)
-    readonly saveRequests: (requests: readonly MaybeCodeDelegationRequest[]) => Promise<void>;
+    readonly saveRequests: (requests: readonly DelegationRequest[]) => Promise<void>;
     // (undocumented)
     readonly sessionId: string;
     // (undocumented)
     readonly skills?: SkillRegistry;
     // (undocumented)
     readonly store: SessionStore;
+    // (undocumented)
     readonly toolSource?: () => Iterable<Tool>;
     // (undocumented)
     readonly traceAttributes?: TraceAttributes;
@@ -495,11 +467,25 @@ export interface SubagentHostOptions {
 // @public
 export function subagentInstructions(options: {
     readonly base: string;
-    readonly role: MaybeCodeSubagentRole;
+    readonly role: SubagentRole;
     readonly workspace: string;
     readonly maxDepthReached: boolean;
     readonly files?: readonly string[];
 }): string;
+
+// @public (undocumented)
+export interface SubagentLimits {
+    readonly maxConcurrent: number;
+    readonly maxDepth: number;
+    // (undocumented)
+    readonly maxDurationMs: number;
+    // (undocumented)
+    readonly maxInputBytes: number;
+    // (undocumented)
+    readonly maxOutputBytes: number;
+    readonly maxTasks: number;
+    readonly maxTaskTurns: number;
+}
 
 // @public
 export class SubagentRequestLedger {
@@ -515,8 +501,11 @@ export class SubagentRequestLedger {
 
 // @public (undocumented)
 export interface SubagentRequestPlan {
+    // (undocumented)
     readonly input: string | UserMessage;
+    // (undocumented)
     readonly inputId?: string;
+    // (undocumented)
     readonly record: string;
     // (undocumented)
     readonly runBudget?: RunBudget;
@@ -526,6 +515,43 @@ export interface SubagentRequestPlan {
     readonly signal?: AbortSignal;
     // (undocumented)
     readonly traceAttributes?: TraceAttributes;
+}
+
+// @public (undocumented)
+export interface SubagentRole {
+    readonly delegateTo: readonly string[];
+    // (undocumented)
+    readonly instructions?: string;
+    // (undocumented)
+    readonly model?: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly reasoningEffort?: string;
+    // (undocumented)
+    readonly runBudget?: RunBudget;
+    // (undocumented)
+    readonly tools: readonly SubagentToolName[];
+}
+
+// @public
+export interface SubagentSettings {
+    // (undocumented)
+    readonly defaultRole?: string;
+    // (undocumented)
+    readonly enabled?: boolean;
+    // (undocumented)
+    readonly limits?: Partial<SubagentLimits>;
+    // (undocumented)
+    readonly maxModelCalls?: number;
+    // (undocumented)
+    readonly maxTotalTokens?: number;
+    // (undocumented)
+    readonly reservationTokens?: number;
+    // (undocumented)
+    readonly roles?: Readonly<Record<string, Omit<Partial<SubagentRole>, "name">>>;
+    // (undocumented)
+    readonly runBudget?: RunBudget;
 }
 
 // @public

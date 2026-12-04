@@ -59,7 +59,7 @@ Electron 桌面客户端（`apps/maybecode-desktop`）直接复用 `@sortedyuan/
 pnpm maybecode:desktop
 ```
 
-- 左侧一体化侧栏顶部内置工作区切换器与可切换的**收件箱**视图（按**待处理 / 运行中 / 最近与空闲**分组），支持管理多个本地文件夹、置顶工作区、查看运行/待审批状态点，并以内存随机令牌隔离各个宿主。缺少 `~/.may/config.json` 时，桌面端直接展示图形化首次配置向导，通过 `@sortedyuan/may/config` 原子写入初始配置后自动启动工作区宿主。
+- 左侧一体化侧栏顶部内置工作区切换器与可切换的**收件箱**视图（按**待处理 / 运行中 / 最近与空闲**分组），支持管理多个本地文件夹、置顶工作区、查看运行/待审批状态点，并以内存随机令牌隔离各个宿主。缺少 `~/.may/config.json` 时，桌面端直接展示图形化首次配置向导，通过 `@sortedyuan/config` 原子写入初始配置后自动启动工作区宿主。
 - 支持附着终端 `/web` 输出的一次性连接链接或本机回环地址与令牌；断开附着不会停止外部宿主进程。
 - 支持将本地代码文件或目录拖入窗口生成输入框上方的 `@路径` 引用胶囊，拖入合法图片（`PNG`、`JPEG`、`WebP`、`GIF`）则直接转为多模态图片附件胶囊；快捷键包括 `Ctrl/Cmd+B`、`Ctrl/Cmd+I`、`Ctrl/Cmd+Shift+D`、`Ctrl/Cmd+,` 和 `Ctrl/Cmd+1..9`。
 - 仅将工作区列表、窗口位置与偏好保存在本地数据目录（开发态默认 `~/.may-dev/desktop/`，打包态默认 `~/.may/desktop/`，可通过 `MAYBECODE_DESKTOP_DATA_DIR` 覆盖），从不持久化任何控制令牌或模型凭据。
@@ -315,7 +315,7 @@ pnpm --filter @sortedyuan/web-ui test:browser
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | MaybeCode 控制及终端/Web 共享 | `MAYBECODE_WEB_LIVE=1`；`pnpm --filter @sortedyuan/maybecode exec node --test test/integration/web-controls.test.mjs test/integration/web-terminal.test.mjs` |
 | 工作区文件版本                | `MAY_LIVE_PROVIDER_UI_TESTS=1`；`node --test packages/ui/web/test/browser/workspace-versions.test.mjs`                                                       |
-| Session 分支与隔离测试提交    | `MAY_LIVE_PROVIDER_UI_TESTS=1` 和 `MAY_GIT_CHECKPOINT_TEST_COMMITS=1`；`node --test packages/ui/web/test/browser/workspace-session-fork.test.mjs`            |
+| Session 分支与隔离测试提交    | `MAY_LIVE_PROVIDER_UI_TESTS=1` 和 `MAY_GIT_CHECKPOINT_TEST_COMMITS=1`；`node --test apps/maybecode/test/browser/workspace-session-fork.test.mjs`             |
 
 工作区文件版本检查初始化配置的 Model 并检查 Git 和页面；发送消息的检查使用
 已配置凭据并消耗 Provider 配额。工作区检查使用 `MAY_LIVE_MODEL` 指定的模型配置，

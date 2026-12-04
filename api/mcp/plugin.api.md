@@ -47,6 +47,8 @@ export interface McpPluginOptions extends OpenMcpClientPoolOptions {
     // (undocumented)
     readonly enableInteractions?: boolean;
     // (undocumented)
+    readonly oauthOptions?: McpOAuthManagerOptions;
+    // (undocumented)
     readonly open?: (options: OpenMcpClientPoolOptions) => Promise<McpClientPool>;
 }
 

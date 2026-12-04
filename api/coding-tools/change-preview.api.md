@@ -16,14 +16,8 @@ export function decodeToolChangePreviewPresentation(kind: string, version: numbe
 // @public (undocumented)
 export type FileChangeKind = "create" | "update" | "no-change";
 
-// @public @deprecated (undocumented)
-export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_KIND = "maybecode.change-preview";
-
-// @public @deprecated (undocumented)
-export const MAYBECODE_CHANGE_PREVIEW_PRESENTATION_VERSION = 1;
-
-// @public
-export const TOOL_CHANGE_PREVIEW_PRESENTATION_KIND = "maybecode.change-preview";
+// @public (undocumented)
+export const TOOL_CHANGE_PREVIEW_PRESENTATION_KIND = "may.change-preview";
 
 // @public (undocumented)
 export const TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION = 1;

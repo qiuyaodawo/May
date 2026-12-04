@@ -133,7 +133,7 @@ MaybeCode 的 `history-reference` 模式使用工作笔记和按需历史查询�
 - 仍有匹配事件时返回 `nextSeq` 游标。
 
 默认页大小为 50，内置读取器最大为 1000。应用可通过
-`AgentApplication.open({ sessionHistory: ... })` 显式启用有界 `session_history`
+`AgentApplication.open({ session: { store, sessionHistory: ... } })` 显式启用有界 `session_history`
 工具；默认不安装。
 
 内置存储为 `InMemorySessionStore` 和仅 Node 可用的 `FileSessionStore`，后者每个

@@ -4,6 +4,7 @@
 
 ```ts
 
+import { MayError } from '@sortedyuan/may/core';
 import type { Message } from '@sortedyuan/may/core';
 import { Model } from '@sortedyuan/may/core';
 import { ModelEvent } from '@sortedyuan/may/core';
@@ -49,6 +50,7 @@ export class OpenAICompatibleApiError extends OpenAICompatibleError {
         providerType?: string;
         providerCode?: string | number;
         retryAfterMs?: number;
+        cause?: unknown;
     });
     // (undocumented)
     readonly providerCode: string | number | undefined;
@@ -194,18 +196,16 @@ export interface OpenAICompatibleDialect {
     readonly supportsResponseFormat: boolean;
 }
 
-// @public
-export class OpenAICompatibleError extends Error {
+// @public (undocumented)
+export class OpenAICompatibleError extends ProviderError {
     constructor(provider: string, code: string, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: string;
     // (undocumented)
     readonly provider: string;
 }
 
 // @public (undocumented)
 export class OpenAICompatibleFinishReasonError extends OpenAICompatibleError {
-    constructor(provider: string, codePrefix: string, finishReason: string);
+    constructor(provider: string, codePrefix: string, finishReason: string, options?: ErrorOptions);
     // (undocumented)
     readonly finishReason: string;
 }

@@ -78,6 +78,26 @@ export class AgentApplication implements SteerableAgentController {
     updatePlugins(plugins: readonly AnyPlugin[], options?: PluginUpdateOptions): Promise<void>;
 }
 
+// @public (undocumented)
+export interface AgentApplicationContextOptions {
+    // (undocumented)
+    readonly autoCompactionStrategies?: readonly ContextCompactionStrategy[];
+    // (undocumented)
+    readonly compactionStrategy?: ContextCompactionStrategy;
+    // (undocumented)
+    readonly contextBudget?: ContextBudget;
+    // (undocumented)
+    readonly contextFactory?: ContextFactory;
+    // (undocumented)
+    readonly contextMetadata?: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly emergencyOverflowRecovery?: boolean;
+    // (undocumented)
+    readonly incrementalInstructions?: boolean;
+    // (undocumented)
+    readonly providerNativeAutoCompaction?: boolean;
+}
+
 // @public
 export type AgentApplicationEvent = {
     type: "run.event";
@@ -113,80 +133,65 @@ export interface AgentApplicationFork {
 // @public (undocumented)
 export interface AgentApplicationOptions {
     // (undocumented)
-    readonly autoCompactionStrategies?: readonly ContextCompactionStrategy[];
+    readonly context?: AgentApplicationContextOptions;
+    // (undocumented)
+    readonly permissions?: AgentApplicationPermissionOptions;
+    // (undocumented)
+    readonly plugins?: AgentApplicationPluginOptions;
+    // (undocumented)
+    readonly runtime?: AgentApplicationRuntimeOptions;
+    // (undocumented)
+    readonly session: AgentApplicationSessionOptions;
+    // (undocumented)
+    readonly tracing?: AgentApplicationTracingOptions;
+}
+
+// @public (undocumented)
+export interface AgentApplicationPermissionOptions {
+    // (undocumented)
     readonly beforeToolExecute?: (execution: Parameters<ToolExecutor["execute"]>[0]) => Promise<void>;
     // (undocumented)
-    readonly closeReason?: string;
-    readonly compactionStrategy?: ContextCompactionStrategy;
-    // (undocumented)
-    readonly contextBudget?: ContextBudget;
-    // (undocumented)
-    readonly contextFactory?: ContextFactory;
-    // (undocumented)
-    readonly contextMetadata?: Readonly<Record<string, unknown>>;
     readonly createToolPresentation?: (check: PermissionCheck) => AgentToolPresentation | undefined | Promise<AgentToolPresentation | undefined>;
     // (undocumented)
-    readonly emergencyOverflowRecovery?: boolean;
+    readonly permissionPolicy?: PermissionPolicy;
     // (undocumented)
-    readonly fork?: AgentApplicationFork;
+    readonly permissionRuleStore?: PermissionRuleStore;
+}
+
+// @public (undocumented)
+export interface AgentApplicationPluginOptions {
     // (undocumented)
-    readonly forkPluginIds?: readonly string[];
+    readonly hookTimeoutMs?: number;
     // (undocumented)
-    readonly forkStateKeys?: readonly string[];
+    readonly items?: readonly AnyPlugin[];
     // (undocumented)
-    readonly forkStateTransform?: (key: string, value: unknown) => unknown;
-    // (undocumented)
-    readonly incrementalInstructions?: boolean;
+    readonly onHookError?: PluginHostOptions["onHookError"];
+}
+
+// @public (undocumented)
+export interface AgentApplicationRuntimeOptions {
     // (undocumented)
     readonly instructions?: string;
     // (undocumented)
     readonly maxSteps?: number;
     // (undocumented)
-    readonly metadata?: Readonly<Record<string, unknown>>;
-    // (undocumented)
     readonly model?: Model;
-    // (undocumented)
-    readonly onPluginHookError?: PluginHostOptions["onHookError"];
-    // (undocumented)
-    readonly permissionPolicy?: PermissionPolicy;
-    // (undocumented)
-    readonly permissionRuleStore?: PermissionRuleStore;
-    // (undocumented)
-    readonly pluginHookTimeoutMs?: number;
-    // (undocumented)
-    readonly plugins?: readonly AnyPlugin[];
-    // (undocumented)
-    readonly providerBodyRecording?: boolean | undefined;
-    readonly providerNativeAutoCompaction?: boolean;
-    // (undocumented)
-    readonly requestRecording?: "off" | "required";
     // (undocumented)
     readonly responseFormat?: ModelResponseFormat;
     // (undocumented)
-    readonly resume?: boolean;
-    // (undocumented)
     readonly runBudget?: RunBudget;
-    readonly sessionHistory?: false | (Omit<SessionHistoryToolOptions, "source"> & {
-        readonly retrieval?: boolean;
-    });
-    // (undocumented)
-    readonly sessionId?: string;
     // (undocumented)
     readonly skills?: SkillRegistry;
-    // (undocumented)
-    readonly store: SessionStore;
     // (undocumented)
     readonly toolExecutor?: ToolExecutor;
     // (undocumented)
     readonly tools?: Iterable<Tool>;
     // (undocumented)
     readonly toolScheduler?: ToolScheduler;
-    readonly toolScope?: Readonly<Record<string, string>>;
-    readonly toolSource?: () => Iterable<Tool>;
-    readonly traceAttributes?: TraceAttributes;
     // (undocumented)
-    readonly tracer?: Tracer;
-    readonly validateSession?: (metadata: Readonly<Record<string, unknown>> | undefined) => void | Promise<void>;
+    readonly toolScope?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly toolSource?: () => Iterable<Tool>;
 }
 
 // @public (undocumented)
@@ -201,6 +206,46 @@ export interface AgentApplicationSelection {
     readonly sessionId?: string;
     // (undocumented)
     readonly workspace?: string;
+}
+
+// @public (undocumented)
+export interface AgentApplicationSessionOptions {
+    // (undocumented)
+    readonly closeReason?: string;
+    // (undocumented)
+    readonly fork?: AgentApplicationFork;
+    // (undocumented)
+    readonly forkPluginIds?: readonly string[];
+    // (undocumented)
+    readonly forkStateKeys?: readonly string[];
+    // (undocumented)
+    readonly forkStateTransform?: (key: string, value: unknown) => unknown;
+    // (undocumented)
+    readonly metadata?: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly resume?: boolean;
+    // (undocumented)
+    readonly sessionHistory?: false | (Omit<SessionHistoryToolOptions, "source"> & {
+        readonly retrieval?: boolean;
+    });
+    // (undocumented)
+    readonly sessionId?: string;
+    // (undocumented)
+    readonly store: SessionStore;
+    // (undocumented)
+    readonly validateSession?: (metadata: Readonly<Record<string, unknown>> | undefined) => void | Promise<void>;
+}
+
+// @public (undocumented)
+export interface AgentApplicationTracingOptions {
+    // (undocumented)
+    readonly providerBodyRecording?: boolean | undefined;
+    // (undocumented)
+    readonly requestRecording?: "off" | "required";
+    // (undocumented)
+    readonly traceAttributes?: TraceAttributes;
+    // (undocumented)
+    readonly tracer?: Tracer;
 }
 
 // @public (undocumented)
@@ -280,7 +325,7 @@ export interface AgentDefinitionOpenOptions {
 }
 
 // @public
-export type AgentDefinitionOptions = Omit<AgentApplicationOptions, SessionBoundAgentOption | "tools"> & {
+export type AgentDefinitionOptions = Omit<AgentApplicationSettings, SessionBoundAgentOption | "tools"> & {
     readonly tools?: Iterable<Tool>;
 };
 

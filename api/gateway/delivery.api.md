@@ -5,8 +5,8 @@
 ```ts
 
 import type { Disposer } from '@sortedyuan/may/plugin';
-import type { ImageData as ImageData_2 } from '@sortedyuan/media';
-import type { MediaCapabilities as MediaCapabilities_2 } from '@sortedyuan/media';
+import type { ImageData as ImageData_2 } from '@sortedyuan/may/core';
+import type { MediaCapabilities as MediaCapabilities_2 } from '@sortedyuan/may/core';
 import { PluginDefinition } from '@sortedyuan/may/plugin';
 import { ServiceToken } from '@sortedyuan/may/plugin';
 

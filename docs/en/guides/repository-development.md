@@ -61,9 +61,9 @@ implementation when selected; image codecs and Web server assets load when used.
   `closeServer(server)` (cleanly closes test HTTP/Net servers including keep-alive connections),
   and `testOutputRoot` for shared fixture directories.
 - Workspace `test` scripts launch `node --test` through `scripts/run-node-tests.mjs`, which applies a default per-test timeout (`MAY_TEST_TIMEOUT_MS`, default 120000 ms, overridden by explicit per-test `timeout` options) and preloads `scripts/test-leak-guard.mjs` (if a test worker still has active event-loop handles `MAY_TEST_LEAK_GRACE_MS`, default 5000 ms, after all tests complete, it logs `process.getActiveResourcesInfo()` and fails non-zero instead of hanging).
-- `pnpm test` runs one workspace package's offline test script at a time. This lets each
-  script finish building and testing before the next package can rebuild a shared dependency.
-  The command reports failures after all package scripts finish and runs the file-lock checks if they all pass.
+- `pnpm test` builds the workspace once, runs the offline tests against that build,
+  then runs the file-lock checks. Workspace unit scripts run with up to four packages
+  in parallel. `pnpm test:unit` uses the existing build artifacts.
 - `pnpm test:locks`, after `pnpm build`, checks lock ownership, process termination,
   failed initialization and release through actual package and application APIs.
   Windows also runs controlled pending-delete tests using PowerShell and the
@@ -95,11 +95,11 @@ and manual dispatch from **Actions → CI → Run workflow**. It checks Linux wi
 Node.js 22 and 24, and Windows and macOS with Node.js 24.
 
 Each environment installs locked dependencies, builds, and runs the offline suite
-once. Manual dispatch uses the path-alias suite in the Windows job. Linux on
-Node.js 24 additionally checks documentation, file sizes, Web UI resource synchronization,
-MCP Apps browser isolation, MaybeCode / MaybeClaw / MaybeCode Desktop browser suites,
-example import smoke checks and the basic example, and May, MaybeClaw, and Eval CLI
-help. Browser checks install headless Chromium.
+once. Manual dispatch uses the path-alias suite in the Windows job. Linux on Node.js
+24 runs the static checks, offline tests and browser suites in parallel jobs.
+The offline job also checks example imports, runs the basic example, and checks
+May, MaybeClaw and Eval CLI help. The browser job installs headless Chromium for
+Web UI, MCP Apps, MaybeCode, MaybeClaw and MaybeCode Desktop.
 
 Separate Linux and Windows jobs use `.node-version` and check the packed MaybeCode,
 plugin host, and evaluation packages. Local May tarballs supply workspace packages;

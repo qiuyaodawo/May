@@ -91,6 +91,11 @@ Everything else is a deliberate optional choice:
 - tool-presentation metadata is produced only when the product supplies
   `createToolPresentation`.
 
+When calling `AgentApplication.open()` directly, group the inputs by responsibility.
+Pass the store under `session`, the model and tools under `runtime`, the Context
+factory under `context`, and permission policy under `permissions`. Supply
+plugin definitions as `plugins.items` and the tracer as `tracing.tracer`.
+
 ## Define behavior once, then open Sessions
 
 Create `agent.ts` in an ESM TypeScript application configured as described in
@@ -458,12 +463,12 @@ stores its id elsewhere. Add `AgentWorkspace` when the product needs discovery
 and switching.
 
 The following local composition requires the same application dependencies as
-the factory above and uses the `@sortedyuan/may/session/catalog` and
+the factory above and uses the `@sortedyuan/may/session` and
 `@sortedyuan/may/session/file-store` export paths:
 
 ```ts
 import { AgentWorkspace } from "@sortedyuan/may";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { join } from "node:path";
 

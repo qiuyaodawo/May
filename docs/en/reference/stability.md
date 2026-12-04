@@ -21,6 +21,12 @@ history reading, `SessionStore`, `PermissionPolicy`, approval types and plugin
 resource disposal interfaces. Other APIs are experimental. The symbol records
 define the precise boundary for each entrypoint.
 
+`AgentApplication.open()` accepts options grouped by `session`, `runtime`,
+`context`, `permissions`, `plugins` and `tracing`. For example, pass the
+Session store as `session.store`, the Model as `runtime.model` and the
+PermissionPolicy as `permissions.permissionPolicy`. See
+[the import migration guide](../guides/package-subpaths.md) when upgrading.
+
 ## Persistent data and configuration
 
 The file Session store validates JSONL event payloads, Session identity and
@@ -29,6 +35,10 @@ types and invalid payloads are rejected. A trailing record without a terminating
 newline is repaired as an incomplete write during ordinary reads. `inspect`
 reads committed records without repair. The format has no global numeric schema
 version. Runtime and presentation-data versions identify their respective payloads.
+
+History memory uses the `may.history-memory.notes` Session state key by default.
+The plugin reads existing `maybecode.context-notes` records and accepts
+a custom `stateKey` for application-specific storage.
 
 Restoring a Session compares its saved runtime descriptor with the current
 runtime. A mismatch requires `migrateState`; without it, opening fails.

@@ -11,7 +11,51 @@ import type { ImageData as ImageData_2 } from '@sortedyuan/media';
 export function commandArgs(command: UiCommand, required: readonly string[], optional?: readonly string[]): void;
 
 // @public
+export function createSessionExportMetadata(exportKind: SessionExportKind, sanitized: boolean, exportedAt?: string): SessionExportMetadata;
+
+// @public
 export function createTelemetryPanel(data: UiTelemetryData | undefined): UiPanel;
+
+// @public
+export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+
+// @public
+export function hasExportCredentialPrefix(value: string): boolean;
+
+// @public
+export function isExplorationToolName(raw: string | undefined, allowed?: ReadonlySet<string>): boolean;
+
+// @public
+export function isSafeExplorationToolStatus(status: string | undefined): boolean;
+
+// @public
+export const NEVER_FOLD_TOOL_NAMES: ReadonlySet<string>;
+
+// @public
+export function normalizeExplorationToolName(raw: string | undefined): string;
+
+// @public
+export function redactExportSecrets(text: string, replacement?: string): string;
+
+// @public
+export const SESSION_EXPORT_SCHEMA_VERSION: 1;
+
+// @public (undocumented)
+export type SessionExportKind = "session-events" | "ui-blocks";
+
+// @public
+export interface SessionExportMetadata {
+    // (undocumented)
+    readonly exportedAt: string;
+    // (undocumented)
+    readonly exportKind: SessionExportKind;
+    // (undocumented)
+    readonly sanitized: boolean;
+    // (undocumented)
+    readonly schemaVersion: typeof SESSION_EXPORT_SCHEMA_VERSION;
+    // (undocumented)
+    readonly version: typeof SESSION_EXPORT_SCHEMA_VERSION;
+}
 
 // @public (undocumented)
 export interface UiAction {
@@ -653,6 +697,9 @@ export interface UiWorktree {
     // (undocumented)
     readonly status: "ready" | "creating" | "error";
 }
+
+// @public
+export const UNSAFE_EXPLORATION_STATUSES: ReadonlySet<string>;
 
 // (No @packageDocumentation comment for this package)
 

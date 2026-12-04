@@ -4,10 +4,11 @@
 
 ## 启用记录
 
-在 `Session.create()`、`Session.resume()`、`Session.fork()`、
-`AgentApplication.open()` 或 `defineAgent()` 中设置
-`requestRecording: "required"`，默认开启逻辑请求记录。独立选项
-`providerBodyRecording: true` 开启 provider body 记录，默认值为 false；恢复或创建分支时再次提供该选项。
+在 `Session.create()`、`Session.resume()`、`Session.fork()` 或 `defineAgent()` 中
+设置 `requestRecording: "required"`。调用 `AgentApplication.open()` 时使用
+`tracing.requestRecording`。逻辑请求记录默认开启。保存 provider body 时设置
+`providerBodyRecording: true`，调用 `AgentApplication.open()` 时将它放在
+`tracing` 下。恢复或创建分支时再次提供该选项。
 启用前配置好模型、runtime 和 Session store。FileSessionStore 会在 provider
 发送请求之前按批次保存请求定义和引用，并完成文件同步。
 

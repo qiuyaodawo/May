@@ -22,6 +22,9 @@ flowchart LR
 事件历史和已经配置的 `May` 运行时。Run 结束后，Session 可以继续存在，
 也可以通过新建的运行时恢复。
 
+May 自动生成的 Session 标识包含 UUID。保存完整的标识，调用 `Session.resume()` 时
+用它设置 `sessionId`。
+
 `Session.create()` 需要运行时，未提供 `SessionStore` 时使用内存存储。它拒绝在
 非空历史上创建，并先追加 `session.created`。`Session.resume()` 要求历史存在且有效，
 第一条也是唯一一条创建事件必须为 `session.created`。它回放模型可见消息，让调用方

@@ -71,10 +71,10 @@ uses the host's initialized `model`, `store`, and `permissionPolicy`:
 
 ```ts
 const application = await AgentApplication.open({
-  model,
-  store,
-  permissionPolicy,
-  contextFactory: new AuditedContextFactory((entry) => console.log(entry)),
+  session: { store },
+  runtime: { model },
+  context: { contextFactory: new AuditedContextFactory((entry) => console.log(entry)) },
+  permissions: { permissionPolicy },
 });
 ```
 

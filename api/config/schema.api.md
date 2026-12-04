@@ -1,4 +1,4 @@
-## Public resource: @sortedyuan/may/config/schema
+## Public resource: @sortedyuan/config/schema
 
 Target: `./may-config.schema.json`
 

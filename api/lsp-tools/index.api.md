@@ -7,6 +7,7 @@
 import type { CallHierarchyIncomingCall } from 'vscode-languageserver-protocol';
 import type { CallHierarchyOutgoingCall } from 'vscode-languageserver-protocol';
 import type { CodingExecutionEnvironment } from '@sortedyuan/coding-tools';
+import { MayError } from '@sortedyuan/may/core';
 import type { TextEdit } from 'vscode-languageserver-protocol';
 import type { Tool } from '@sortedyuan/may/core';
 import type { ToolChangePreview } from '@sortedyuan/coding-tools';
@@ -36,6 +37,9 @@ export interface HoverText {
     // (undocumented)
     readonly truncated: boolean;
 }
+
+// @public (undocumented)
+export function isLspRenamePreviewPresentationKind(kind: string): boolean;
 
 // @public (undocumented)
 export const LANGUAGE_SERVER_PRESETS: {
@@ -220,6 +224,9 @@ export interface LocationList {
 }
 
 // @public (undocumented)
+export const LSP_RENAME_PREVIEW_PRESENTATION_KIND = "may.lsp-rename-preview";
+
+// @public (undocumented)
 export type LspCallDirection = "incoming" | "outgoing";
 
 // @public (undocumented)
@@ -255,6 +262,10 @@ export interface LspCodeActionList {
 }
 
 // @public (undocumented)
+export class LspError<Code extends string = string> extends MayError<Code> {
+}
+
+// @public (undocumented)
 export interface LspFormattingPreview {
     // (undocumented)
     readonly edits: readonly TextEdit[];
@@ -276,33 +287,28 @@ export type LspLocation = {
 };
 
 // @public (undocumented)
-export class LspProtocolError extends Error {
-    // (undocumented)
-    name: string;
+export class LspProtocolError extends LspError<"LSP_PROTOCOL_ERROR"> {
+    constructor(message?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
-export class LspRenameConflictError extends Error {
-    // (undocumented)
-    name: string;
+export class LspRenameConflictError extends LspError<"LSP_RENAME_CONFLICT"> {
+    constructor(message?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
-export class LspRenameWriteError extends Error {
-    // (undocumented)
-    name: string;
+export class LspRenameWriteError extends LspError<"LSP_RENAME_WRITE_ERROR"> {
+    constructor(message?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
-export class LspServerExitedError extends Error {
-    // (undocumented)
-    name: string;
+export class LspServerExitedError extends LspError<"LSP_SERVER_EXITED"> {
+    constructor(message?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
-export class LspServerNotFoundError extends Error {
-    // (undocumented)
-    name: string;
+export class LspServerNotFoundError extends LspError<"LSP_SERVER_NOT_FOUND"> {
+    constructor(message?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
@@ -318,9 +324,8 @@ export interface LspSymbol {
 }
 
 // @public (undocumented)
-export class LspTimeoutError extends Error {
-    // (undocumented)
-    name: string;
+export class LspTimeoutError extends LspError<"LSP_TIMEOUT"> {
+    constructor(message?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
@@ -378,7 +383,7 @@ export interface RenamePreview {
     // (undocumented)
     readonly files: readonly ToolChangePreview[];
     // (undocumented)
-    readonly kind: "maybecode.lsp-rename-preview";
+    readonly kind: typeof LSP_RENAME_PREVIEW_PRESENTATION_KIND;
 }
 
 // @public (undocumented)

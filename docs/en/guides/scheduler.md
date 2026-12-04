@@ -173,11 +173,11 @@ and `close`. Transactions must commit or abort together and must not return a
 Promise. The store has exclusive ownership for the open Scheduler's lifetime.
 
 The SQLite adapter uses `node:sqlite`, schema identity/version checks, WAL and
-FULL synchronization. A companion SQLite database holds an exclusive transaction
-for host ownership. SQLite releases that lock when the process ends, allowing
-restart recovery; the companion database files remain part of the store.
-Another active host fails immediately. Keep files on a local filesystem with
-working SQLite file locks. Do not remove the companion files while a host runs.
+FULL synchronization. A companion `<database-path>.lock` file holds the OS lock
+for host ownership. The operating system releases it when the process ends, and
+another active host fails immediately. Use a local filesystem with working file
+locks. Keep the lock files while the host runs. Stop all scheduler hosts that
+share the database and upgrade them together. The SQLite records retain their format.
 The store contains plaintext task and event data. Use host access controls and
 retain backups. Execution, event deduplication and deleted-ID records are retained;
 storage retention and archival are host operational responsibilities.

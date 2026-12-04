@@ -90,6 +90,21 @@ export class AsyncStateSerializer {
 }
 
 // @public (undocumented)
+export class BackgroundTaskGroup {
+    // (undocumented)
+    idle(): Promise<void>;
+    // (undocumented)
+    recordFailure(error: unknown): Error;
+    // (undocumented)
+    throwIfFailed(): void;
+    // (undocumented)
+    track(operation: Promise<unknown>): void;
+}
+
+// @public (undocumented)
+export function canonicalJson(value: unknown): string;
+
+// @public (undocumented)
 export interface Citation {
     // (undocumented)
     readonly citedText?: string;
@@ -176,7 +191,9 @@ export interface ContinueOptions {
     signal?: AbortSignal;
     // (undocumented)
     stepInputSource?: StepInputSource;
+    // (undocumented)
     traceAttributes?: TraceAttributes;
+    // (undocumented)
     traceContext?: TraceContext;
 }
 
@@ -192,6 +209,9 @@ export function createModelAttemptObserver(options: {
     readonly onContent?: (kind: "text" | "reasoning" | "tool" | "other") => void;
     readonly onRetryWait?: (durationMs: number) => void;
 }): ModelAttemptObserver;
+
+// @public (undocumented)
+export function deepFreeze<T>(value: T): T;
 
 // @public (undocumented)
 export const DEFAULT_RUNTIME_DESCRIPTOR: RuntimeDescriptor;
@@ -290,6 +310,19 @@ export interface HookFailure {
 }
 
 // @public (undocumented)
+interface ImageData_2 {
+    // (undocumented)
+    readonly data: Uint8Array;
+    // (undocumented)
+    readonly height: number;
+    // (undocumented)
+    readonly mediaType: string;
+    // (undocumented)
+    readonly width: number;
+}
+export { ImageData_2 as ImageData }
+
+// @public (undocumented)
 export class InMemoryContext implements Context {
     constructor(options?: InMemoryContextOptions);
     // (undocumented)
@@ -307,6 +340,12 @@ export interface InMemoryContextOptions {
     // (undocumented)
     metadata?: Record<string, unknown>;
 }
+
+// @public (undocumented)
+export const instructionProjection: unique symbol;
+
+// @public (undocumented)
+export function isPlainObject(value: unknown): value is Record<string, unknown>;
 
 // @public (undocumented)
 export function isStreamingMayEvent(event: MayEvent): boolean;
@@ -338,10 +377,14 @@ export class May implements AgentRuntime {
 }
 
 // @public (undocumented)
-export class MayError extends Error {
-    constructor(code: string, message: string, options?: ErrorOptions);
+export class MayError<Code extends string = string> extends Error {
+    constructor(code: Code, message: string, options?: ErrorOptions & {
+        readonly toolUsage?: Usage;
+    });
     // (undocumented)
-    readonly code: string;
+    readonly code: Code;
+    // (undocumented)
+    readonly toolUsage?: Usage;
 }
 
 // @public (undocumented)
@@ -450,11 +493,13 @@ export type MayEventPayload = {
 
 // @public (undocumented)
 export interface MayOptions {
+    // (undocumented)
     concurrentRuns?: "reject" | "allow";
     // (undocumented)
     context: Context;
     // (undocumented)
     hooks?: HookDispatcher;
+    // (undocumented)
     maxBufferedEvents?: number;
     // (undocumented)
     maxSteps?: number;
@@ -477,12 +522,28 @@ export interface MayOptions {
     tools?: Iterable<Tool>;
     // (undocumented)
     toolScheduler?: ToolScheduler;
+    // (undocumented)
     toolScope?: () => Readonly<Record<string, string>>;
+    // (undocumented)
     toolSettleTimeoutMs?: number;
+    // (undocumented)
     toolSource?: () => Iterable<Tool>;
+    // (undocumented)
     traceAttributes?: TraceAttributes;
+    // (undocumented)
     tracer?: Tracer;
 }
+
+// @public (undocumented)
+interface MediaCapabilities_2 {
+    // (undocumented)
+    readonly images: boolean;
+    // (undocumented)
+    readonly maxImageBytes: number;
+    // (undocumented)
+    readonly mediaTypes: readonly string[];
+}
+export { MediaCapabilities_2 as MediaCapabilities }
 
 // @public (undocumented)
 type MediaSource_2 = {
@@ -763,6 +824,19 @@ export function pendingServerToolInteractionIndex(messages: readonly Message[]):
 export function priceUsage(usage?: Usage, prices?: TokenPriceSchedule | TokenPrices, pricer?: UsagePricer): UsageCost;
 
 // @public (undocumented)
+export interface ProjectedInstructions {
+    // (undocumented)
+    readonly base: string;
+    // (undocumented)
+    readonly rendered: string;
+    // (undocumented)
+    readonly tail: string;
+}
+
+// @public (undocumented)
+export function raceWithSignal<T>(operation: Promise<T>, signal: AbortSignal): Promise<T>;
+
+// @public (undocumented)
 export function reasoningContent(text: string): ContentPart[];
 
 // @public (undocumented)
@@ -855,8 +929,8 @@ export interface RunBudgetSnapshot {
 }
 
 // @public (undocumented)
-export class RunCancelledError extends MayError {
-    constructor(reason?: string);
+export class RunCancelledError extends MayError<"RUN_CANCELLED"> {
+    constructor(reason?: string, options?: ErrorOptions);
 }
 
 // @public (undocumented)
@@ -890,6 +964,7 @@ export interface RunHandle {
 
 // @public (undocumented)
 export interface RunOptions {
+    // (undocumented)
     checkpoint?: RunCheckpoint;
     // (undocumented)
     input: string | UserMessage;
@@ -899,11 +974,15 @@ export interface RunOptions {
     readonly recordRequest?: ModelRequestSink;
     // (undocumented)
     runBudget?: RunBudget;
+    // (undocumented)
     shouldYield?: () => boolean;
     // (undocumented)
     signal?: AbortSignal;
+    // (undocumented)
     stepInputSource?: StepInputSource;
+    // (undocumented)
     traceAttributes?: TraceAttributes;
+    // (undocumented)
     traceContext?: TraceContext;
 }
 
@@ -1047,6 +1126,9 @@ export interface ServerToolSource {
 
 // @public
 export function setTraceAttributes(span: TraceSpan | undefined, attributes: TraceAttributes): void;
+
+// @public (undocumented)
+export function sha256Json(value: unknown): string;
 
 // @public (undocumented)
 export interface SnapshotOptions extends AppendOptions {
@@ -1240,8 +1322,8 @@ export interface ToolInputHook {
 }
 
 // @public (undocumented)
-export class ToolInputValidationError extends Error {
-    constructor(issues: readonly StandardSchemaV1.Issue[]);
+export class ToolInputValidationError extends MayError<"TOOL_INPUT_VALIDATION_ERROR"> {
+    constructor(issues: readonly StandardSchemaV1.Issue[], options?: ErrorOptions);
     // (undocumented)
     readonly issues: readonly StandardSchemaV1.Issue[];
 }
@@ -1434,6 +1516,9 @@ export interface TraceSpanStartOptions {
 
 // @public (undocumented)
 export type TraceSpanStatus = "ok" | "error" | "cancelled";
+
+// @public (undocumented)
+export function trackUnresolvedClientToolCalls(messages: readonly Message[], pending?: Set<string>): Set<string>;
 
 // @public (undocumented)
 export class UnsupportedContentError extends MayError {

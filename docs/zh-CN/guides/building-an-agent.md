@@ -81,8 +81,9 @@ Session。Skills 激活状态来自选定位置。Definition 通过 `forkStateKe
 - 只有 `sessionHistory` 是选项对象时才安装有界 `session_history` 工具；
 - 只有产品提供 `createToolPresentation` 才生成工具显示元数据。
 
-直接调用 `AgentApplication.open()` 仍受支持；此时以上两组输入放在同一个选项对象
-中。一次性或高度动态的组合可使用该入口，复用行为时优先使用 Definition。
+直接调用 `AgentApplication.open()` 时，按用途传入选项。存储放在 `session`，模型和工具
+放在 `runtime`，Context 工厂放在 `context`，权限策略放在 `permissions`。
+插件定义通过 `plugins.items` 传入，tracer 通过 `tracing.tracer` 传入。
 
 ## 把组合集中在一个 Agent Definition
 
@@ -407,12 +408,12 @@ Agent 对话视图，图形或远程客户端可以直接消费同一应用事�
 产品一次只处理一个已知 Session 且在其他地方保存标识时，使用 `AgentApplication`。
 需要发现与切换时加入 `AgentWorkspace`。
 
-下列本地组合使用相同应用依赖，以及 `@sortedyuan/may/session/catalog` 和
+下列本地组合使用相同应用依赖，以及 `@sortedyuan/may/session` 和
 `@sortedyuan/may/session/file-store` 导出路径：
 
 ```ts
 import { AgentWorkspace } from "@sortedyuan/may";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { join } from "node:path";
 

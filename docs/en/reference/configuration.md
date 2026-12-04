@@ -26,8 +26,8 @@ MaybeCode uses this operation during [first-run setup](../guides/maybecode.md#fi
 Use this page to look up fields and defaults. For application startup and controls,
 see [MaybeCode](../guides/maybecode.md) or [MaybeClaw](../guides/maybeclaw.md).
 
-[`packages/may/may-config.schema.json`](../../../packages/may/may-config.schema.json)
-(exported as `@sortedyuan/may/config/schema`) describes `providers`, `models` and
+[`packages/config/may-config.schema.json`](../../../packages/config/may-config.schema.json)
+(exported as `@sortedyuan/config/schema`) describes `providers`, `models` and
 `defaultModel`. Each application owns the schema of its `apps.<id>` entry and validates
 it when it starts; an invalid value reports `MayConfigValidationError` with the field path.
 For editor completion of a whole file, associate it with the composed schema of the
@@ -51,7 +51,7 @@ For example, on this Windows checkout after `pnpm build` the user configuration 
 The exact file URL depends on the checkout location. Editors also allow mapping
 `~/.may/config.json` to the schema in workspace
 settings without adding `$schema` to the file. Applications build their composed schema
-with `createApplicationConfigSchema(id, section, title)` from `@sortedyuan/may/config` and
+with `createApplicationConfigSchema(id, section, title)` from `@sortedyuan/config` and
 validate their entry with `createApplicationConfigValidator(id, section)`.
 
 ## Server search

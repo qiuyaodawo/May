@@ -2,7 +2,7 @@
 
 [English](../../en/guides/git-workspaces.md) | **简体中文**
 
-`@sortedyuan/may/application/git-workspace` 提供 Node.js 组件 `ProjectGitWorkspace`，
+`@sortedyuan/git-workspace` 提供 Node.js 组件 `ProjectGitWorkspace`，
 要求 `PATH` 中存在 Git 2.36 或更新版本。应用提供工作区和提交授权策略；组件提供仓库识别、
 持久化文件版本、diff、恢复预览和登记的 worktree 管理。
 
@@ -20,7 +20,7 @@
 `confirmProjectCommit` 为宿主实际的审批函数：
 
 ```ts
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 
 const files = await ProjectGitWorkspace.open({
   workspace: process.cwd(),

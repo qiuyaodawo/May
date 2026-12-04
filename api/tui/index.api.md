@@ -6,13 +6,14 @@
 
 import type { ApprovalDecision } from '@sortedyuan/may/permissions';
 import { ContentPart } from '@sortedyuan/may/core';
+import { EXPLORATION_TOOL_NAMES } from '@sortedyuan/ui-client';
 import { FileMediaStore } from '@sortedyuan/media';
 import type { MayEvent } from '@sortedyuan/may/core';
 import { MediaSource as MediaSource_2 } from '@sortedyuan/may/core';
 import type { PermissionEvent } from '@sortedyuan/may/permissions';
 import { SessionEvent } from '@sortedyuan/may/session';
 import { SessionToolPresentation } from '@sortedyuan/may/session';
-import { SessionToolStatus } from '@sortedyuan/may/session';
+import type { SessionToolStatus } from '@sortedyuan/may/session';
 import type { ToolCall } from '@sortedyuan/may/core';
 import { ToolChangePreview } from '@sortedyuan/coding-tools/change-preview';
 import type { UserMessage } from '@sortedyuan/may/core';
@@ -464,8 +465,7 @@ export function encodeImage(image: ImagePlacement): string;
 // @public
 export function expandTranscriptDisplayEntries(entries: readonly TranscriptDisplayEntry[], isGroupExpanded: (groupId: string) => boolean): readonly TranscriptDisplayEntry[];
 
-// @public
-export const EXPLORATION_TOOL_NAMES: ReadonlySet<string>;
+export { EXPLORATION_TOOL_NAMES }
 
 // @public (undocumented)
 export interface ExplorationToolGroup {
@@ -1317,80 +1317,6 @@ export class SessionForkTree {
 // @public
 export function shouldFoldPaste(value: string, options?: PasteFoldOptions): boolean;
 
-// @public (undocumented)
-export interface SlashCommandArgumentContext<Definition extends SlashCommandDefinition = SlashCommandDefinition> {
-    // (undocumented)
-    readonly argumentPrefix: string;
-    // (undocumented)
-    readonly definition: Definition;
-    // (undocumented)
-    readonly input: string;
-    // (undocumented)
-    readonly invokedAs: string;
-}
-
-// @public (undocumented)
-export type SlashCommandArgumentSuggester<Definition extends SlashCommandDefinition = SlashCommandDefinition> = (context: SlashCommandArgumentContext<Definition>) => readonly SlashCommandSuggestion[] | Promise<readonly SlashCommandSuggestion[]>;
-
-// @public (undocumented)
-export interface SlashCommandDefinition<Name extends string = string> {
-    // (undocumented)
-    readonly aliases?: readonly string[];
-    // (undocumented)
-    readonly description: string;
-    // (undocumented)
-    readonly name: Name;
-    // (undocumented)
-    readonly usage: string;
-}
-
-// @public (undocumented)
-export interface SlashCommandInvocation<Definition extends SlashCommandDefinition = SlashCommandDefinition> {
-    // (undocumented)
-    readonly arguments: readonly string[];
-    // (undocumented)
-    readonly definition: Definition;
-    // (undocumented)
-    readonly invokedAs: string;
-    // (undocumented)
-    readonly type: "command";
-}
-
-// @public (undocumented)
-export type SlashCommandParseResult<Definition extends SlashCommandDefinition = SlashCommandDefinition> = SlashCommandInvocation<Definition> | {
-    readonly type: "not-command";
-} | {
-    readonly type: "unknown";
-    readonly command: string;
-};
-
-// @public
-export class SlashCommandRegistry<Definition extends SlashCommandDefinition = SlashCommandDefinition> {
-    constructor(definitions: readonly Definition[]);
-    // (undocumented)
-    createSuggester(suggestArguments?: SlashCommandArgumentSuggester<Definition>): SlashCommandSuggester;
-    // (undocumented)
-    readonly definitions: readonly Definition[];
-    // (undocumented)
-    find(name: string): Definition | undefined;
-    // (undocumented)
-    match(prefix: string): readonly SlashCommandSuggestion[];
-    // (undocumented)
-    parse(input: string): SlashCommandParseResult<Definition>;
-}
-
-// @public (undocumented)
-export type SlashCommandSuggester = (input: string) => Promise<readonly SlashCommandSuggestion[]>;
-
-// @public (undocumented)
-export interface SlashCommandSuggestion {
-    // (undocumented)
-    readonly description?: string;
-    // (undocumented)
-    readonly label: string;
-    readonly value: string;
-}
-
 // @public
 export class Spinner implements Component {
     constructor(options?: SpinnerOptions);
@@ -1434,12 +1360,6 @@ export interface SpinnerOptions {
 
 // @public
 export function splitPendingMarkdownMarker(text: string): PendingMarkdownMarkerSplit;
-
-// @public (undocumented)
-export function splitSlashCommandArgumentInput(input: string): {
-    readonly invokedAs: string;
-    readonly argumentPrefix: string;
-} | undefined;
 
 // @public (undocumented)
 export class Stack implements Component {
@@ -2236,6 +2156,9 @@ export function workspaceGitLabel(workspace: {
     readonly autoCommit?: boolean;
     readonly error?: string;
 }): string;
+
+
+export * from "@sortedyuan/ui-client/slash-commands";
 
 // (No @packageDocumentation comment for this package)
 

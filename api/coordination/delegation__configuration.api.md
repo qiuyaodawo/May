@@ -10,25 +10,34 @@ import { RunBudget } from '@sortedyuan/may/core';
 export const DEFAULT_SUBAGENT_ROLE = "worker";
 
 // @public
-export function defaultSubagentConfiguration(): MaybeCodeSubagentConfiguration;
+export function defaultSubagentConfiguration(): SubagentConfiguration;
 
 // @public (undocumented)
-export interface MaybeCodeSubagentConfiguration {
+export function resolveSubagentConfiguration(settings: false | SubagentSettings | undefined, field?: string): false | SubagentConfiguration;
+
+// @public
+export const SUBAGENT_DEFAULT_MAX_STEPS = 24;
+
+// @public (undocumented)
+export const SUBAGENT_TOOL_NAMES: readonly SubagentToolName[];
+
+// @public (undocumented)
+export interface SubagentConfiguration {
     // (undocumented)
     readonly defaultRole: string;
     // (undocumented)
-    readonly limits: MaybeCodeSubagentLimits;
+    readonly limits: SubagentLimits;
     readonly maxModelCalls: number;
     // (undocumented)
     readonly maxTotalTokens?: number;
     readonly reservationTokens: number;
     // (undocumented)
-    readonly roles: readonly MaybeCodeSubagentRole[];
+    readonly roles: readonly SubagentRole[];
     readonly runBudget: RunBudget;
 }
 
 // @public (undocumented)
-export interface MaybeCodeSubagentLimits {
+export interface SubagentLimits {
     readonly maxConcurrent: number;
     readonly maxDepth: number;
     // (undocumented)
@@ -42,7 +51,7 @@ export interface MaybeCodeSubagentLimits {
 }
 
 // @public (undocumented)
-export interface MaybeCodeSubagentRole {
+export interface SubagentRole {
     readonly delegateTo: readonly string[];
     // (undocumented)
     readonly instructions?: string;
@@ -59,13 +68,13 @@ export interface MaybeCodeSubagentRole {
 }
 
 // @public
-export interface MaybeCodeSubagentSettings {
+export interface SubagentSettings {
     // (undocumented)
     readonly defaultRole?: string;
     // (undocumented)
     readonly enabled?: boolean;
     // (undocumented)
-    readonly limits?: Partial<MaybeCodeSubagentLimits>;
+    readonly limits?: Partial<SubagentLimits>;
     // (undocumented)
     readonly maxModelCalls?: number;
     // (undocumented)
@@ -73,19 +82,10 @@ export interface MaybeCodeSubagentSettings {
     // (undocumented)
     readonly reservationTokens?: number;
     // (undocumented)
-    readonly roles?: Readonly<Record<string, Omit<Partial<MaybeCodeSubagentRole>, "name">>>;
+    readonly roles?: Readonly<Record<string, Omit<Partial<SubagentRole>, "name">>>;
     // (undocumented)
     readonly runBudget?: RunBudget;
 }
-
-// @public
-export function resolveSubagentConfiguration(settings: false | MaybeCodeSubagentSettings | undefined): false | MaybeCodeSubagentConfiguration;
-
-// @public
-export const SUBAGENT_DEFAULT_MAX_STEPS = 24;
-
-// @public (undocumented)
-export const SUBAGENT_TOOL_NAMES: readonly SubagentToolName[];
 
 // @public
 export type SubagentToolName = string;

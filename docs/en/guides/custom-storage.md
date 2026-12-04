@@ -20,7 +20,7 @@ model and permission policy; see [Build an Agent](building-an-agent.md).
 | --------------------------------------------------- | ------------------------------------------------------------ |
 | Process-local history                               | `InMemorySessionStore` from `@sortedyuan/may/session`        |
 | Local history across restarts                       | `FileSessionStore` from `@sortedyuan/may/session/file-store` |
-| Local Session discovery                             | `FileSessionCatalog` from `@sortedyuan/may/session/catalog`  |
+| Local Session discovery                             | `FileSessionCatalog` from `@sortedyuan/may/session`          |
 | Database, encryption, or cross-process coordination | Custom implementations of the interfaces below               |
 
 For file-backed storage, jump to [Built-in local storage](#built-in-local-storage).
@@ -175,7 +175,7 @@ this composition snippet. Paths are relative to the process working directory:
 
 ```ts
 import { AgentApplication, AgentWorkspace } from "@sortedyuan/may";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 
 const store = new FileSessionStore(".may/sessions");
@@ -187,12 +187,9 @@ const workspace = await AgentWorkspace.open({
   catalog,
   openApplication: ({ sessionId, resume }) =>
     AgentApplication.open({
-      model,
-      tools,
-      permissionPolicy,
-      store,
-      resume,
-      ...(sessionId === undefined ? {} : { sessionId }),
+      session: { store, resume, ...(sessionId === undefined ? {} : { sessionId }) },
+      runtime: { model, tools },
+      permissions: { permissionPolicy },
     }),
 });
 

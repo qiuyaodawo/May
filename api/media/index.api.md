@@ -5,6 +5,8 @@
 ```ts
 
 import type { ContentPart } from '@sortedyuan/may/core';
+import { ImageData as ImageData_2 } from '@sortedyuan/may/core';
+import { MediaCapabilities as MediaCapabilities_2 } from '@sortedyuan/may/core';
 import type { MediaSource as MediaSource_2 } from '@sortedyuan/may/core';
 
 // @public (undocumented)
@@ -47,17 +49,6 @@ export interface ImageAttachment {
 // @public (undocumented)
 export function imageAttachment(source: MediaSource_2): ImageAttachment;
 
-// @public (undocumented)
-interface ImageData_2 {
-    // (undocumented)
-    readonly data: Uint8Array;
-    // (undocumented)
-    readonly height: number;
-    // (undocumented)
-    readonly mediaType: string;
-    // (undocumented)
-    readonly width: number;
-}
 export { ImageData_2 as ImageData }
 
 // @public (undocumented)
@@ -69,15 +60,6 @@ export function inspectImage(data: Uint8Array): Promise<ImageData_2>;
 // @public (undocumented)
 export const MAX_IMAGE_BYTES: number;
 
-// @public (undocumented)
-interface MediaCapabilities_2 {
-    // (undocumented)
-    readonly images: boolean;
-    // (undocumented)
-    readonly maxImageBytes: number;
-    // (undocumented)
-    readonly mediaTypes: readonly string[];
-}
 export { MediaCapabilities_2 as MediaCapabilities }
 
 // @public (undocumented)
