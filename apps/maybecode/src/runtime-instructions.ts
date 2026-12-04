@@ -1,10 +1,10 @@
 import { codingRuntimeInstructions, getShellToolInfo } from "@sortedyuan/coding-tools";
 import { omitUndefined, type Tool } from "@sortedyuan/may/core";
-import type { MaybeCodeApplicationOptions } from "./application-open.js";
+import type { MaybeCodeApplicationSettings } from "./application-options.js";
 
 export interface MaybeCodeRuntimeEnvironment {
   readonly workspace: string;
-  readonly options: MaybeCodeApplicationOptions;
+  readonly options: MaybeCodeApplicationSettings;
   readonly historicalSource?: string;
   readonly historicalBranch: boolean;
   readonly agentModeInstructions?: () => string;

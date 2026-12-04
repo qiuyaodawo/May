@@ -114,8 +114,9 @@ docker pull nixery.dev/shell/git/ripgrep/util-linux
 
 `/model` 选择模型，`/effort` 选择 reasoning effort。更新要求应用空闲，并且没有
 正在运行的 Goal 或等待处理的 MCP 交互。更新保留会话历史、Goal、Skills、工作笔记
-和权限模式。程序宿主通过 `controller.application.updateModel()` 更新模型。
-模型插件保留模型选择的所有权。更新失败后需要成功重试才能继续提交输入。
+和权限模式。程序宿主通过 `controller.models.switchModel(profile)` 切换模型配置，
+通过 `controller.models.setReasoningEffort(effort)` 更新当前配置的 reasoning effort。
+更新失败后需要成功重试才能继续提交输入。
 
 ## 会话分支与项目版本
 
@@ -172,8 +173,7 @@ worker 和一个 supervisor。`--preset supervisor|pipeline|parallel` 或 `--pla
 
 ## 自定义界面与程序调用
 
-自定义界面通过 `MaybeCodeController` 提交操作，读取事件，并通过
-`controller.application` 访问当前会话的应用。切换会话后重新读取该字段。
+自定义界面通过 `MaybeCodeController` 提交操作和读取事件。
 以下示例使用已经配置的模型；在支持 TypeScript 的运行环境中执行：
 
 ```ts
@@ -189,7 +189,7 @@ const observation = (async () => {
 })();
 
 try {
-  console.log(controller.application.modelInfo);
+  console.log(controller.models.current);
   await (
     await controller.submit({ input: "Inspect this workspace." })
   ).result;
@@ -200,6 +200,9 @@ try {
 ```
 
 控制器支持提交、steering、取消、审批、会话管理、历史以及 Context 管理。
+`git`、`mcp`、`models`、`goals`、`followUps`、`skills` 和 `delegation`
+属性提供当前会话的对应操作。可以通过 `controller.models.current` 读取模型，
+通过 `controller.goals.getGoal()` 读取当前 Goal。
 执行期间普通输入会取消当前操作并等待终止，然后开始新输入；`/steer` 在当前 Step
 完成后接收额外输入。`/stop` 取消当前操作和等待中的输入。
 

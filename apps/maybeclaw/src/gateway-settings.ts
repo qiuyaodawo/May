@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import type { MayConfig } from "@sortedyuan/may/config";
+import type { MayConfig } from "@sortedyuan/config";
 import { omitUndefined, resolveRunBudget } from "@sortedyuan/may/core";
 import { hostSettings } from "./settings.js";
 import { authSettings } from "./gateway-auth.js";
@@ -46,15 +46,15 @@ export function gatewaySettings(config: MayConfig): GatewaySettings {
 }
 export function gatewayEntry(value: unknown): GatewayEntry {
   const entry = object(value, "聊天入口", ["account", "conversation", "kind", "owner", "threadId"]);
-  for (const key of ["account", "conversation", "owner", "threadId"] as const) {
-    if (key === "account" || key === "conversation" || entry[key] !== undefined)
-      nonempty(entry[key], `聊天入口.${key}`);
-  }
-  if (entry.kind !== "private" && entry.kind !== "group") throw new Error("聊天入口.kind 必须为 private 或 group。");
-  if (entry.kind === "private" && entry.owner === undefined) throw new Error("个人聊天入口需要 owner 身份。");
-  if (entry.kind === "group" && entry.owner !== undefined)
-    throw new Error("群聊入口通过会话管理员配置管理权限，无需 owner 字段。");
-  return structuredClone(entry) as unknown as GatewayEntry;
+  const { account, conversation, kind, owner, threadId } = entry;
+  nonempty(account, "聊天入口.account");
+  nonempty(conversation, "聊天入口.conversation");
+  if (owner !== undefined) nonempty(owner, "聊天入口.owner");
+  if (threadId !== undefined) nonempty(threadId, "聊天入口.threadId");
+  if (kind !== "private" && kind !== "group") throw new Error("聊天入口.kind 必须为 private 或 group。");
+  if (kind === "private" && owner === undefined) throw new Error("个人聊天入口需要 owner 身份。");
+  if (kind === "group" && owner !== undefined) throw new Error("群聊入口通过会话管理员配置管理权限，无需 owner 字段。");
+  return { account, conversation, kind, ...omitUndefined({ owner, threadId }) };
 }
 function object(value: unknown, label: string, keys?: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} 必须为对象。`);

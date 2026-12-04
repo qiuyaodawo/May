@@ -15,12 +15,12 @@ export function createSessionPages({ client, state, dialogs, data }: GatewayBrow
     const agentsSelector = agentChoices(view, "默认 Agent（至少一个）");
     const allowedSelector = agentChoices(view, "其他免审批 Agent");
     const command = field(view, "创建命令", "/session create 新会话 --agent ", true);
-    command.parentElement!.hidden = true;
+    if (command.parentElement) command.parentElement.hidden = true;
     const entry = entryFields(view);
     mode.onchange = () => {
-      name.parentElement!.hidden = mode.value === "command";
+      if (name.parentElement) name.parentElement.hidden = mode.value === "command";
       for (const group of view.form.querySelectorAll("fieldset")) group.hidden = mode.value === "command";
-      command.parentElement!.hidden = mode.value !== "command";
+      if (command.parentElement) command.parentElement.hidden = mode.value !== "command";
     };
     submit(view, "创建会话", async () => {
       const destination = entry();

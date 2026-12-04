@@ -1,20 +1,33 @@
 import { quote } from "shell-quote";
 import {
-  commandArgs,
+  commandArgs as validateCommandArgs,
   createTelemetryPanel,
   UiError,
   type UiTelemetryData,
   type UiAction,
   type UiCommand,
+  type UiHost,
   type UiReceipt,
 } from "@sortedyuan/ui-client";
-import type { ApprovalDecision } from "@sortedyuan/may/permissions";
-import type { GatewayUiHost } from "./gateway-ui.js";
+import type { GatewayController } from "./gateway-api.js";
 import type { GatewayActor, GatewayAgentConfig, GatewayEntry } from "./gateway-types.js";
 
 export const controlActor: GatewayActor = { kind: "operator", id: "control" };
 
-export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCommand): Promise<UiReceipt> {
+function commandArgs<Key extends string>(
+  command: UiCommand,
+  required: readonly Key[],
+  optional?: readonly string[],
+): asserts command is UiCommand & { readonly args: Record<Key, string> } {
+  validateCommandArgs(command, required, optional);
+}
+
+interface GatewayUiCommandHost extends Pick<UiHost, "hostId" | "snapshot"> {
+  readonly gateway: GatewayController;
+  hostStatus(): unknown;
+}
+
+export async function executeGatewayUiCommand(host: GatewayUiCommandHost, command: UiCommand): Promise<UiReceipt> {
   if (command.hostId !== host.hostId) throw new UiError(409, "服务已经重启，请刷新状态。");
   const target = command.targetId ? host.gateway.session(command.targetId, controlActor) : undefined;
   const requestId = `ui:${command.requestId}`;
@@ -26,7 +39,7 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
   }
   if (command.name === "delivery.retry") {
     commandArgs(command, ["id"], ["confirm"]);
-    host.gateway.retryDelivery(command.args.id!, controlActor, command.args.confirm === "true");
+    host.gateway.retryDelivery(command.args.id, controlActor, command.args.confirm === "true");
     return {};
   }
   if (command.name === "gateway.inspect") {
@@ -110,8 +123,8 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
     const text = quote([
       "/session",
       "create",
-      command.args.name!,
-      ...stringList(command.args.agents!).flatMap((id) => ["--agent", id]),
+      command.args.name,
+      ...stringList(command.args.agents).flatMap((id) => ["--agent", id]),
       ...stringList(command.args.allowed ?? "[]").flatMap((id) => ["--allow-agent", id]),
     ]);
     const result = await host.gateway.handle(text, controlActor, { requestId, ...(entry ? { entry } : {}) });
@@ -121,7 +134,7 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
     commandArgs(command, ["text"], ["entry"]);
     if (command.name === "message.submit" && !target) throw new UiError(400, "需要先创建并选择会话。");
     const entry = command.args.entry ? parseGatewayEntry(JSON.parse(command.args.entry)) : undefined;
-    const result = await host.gateway.handle(command.args.text!, controlActor, {
+    const result = await host.gateway.handle(command.args.text, controlActor, {
       requestId,
       ...(target ? { sessionId: target.id } : {}),
       ...(entry ? { entry } : {}),
@@ -133,9 +146,10 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
   }
   if (command.name === "approval.resolve") {
     commandArgs(command, ["id", "decision"]);
-    if (!["allow", "allow-session", "allow-persistent", "deny"].includes(command.args.decision!))
+    const { decision, id } = command.args;
+    if (decision !== "allow" && decision !== "allow-session" && decision !== "allow-persistent" && decision !== "deny")
       throw new UiError(400, "审批决定无效。");
-    await host.gateway.resolveApproval(command.args.id!, controlActor, command.args.decision as ApprovalDecision);
+    await host.gateway.resolveApproval(id, controlActor, decision);
     return {};
   }
   if (command.name === "approval.reconcile") {
@@ -143,20 +157,19 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
     const status = command.args.status;
     if (status !== "allowed" && status !== "denied" && status !== "expired" && status !== "cancelled")
       throw new UiError(400, "审批核对状态无效。");
-    const id = command.args.id ?? "";
-    const approval = host.gateway.reconcileApproval(id, controlActor, status);
+    const approval = host.gateway.reconcileApproval(command.args.id, controlActor, status);
     return { output: { title: "审批核对", text: `审批 ${approval.id} 已核对为 ${approval.status}。` } };
   }
   if (command.name === "permission.rule.revoke") {
     commandArgs(command, ["id"]);
-    const revoked = await host.gateway.revokePermissionRule(command.args.id!, controlActor);
+    const revoked = await host.gateway.revokePermissionRule(command.args.id, controlActor);
     return { output: { title: "持久权限规则", text: revoked ? "已撤销规则。" : "规则不存在。" } };
   }
   if (command.name === "permission.rule.create") {
     commandArgs(command, ["sourceId", "decision"]);
     if (command.args.decision !== "allow" && command.args.decision !== "deny")
       throw new UiError(400, "持久权限决定必须为 allow 或 deny。");
-    const rule = await host.gateway.createPermissionRule(command.args.sourceId!, command.args.decision, controlActor);
+    const rule = await host.gateway.createPermissionRule(command.args.sourceId, command.args.decision, controlActor);
     return { output: { title: "持久权限规则", text: JSON.stringify(rule, null, 2) } };
   }
   if (command.name === "agent.save" || command.name === "agent.delete") {
@@ -167,14 +180,14 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
       command.name === "agent.save" ? (JSON.parse(command.args.config ?? "null") as GatewayAgentConfig) : null;
     if (command.name === "agent.save" && (!config || typeof config !== "object" || Array.isArray(config)))
       throw new UiError(400, "需要 Agent 配置对象。");
-    await host.gateway.updateAgent(command.args.id!, controlActor, config);
+    await host.gateway.updateAgent(command.args.id, controlActor, config);
     return {};
   }
   if (command.name === "agent.check") {
     commandArgs(command, ["id"], ["refresh"]);
     if (command.args.refresh !== undefined && !["true", "false"].includes(command.args.refresh))
       throw new UiError(400, "refresh 必须为 true 或 false。");
-    const adapter = await host.gateway.adapter(command.args.id!);
+    const adapter = await host.gateway.adapter(command.args.id);
     const model = await adapter.modelCapabilities?.(command.args.refresh === "true");
     return {
       output: {
@@ -184,7 +197,7 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
           ? {}
           : {
               actions: [
-                { label: "刷新模型能力", command: "agent.check", args: { id: command.args.id!, refresh: "true" } },
+                { label: "刷新模型能力", command: "agent.check", args: { id: command.args.id, refresh: "true" } },
               ],
             }),
       },
@@ -195,12 +208,12 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
     commandArgs(command, []);
     const bindings = host.gateway
       .bindings(controlActor, target.id)
-      .filter((binding) => binding.conversationId !== undefined);
+      .flatMap(({ agentId, conversationId }) => (conversationId === undefined ? [] : [{ agentId, conversationId }]));
     const data = await Promise.all(
-      bindings.map(async (binding) => {
-        const adapter = await host.gateway.adapter(binding.agentId);
-        const result = adapter.diagnostics?.(binding.conversationId!, { limit: 40 }) as UiTelemetryData | undefined;
-        return { agentId: binding.agentId, panel: createTelemetryPanel(result) };
+      bindings.map(async ({ agentId, conversationId }) => {
+        const adapter = await host.gateway.adapter(agentId);
+        const result = adapter.diagnostics?.(conversationId, { limit: 40 }) as UiTelemetryData | undefined;
+        return { agentId, panel: createTelemetryPanel(result) };
       }),
     );
     return {
@@ -220,20 +233,20 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
   }
   if (command.name === "session.rename") {
     commandArgs(command, ["name"]);
-    host.gateway.updateSession(target.id, controlActor, { name: command.args.name! });
+    host.gateway.updateSession(target.id, controlActor, { name: command.args.name });
     return {};
   }
   if (command.name === "session.bind") {
     commandArgs(command, ["entry", "confirm"]);
     host.gateway.updateSession(target.id, controlActor, {
-      entry: parseGatewayEntry(JSON.parse(command.args.entry!)),
+      entry: parseGatewayEntry(JSON.parse(command.args.entry)),
       confirmBinding: command.args.confirm === "true",
     });
     return {};
   }
   if (command.name === "session.admins") {
     commandArgs(command, ["admins"]);
-    await host.gateway.setSessionAdmins(target.id, controlActor, stringList(command.args.admins!));
+    await host.gateway.setSessionAdmins(target.id, controlActor, stringList(command.args.admins));
     return {};
   }
   if (command.name === "run.cancel") {
@@ -263,7 +276,7 @@ export async function executeGatewayUiCommand(host: GatewayUiHost, command: UiCo
   if (command.name === "agent.default" || command.name === "agent.allow") {
     commandArgs(command, ["agents"]);
     const result = await host.gateway.handle(
-      quote(["/agent", command.name.slice(6), ...stringList(command.args.agents!)]),
+      quote(["/agent", command.name.slice(6), ...stringList(command.args.agents)]),
       controlActor,
       { requestId, sessionId: target.id },
     );

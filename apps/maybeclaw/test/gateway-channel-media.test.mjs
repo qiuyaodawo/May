@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { imageSource } from "../../../packages/media/test/fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 import { readEmbeddedImage } from "@sortedyuan/media";
 import { channelTextPages } from "@sortedyuan/gateway/delivery";
 import { channelAttachmentContent, readChannelContent, channelEntry } from "../dist/channel-content.js";

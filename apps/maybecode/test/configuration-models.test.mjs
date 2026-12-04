@@ -3,7 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { assistantMessage, temporaryDirectory } from "./fixtures/application.mjs";
 
-import { MayConfigWriteError } from "@sortedyuan/may/config";
+import { MayConfigWriteError } from "@sortedyuan/config";
 import { InMemoryContextFactory } from "@sortedyuan/may/context";
 
 import { openConfiguredMaybeCode } from "../dist/index.js";
@@ -78,11 +78,11 @@ test("switches configured model profiles by prefix without changing sessions", a
   assert.equal(switched.type, "model.switched");
   assert.equal(switched.profile, "cliproxy-low");
   assert.equal(app.sessionId, sessionId);
-  assert.equal(app.application.modelInfo.profile, "cliproxy-low");
+  assert.equal(app.models.current.profile, "cliproxy-low");
   assert.deepEqual(created, ["cliproxy-high", "cliproxy-low"]);
   assert.deepEqual(persistedDefaults, ["cliproxy-low"]);
   assert.deepEqual(
-    (await app.listModels()).filter((model) => model.isDefault).map((model) => model.name),
+    (await app.models.listModels()).filter((model) => model.isDefault).map((model) => model.name),
     ["cliproxy-low"],
   );
   assert.equal((await (await app.submit({ input: "after" })).result).message.content[0].text, "cliproxy-low");
@@ -131,11 +131,11 @@ test("setDefaultModel updates in-memory default and emits event on post-rename d
     // Pre-rename failure (replaced: false) must NOT update in-memory default or emit event.
     nextError = new MayConfigWriteError(configPath, "lock conflict", { replaced: false });
     await assert.rejects(
-      app.setDefaultModel("second"),
+      app.models.setDefaultModel("second"),
       (error) => error instanceof MayConfigWriteError && !error.replaced,
     );
     assert.deepEqual(
-      (await app.listModels()).filter((model) => model.isDefault).map((model) => model.name),
+      (await app.models.listModels()).filter((model) => model.isDefault).map((model) => model.name),
       ["first"],
     );
     assert.deepEqual(defaultEvents, []);
@@ -143,11 +143,11 @@ test("setDefaultModel updates in-memory default and emits event on post-rename d
     // Post-rename directory sync failure (replaced: true) MUST sync in-memory default & emit event, then rethrow.
     nextError = new MayConfigWriteError(configPath, "directory sync failed", { replaced: true });
     await assert.rejects(
-      app.setDefaultModel("second"),
+      app.models.setDefaultModel("second"),
       (error) => error instanceof MayConfigWriteError && error.replaced,
     );
     assert.deepEqual(
-      (await app.listModels()).filter((model) => model.isDefault).map((model) => model.name),
+      (await app.models.listModels()).filter((model) => model.isDefault).map((model) => model.name),
       ["second"],
     );
   } finally {

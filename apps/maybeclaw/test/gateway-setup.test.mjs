@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createServer } from "node:http";
-import { loadMayConfig, updateDefaultMayModel } from "@sortedyuan/may/config";
+import { loadMayConfig, updateDefaultMayModel } from "@sortedyuan/config";
 import { acquireFileLock } from "@sortedyuan/may/storage";
 import { inspectGatewaySetup, startGatewaySetup } from "../dist/gateway-setup.js";
 import { AgentGateway } from "../dist/gateway.js";

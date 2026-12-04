@@ -1,8 +1,7 @@
-import { MCP_COMMAND_USAGE } from "./mcp-commands.js";
 import { GOAL_COMMAND_USAGE } from "./goal-commands.js";
 import { DELEGATION_COMMAND_USAGE } from "./delegation-commands.js";
 import type { ContextCompactionResult, ContextInspection } from "@sortedyuan/may/context";
-import type { SessionSummary } from "@sortedyuan/may/session/catalog";
+import type { SessionSummary } from "@sortedyuan/may/session";
 import type { McpServerStatus } from "@sortedyuan/mcp";
 import {
   SlashCommandRegistry,
@@ -11,7 +10,7 @@ import {
   type SlashCommandParseResult,
   type SlashCommandSuggester,
   type SlashCommandSuggestion,
-} from "@sortedyuan/tui/slash-commands";
+} from "@sortedyuan/ui-client/slash-commands";
 import type {
   MaybeCodeCompactionStrategyName,
   MaybeCodeModelInfo,
@@ -21,6 +20,9 @@ import type {
 import type { MaybeCodeRun } from "./events.js";
 import type { MaybeCodeInstructions } from "./instructions.js";
 import type { UiForkPoint, UiWorkspaceDiff, UiWorktree } from "@sortedyuan/ui-client";
+
+export const MCP_COMMAND_USAGE =
+  "/mcp [apps | catalog [server] | refresh [server] | reconnect server | read server uri | attach server uri [question] | template server uri-template {arguments} | prompt server name {arguments} | use-prompt server name {arguments} | complete server {params} | watch server uri | unwatch server uri | tasks [server] | task-get server id | task-wait server id | task-update server id | task-retry-input server id | task-cancel server id | task-forget server id | task-attach server id [question]]";
 
 export type MaybeCodeSlashCommandName =
   | "/steer"

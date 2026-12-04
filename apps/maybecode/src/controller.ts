@@ -1,28 +1,28 @@
-import type { AgentStateTransitionOptions, AgentWorkspaceController } from "@sortedyuan/may";
-import type { GoalBudget, GoalState } from "@sortedyuan/may/goals";
-import type { MaybeCodeApplication } from "./application.js";
-import type { ContextCompactionStrategy } from "@sortedyuan/may/context";
+import type { AgentWorkspaceController } from "@sortedyuan/may";
+import type { GoalBudget, GoalState } from "@sortedyuan/goals";
+import type { LanguageServerManager } from "@sortedyuan/lsp-tools";
+import type {
+  DelegationRequest,
+  DelegationState,
+  DelegationToolRecords,
+} from "@sortedyuan/coordination/delegation/types";
 import type { McpClientPool, McpServerStatus, McpResourceSubscription, McpInteractionBroker } from "@sortedyuan/mcp";
-import type { MaybeCodeEvent, MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
-import type { SkillDescriptor, SkillDocument } from "@sortedyuan/may/skills";
+import type { MaybeCodeProductEvent, MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
+import type { SkillDocument, SkillRegistry } from "@sortedyuan/may/skills";
 import type { MaybeCodePermissionMode } from "./policy.js";
 import type { MaybeCodeAgentMode } from "./agent-mode.js";
 import type { MaybeCodeFollowUp } from "./follow-up-queue.js";
 import type { UiForkPoint, UiWorkspaceGit, UiCheckpoint, UiWorktree, UiWorkspaceDiff } from "@sortedyuan/ui-client";
+import type { MaybeCodeCompactionSelection, MaybeCodeModelInfo, MaybeCodeSkillInfo } from "./application-options.js";
+import type { MaybeCodeInstructions } from "./instructions.js";
 
-/** @experimental */
-export interface MaybeCodeSkillInfo extends SkillDescriptor {
-  readonly active: boolean;
-}
-
-/** @experimental */
-export interface MaybeCodeModelInfo {
-  readonly searchStatus?: string;
-  readonly profile?: string;
-  readonly provider: string;
-  readonly adapter?: string;
-  readonly model: string;
-}
+export type {
+  MaybeCodeAutoCompactionMode,
+  MaybeCodeCompactionSelection,
+  MaybeCodeCompactionStrategyName,
+  MaybeCodeModelInfo,
+  MaybeCodeSkillInfo,
+} from "./application-options.js";
 
 /** @experimental */
 export interface MaybeCodeModelProfile {
@@ -47,59 +47,39 @@ export interface MaybeCodeReasoningEffortState {
 }
 
 /** @experimental */
-export type MaybeCodeAutoCompactionMode = "prune-summary" | "history-reference" | "provider-native";
-
-/** @experimental */
-export type MaybeCodeCompactionStrategyName =
-  "prune-old-tool-results" | "summary-tail" | "history-reference" | "provider-native";
-
-/** @experimental */
-export type MaybeCodeCompactionSelection = MaybeCodeCompactionStrategyName | ContextCompactionStrategy;
-
-type MaybeCodeProductEvent = Extract<
-  MaybeCodeEvent,
-  | { type: "model.changed" }
-  | { type: "permission-mode.changed" }
-  | { type: "model.default.changed" }
-  | { type: "mcp.resource.updated" }
-  | { type: "mcp.resource.watch-closed" }
-  | { type: "mcp.server.connected" }
-  | { type: "mcp.interaction.requested" }
-  | { type: "mcp.interaction.settled" }
-  | { type: "mcp.server.catalog-updated" }
-  | { type: "mcp.server.failed" }
-  | { type: "mcp.server.disconnected" }
->;
-
-/**
- * Headless MaybeCode control surface for terminal, graphical, or remote UIs.
- *
- * A UI sends user intents through these methods and observes asynchronous
- * runtime changes through `events`. It does not depend on readline, ANSI
- * rendering, or the concrete workspace implementation.
- * @experimental
- */
 export interface MaybeCodeController extends Omit<
   AgentWorkspaceController<MaybeCodeSessionEvent, MaybeCodeProductEvent, MaybeCodeCompactionSelection, MaybeCodeRun>,
   "forkSession"
 > {
-  /** Application of the active Session; a Session change replaces it. */
-  readonly application: MaybeCodeApplication;
-  readonly agentMode?: MaybeCodeAgentMode;
-  setAgentMode?(mode: MaybeCodeAgentMode): Promise<void>;
-  askAside?(question: string, signal?: AbortSignal): Promise<string>;
-  enqueueFollowUp?(message: string): MaybeCodeFollowUp;
-  listFollowUps?(): readonly MaybeCodeFollowUp[];
-  cancelFollowUp?(id?: string): boolean;
-  clearFollowUps?(): void;
-  /** Run a state change on the Session queue of the active application. */
-  transition<T>(
-    action: (application: MaybeCodeApplication) => T | Promise<T>,
-    options?: AgentStateTransitionOptions,
-  ): Promise<T>;
+  readonly git?: MaybeCodeGitController;
+  readonly mcp: MaybeCodeMcpController;
+  readonly models: MaybeCodeModelsController;
+  readonly goals: MaybeCodeGoalsController;
+  readonly followUps: MaybeCodeFollowUpsController;
+  readonly skills: MaybeCodeSkillsController;
+  readonly delegation: MaybeCodeDelegationController;
+  readonly lsp?: Pick<LanguageServerManager, "status" | "restart"> | undefined;
+  readonly instructions: MaybeCodeInstructions;
+  readonly agentMode: MaybeCodeAgentMode;
+  readonly planPath: string;
+  readonly permissionMode: MaybeCodePermissionMode;
+  readonly persistentRulesEnabled: boolean;
+  setPermissionMode(mode: MaybeCodePermissionMode): Promise<void>;
+  setAgentMode(mode: MaybeCodeAgentMode): Promise<void>;
+  readPlan(): Promise<string | undefined>;
+  askAside(question: string, signal?: AbortSignal): Promise<string>;
   steer?(
     options: import("@sortedyuan/may/session").SessionSteerOptions,
   ): Promise<import("@sortedyuan/may/session").SessionSteeringInput>;
+  listSteeringInputs(): readonly import("@sortedyuan/may/session").SessionSteeringInput[];
+  ownsSession?(sessionId: string): boolean;
+  getTelemetry?(
+    query?: import("@sortedyuan/observability").DiagnosticQuery,
+  ): import("@sortedyuan/observability").DiagnosticResult | undefined;
+}
+
+/** @experimental */
+export interface MaybeCodeGitController {
   getForkPoints?(sessionId?: string): Promise<readonly UiForkPoint[]>;
   forkSession?(pointId: string, mode: "current" | "worktree"): Promise<string>;
   getWorkspaceGit?(): Promise<UiWorkspaceGit>;
@@ -114,27 +94,52 @@ export interface MaybeCodeController extends Omit<
     readonly runId?: string;
     readonly commit?: string;
   }): Promise<UiWorkspaceDiff>;
-  readonly permissionMode: MaybeCodePermissionMode;
-  readonly delegationNotifications?: boolean;
-  setDelegationNotifications?(enabled: boolean): void;
-  setPermissionMode(mode: MaybeCodePermissionMode): Promise<void>;
+}
+
+/** @experimental */
+export interface MaybeCodeGoalsController {
+  getGoal(): GoalState | undefined;
   startGoal?(objective: string, budget?: GoalBudget): Promise<GoalState>;
   resumeGoal?(): Promise<GoalState>;
   pauseGoal?(): Promise<GoalState>;
   cancelGoal?(): Promise<GoalState>;
+}
+
+/** @experimental */
+export interface MaybeCodeFollowUpsController {
+  enqueueFollowUp(message: string): MaybeCodeFollowUp;
+  listFollowUps(): readonly MaybeCodeFollowUp[];
+  cancelFollowUp(id?: string): boolean;
+  clearFollowUps(): void;
+}
+
+/** @experimental */
+export interface MaybeCodeSkillsController {
+  listSkills(): readonly MaybeCodeSkillInfo[];
+  readonly diagnostics: SkillRegistry["diagnostics"];
   readSkill?(name: string): Promise<SkillDocument>;
   activateSkill?(name: string): Promise<SkillDocument>;
-  submitSkill?(name: string, input: string): Promise<import("./events.js").MaybeCodeRun>;
+  submitSkill?(name: string, input: string): Promise<MaybeCodeRun>;
+}
 
+/** @experimental */
+export interface MaybeCodeDelegationController {
+  readonly enabled: boolean;
+  readonly notifications?: boolean;
+  setNotifications?(enabled: boolean): void;
+  getState(): DelegationState | undefined;
+  listRequests(): readonly DelegationRequest[];
+  toolRecords(taskId: string): Promise<DelegationToolRecords>;
   resolveDelegationRecovery?(
     requestId: string,
     taskId: string,
     finding: string,
     outcome: { readonly status: "completed" | "failed" | "cancelled"; readonly detail: string },
-  ): Promise<import("@sortedyuan/coordination/delegation/types").MaybeCodeDelegationRequest>;
-  /** 对工作区 Session 以及它当前持有的子 Session 返回 true。 */
-  ownsSession?(sessionId: string): boolean;
+  ): Promise<DelegationRequest>;
+}
 
+/** @experimental */
+export interface MaybeCodeMcpController {
   getMcpStatus(): Promise<readonly McpServerStatus[]>;
   getMcpInteractions?(): ReturnType<McpInteractionBroker["list"]>;
   respondMcpInteraction?(id: string, response: Parameters<McpInteractionBroker["respond"]>[2]): boolean;
@@ -160,15 +165,17 @@ export interface MaybeCodeController extends Omit<
     name: string,
     args?: Readonly<Record<string, string>>,
   ): Promise<import("./events.js").MaybeCodeRun>;
+}
+
+/** @experimental */
+export interface MaybeCodeModelsController {
+  readonly current: MaybeCodeModelInfo | undefined;
   listModels(): Promise<readonly MaybeCodeModelProfile[]>;
   getModelCapabilities?(
     profile?: string,
     refresh?: boolean,
   ): Promise<import("@sortedyuan/providers").ModelCapabilities>;
   readonly modelCapabilitiesAvailable?: boolean;
-  getTelemetry?(
-    query?: import("@sortedyuan/observability").DiagnosticQuery,
-  ): import("@sortedyuan/observability").DiagnosticResult | undefined;
   switchModel(profile: string): Promise<MaybeCodeModelInfo>;
   /** Persist the profile used by future launches without switching models. */
   setDefaultModel(profile: string): Promise<void>;

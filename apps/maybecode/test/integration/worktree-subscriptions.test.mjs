@@ -69,36 +69,36 @@ test(
     });
     await first.result;
     const originalId = app.sessionId;
-    const point = (await app.getForkPoints(originalId)).find((item) => item.runId === first.id);
+    const point = (await app.git.getForkPoints(originalId)).find((item) => item.runId === first.id);
     assert.ok(point.worktreeAvailable);
-    const original = await app.watchMcpResource("workspace", "workspace:///value");
+    const original = await app.mcp.watchMcpResource("workspace", "workspace:///value");
     let originalClosed = false;
     void original.closed.then(() => {
       originalClosed = true;
     });
-    await app.forkSession(point.id, "current");
-    const sameWorkspace = await app.watchMcpResource("workspace", "workspace:///value");
+    await app.git.forkSession(point.id, "current");
+    const sameWorkspace = await app.mcp.watchMcpResource("workspace", "workspace:///value");
     assert.notEqual(sameWorkspace, original);
-    await app.unwatchMcpResource("workspace", "workspace:///value");
+    await app.mcp.unwatchMcpResource("workspace", "workspace:///value");
     assert.equal(await sameWorkspace.closed, "local");
     assert.equal(originalClosed, false);
     await writeFile(join(workspace, "value.txt"), "CURRENT_SUBSCRIPTION\n");
-    const inherited = (await app.getForkPoints(app.sessionId)).find((item) => item.runId === first.id);
-    await app.forkSession(inherited.id, "worktree");
-    const historical = await app.watchMcpResource("workspace", "workspace:///value");
+    const inherited = (await app.git.getForkPoints(app.sessionId)).find((item) => item.runId === first.id);
+    await app.git.forkSession(inherited.id, "worktree");
+    const historical = await app.mcp.watchMcpResource("workspace", "workspace:///value");
     assert.notEqual(historical, original);
-    const read = await app.readMcpResource("workspace", "workspace:///value");
+    const read = await app.mcp.readMcpResource("workspace", "workspace:///value");
     assert.equal(read.result.contents[0].text, "HISTORICAL_SUBSCRIPTION\n");
-    await app.unwatchMcpResource("workspace", "workspace:///value");
+    await app.mcp.unwatchMcpResource("workspace", "workspace:///value");
     assert.equal(await historical.closed, "local");
     assert.equal(originalClosed, false);
     await app.resumeSession(originalId);
-    assert.equal(await app.watchMcpResource("workspace", "workspace:///value"), original);
+    assert.equal(await app.mcp.watchMcpResource("workspace", "workspace:///value"), original);
     assert.equal(
-      (await app.readMcpResource("workspace", "workspace:///value")).result.contents[0].text,
+      (await app.mcp.readMcpResource("workspace", "workspace:///value")).result.contents[0].text,
       "CURRENT_SUBSCRIPTION\n",
     );
-    await app.unwatchMcpResource("workspace", "workspace:///value");
+    await app.mcp.unwatchMcpResource("workspace", "workspace:///value");
     assert.equal(await original.closed, "local");
   },
 );

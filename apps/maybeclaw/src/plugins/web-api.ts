@@ -22,19 +22,22 @@ export async function startGatewayServer(options: {
   const publicOrigin = options.gateway.options.settings.publicOrigin;
   const port = options.port ?? 3939;
   if (!Number.isSafeInteger(port) || port < 0 || port > 65535) throw new Error("Invalid port");
-  const assets = new Map(await webUiAssets("MaybeClaw", "session"));
+  const assets = new Map(await webUiAssets("MaybeClaw", "session", { brand: { name: "MaybeClaw" } }));
   assets.set("/gateway-browser.js", {
     type: "text/javascript; charset=utf-8",
-    body: await readFile(new URL("../gateway-browser.js", import.meta.url), "utf8"),
+    body: await readFile(new URL("../browser/gateway-browser.js", import.meta.url), "utf8"),
   });
-  for (const name of ["dialogs", "sessions", "agents", "service", "permissions"])
-    assets.set(`/gateway-browser/${name}.js`, {
-      type: "text/javascript; charset=utf-8",
-      body: await readFile(new URL(`../gateway-browser/${name}.js`, import.meta.url), "utf8"),
+  try {
+    assets.set("/gateway-browser.js.map", {
+      type: "application/json; charset=utf-8",
+      body: await readFile(new URL("../browser/gateway-browser.js.map", import.meta.url), "utf8"),
     });
+  } catch {
+    // Sourcemap is optional.
+  }
   assets.set("/app.js", {
     type: "text/javascript; charset=utf-8",
-    body: 'import { UiClient } from "/ui/client.js"; import { mountWebUI } from "/webui/index.js"; import { createGatewayManager, gatewayAuthentication } from "/gateway-browser.js"; const client = new UiClient(); const root = document.getElementById("app"); const manager = createGatewayManager(client); const unmount = mountWebUI(root, client, { title: "MaybeClaw", kind: "session", authentication: gatewayAuthentication(), connectionHint: "输入配置的管理员密码。刷新页面后需要重新登录。", onNew: manager.onNew, navigation: manager.navigation }); let closing; window.addEventListener("beforeunload", () => { closing ??= Promise.all([unmount(), manager.dispose()]).catch(error => console.error("MaybeClaw UI cleanup failed", error)); });',
+    body: 'import { UiClient } from "/ui/client.js"; import { mountWebUI } from "/webui/index.js"; import { createGatewayManager, gatewayAuthentication } from "/gateway-browser.js"; const client = new UiClient(); const root = document.getElementById("app"); const manager = createGatewayManager(client); const workbench = mountWebUI(root, client, { title: "MaybeClaw", brand: { name: "MaybeClaw" }, kind: "session", authentication: gatewayAuthentication(), connectionHint: "输入配置的管理员密码。刷新页面后需要重新登录。", onNew: manager.onNew, navigation: manager.navigation }); let closing; window.addEventListener("beforeunload", () => { closing ??= Promise.all([workbench.unmount(), manager.dispose()]).catch(error => console.error("MaybeClaw UI cleanup failed", error)); });',
   });
   let auth!: GatewayAuth;
   let uiHost!: GatewayUiHost;
@@ -135,14 +138,14 @@ export async function startGatewayServer(options: {
         return;
       }
       const sessionMatch = /^\/api\/sessions\/([^/]+)(?:\/(messages))?$/u.exec(path);
-      if (sessionMatch) {
-        const session = options.gateway.session(decodeURIComponent(sessionMatch[1]!), controlActor);
+      if (sessionMatch?.[1]) {
+        const session = options.gateway.session(decodeURIComponent(sessionMatch[1]), controlActor);
         sendJson(res, 200, sessionMatch[2] ? options.gateway.messages(session.id, controlActor) : session);
         return;
       }
       const taskMatch = /^\/api\/tasks\/([^/]+)$/u.exec(path);
-      if (taskMatch) {
-        const id = decodeURIComponent(taskMatch[1]!);
+      if (taskMatch?.[1]) {
+        const id = decodeURIComponent(taskMatch[1]);
         const task = options.gateway.task(id, controlActor);
         if (!task) throw new UiError(404, "Task not found");
         sendJson(res, 200, { task });
@@ -178,7 +181,9 @@ export async function startGatewayServer(options: {
           },
           requestId,
         );
-        sendJson(res, 201, { ...result, session: options.gateway.session(result.selectedId!, controlActor) });
+        const selectedId = result.selectedId;
+        if (!selectedId) throw new UiError(500, "Session creation did not return a session ID");
+        sendJson(res, 201, { ...result, session: options.gateway.session(selectedId, controlActor) });
         return;
       }
       if (path === "/api/tasks") {
@@ -204,8 +209,8 @@ export async function startGatewayServer(options: {
         return;
       }
       const taskMatch = /^\/api\/tasks\/([^/]+)\/(cancel|recover|dispatch)$/u.exec(path);
-      if (taskMatch) {
-        const task = options.gateway.task(decodeURIComponent(taskMatch[1]!), controlActor);
+      if (taskMatch?.[1]) {
+        const task = options.gateway.task(decodeURIComponent(taskMatch[1]), controlActor);
         if (!task) throw new UiError(404, "Gateway task not found");
         if (taskMatch[2] === "cancel")
           await options.gateway.stop(
@@ -220,10 +225,10 @@ export async function startGatewayServer(options: {
         return;
       }
       const delivery = /^\/api\/deliveries\/([^/]+)\/retry$/u.exec(path);
-      if (delivery) {
+      if (delivery?.[1]) {
         if (data.confirmUnknown !== undefined && typeof data.confirmUnknown !== "boolean")
           throw new UiError(400, "confirmUnknown must be a boolean");
-        const id = decodeURIComponent(delivery[1]!);
+        const id = decodeURIComponent(delivery[1]);
         sendJson(res, 200, { delivery: options.gateway.retryDelivery(id, controlActor, data.confirmUnknown === true) });
         return;
       }
@@ -250,8 +255,8 @@ export async function startGatewayServer(options: {
         return;
       }
       const permissionRule = /^\/api\/permission-rules\/([^/]+)\/revoke$/u.exec(path);
-      if (permissionRule) {
-        const id = decodeURIComponent(permissionRule[1]!);
+      if (permissionRule?.[1]) {
+        const id = decodeURIComponent(permissionRule[1]);
         sendJson(res, 200, { revoked: await options.gateway.revokePermissionRule(id, controlActor) });
         return;
       }

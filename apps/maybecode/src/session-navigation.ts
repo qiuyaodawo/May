@@ -1,5 +1,5 @@
-import type { GitCheckpoint, ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
-import type { SessionSummary } from "@sortedyuan/may/session/catalog";
+import type { GitCheckpoint, ProjectGitWorkspace } from "@sortedyuan/git-workspace";
+import type { SessionSummary } from "@sortedyuan/may/session";
 import type { UiForkPoint } from "@sortedyuan/ui-client";
 import type { BaseWorkspace } from "./workspace-state.js";
 

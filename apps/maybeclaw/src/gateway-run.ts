@@ -3,11 +3,11 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline/promises";
 import open from "open";
-import { getDefaultMayConfigPath, loadMayConfig } from "@sortedyuan/may/config";
+import { getDefaultMayConfigPath, loadMayConfig } from "@sortedyuan/config";
 import { omitUndefined } from "@sortedyuan/may/core";
 import type { Server } from "node:http";
 import { inspectGatewaySetup, startGatewaySetup } from "./gateway-setup.js";
-import { parse, uiCommand, type Command } from "./gateway-command-line.js";
+import { parse, requireGatewayArgument, uiCommand, type Command } from "./gateway-command-line.js";
 import { formatLiteralTaskInput } from "./gateway-input.js";
 import { remote } from "./gateway-remote.js";
 import { AgentGateway } from "./gateway.js";
@@ -18,7 +18,7 @@ import { startGatewayServer } from "./plugins/web-api.js";
 import { hostSettings } from "./settings.js";
 import { createGatewayChannelPlugins } from "./plugins/channels.js";
 import type { GatewayTask } from "./gateway-types.js";
-import type { MaybeClawDependencies } from "./run.js";
+import type { MaybeClawDependencies } from "./run-options.js";
 
 import { GATEWAY_USAGE } from "./usage.js";
 export { GATEWAY_USAGE } from "./usage.js";
@@ -36,10 +36,11 @@ async function runGatewayService(
   let gateway: AgentGateway | undefined, host: GatewayHost | undefined;
   let server: Awaited<ReturnType<typeof startGatewayServer>> | undefined,
     setup: Awaited<ReturnType<typeof startGatewaySetup>> | undefined;
-  let stopped!: () => void;
+  let stopped: (() => void) | undefined;
   const aborted = new Promise<void>((resolve) => {
-    stopped = resolve;
-    signal.addEventListener("abort", stopped, { once: true });
+    const onAbort = () => resolve();
+    stopped = onAbort;
+    signal.addEventListener("abort", onAbort, { once: true });
   });
   async function activate(listener?: Server) {
     const config = await (deps.loadConfig ?? loadMayConfig)({ path });
@@ -48,25 +49,36 @@ async function runGatewayService(
       configPath: config.path,
       settings: gatewaySettings(config),
     });
-    host = await GatewayHost.start({ gateway, plugins: createGatewayChannelPlugins(hostSettings(config)) });
+    const currentHost = await GatewayHost.start({
+      gateway,
+      plugins: createGatewayChannelPlugins(hostSettings(config)),
+    });
+    host = currentHost;
     server = await startGatewayServer({
       gateway,
       ...(listener ? { server: listener } : {}),
       ...omitUndefined({ port: command.port }),
-      status: () => host!.status(),
-      close: () => host!.close(),
+      status: () => currentHost.status(),
+      close: () => currentHost.close(),
     });
     print({
       url: server.url,
       ...(server.publicUrl ? { publicUrl: server.publicUrl } : {}),
       directory: command.directory,
-      channels: host.status().channels,
+      channels: currentHost.status().channels,
     });
+    return server;
   }
   const openTarget = deps.openUrl ?? open;
   try {
     if ((await inspectGatewaySetup(path)).needsSetup) {
-      setup = await startGatewaySetup({ path, ...omitUndefined({ port: command.port }), activate });
+      setup = await startGatewaySetup({
+        path,
+        ...omitUndefined({ port: command.port }),
+        activate: async (listener) => {
+          await activate(listener);
+        },
+      });
       print({
         initialization: true,
         initializationFile: setup.launchPath,
@@ -75,13 +87,13 @@ async function runGatewayService(
       if (launch.openBrowser && !command.noOpen && !signal.aborted) await openTarget(setup.launchPath);
       if (!signal.aborted) await Promise.race([setup.completed, aborted]);
     } else {
-      await activate();
-      if (launch.openBrowser && !command.noOpen && !signal.aborted) await openTarget(server!.url);
+      const started = await activate();
+      if (launch.openBrowser && !command.noOpen && !signal.aborted) await openTarget(started.url);
     }
     if (!signal.aborted) await aborted;
     return 0;
   } finally {
-    signal.removeEventListener("abort", stopped);
+    if (stopped !== undefined) signal.removeEventListener("abort", stopped);
     await setup?.close();
     if (server) await server.close();
     else if (host) await host.close();
@@ -120,7 +132,7 @@ export async function runGatewayCommand(
         return 0;
       }
       if (command.object === "session" && command.action === "show") {
-        print(gateway.session(command.value!, controlActor));
+        print(gateway.session(requireGatewayArgument(command.value, "Session ID"), controlActor));
         return 0;
       }
       if (command.object === "agent" && command.action === "list") {
@@ -142,8 +154,7 @@ export async function runGatewayCommand(
           print({ tasks: gateway.tasks(controlActor) });
           return 0;
         }
-        const task = gateway.task(command.value!, controlActor);
-        if (!task) throw new Error("Task not found");
+        const task = requireTask(gateway, requireGatewayArgument(command.value, "Task ID"));
         if (command.action === "cancel")
           await gateway.stop(gateway.session(task.sessionId, controlActor), controlActor, undefined, task.id);
         else if (command.action === "run") {
@@ -152,7 +163,7 @@ export async function runGatewayCommand(
           print(tasks);
           return tasks.some((item) => item.status !== "completed") ? 1 : 0;
         } else if (command.action === "recover") await gateway.recoverTask(task.id, controlActor);
-        const current = gateway.task(task.id, controlActor)!;
+        const current = requireTask(gateway, task.id);
         if (command.action === "result" && current.status !== "completed")
           throw new Error(`Result unavailable: ${current.status}`);
         print(current);
@@ -162,7 +173,10 @@ export async function runGatewayCommand(
         const receipt = await gateway.handle(
           formatLiteralTaskInput(command.value ?? "", command.agents[0]),
           controlActor,
-          { requestId: `cli:${command.requestId ?? randomUUID()}`, sessionId: command.session! },
+          {
+            requestId: `cli:${command.requestId ?? randomUUID()}`,
+            sessionId: requireGatewayArgument(command.session, "Session ID"),
+          },
         );
         print(receipt);
         const tasks = await waitForTasks(gateway, receipt.taskIds ?? [], deps);
@@ -194,7 +208,7 @@ async function waitForTasks(
   while (tasks.some((task) => ["queued", "running", "waiting", "cancelling"].includes(task.status))) {
     if (deps.signal?.aborted) {
       for (const id of taskIds) {
-        const task = gateway.task(id, controlActor)!;
+        const task = requireTask(gateway, id);
         await gateway.stop(gateway.session(task.sessionId, controlActor), controlActor, undefined, id);
       }
       return current();
@@ -238,4 +252,10 @@ async function waitForTasks(
     tasks = current();
   }
   return tasks;
+}
+
+function requireTask(gateway: AgentGateway, id: string): GatewayTask {
+  const task = gateway.task(id, controlActor);
+  if (task === undefined) throw new Error("Task not found");
+  return task;
 }

@@ -7,7 +7,7 @@ import { assistantMessage, collectEvents } from "./fixtures/application.mjs";
 
 import { InMemoryContext, RunCancelledError } from "@sortedyuan/may/core";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { TranscriptStore } from "@sortedyuan/tui/transcript";
 import { readCodingToolPresentation } from "@sortedyuan/tui/tool-renderers";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
@@ -74,8 +74,8 @@ test("runs coding tools and reuses an approved session grant", async (t) => {
   assert.deepEqual(
     persistedPreviews.map((event) => [event.kind, event.version, event.data.kind]),
     [
-      ["maybecode.change-preview", 1, "create"],
-      ["maybecode.change-preview", 1, "update"],
+      ["may.change-preview", 1, "create"],
+      ["may.change-preview", 1, "update"],
     ],
   );
 
@@ -441,7 +441,7 @@ test("cancels an active model call", async () => {
   await assert.rejects(app.compactContext(), /while an operation is active/u);
   assert.equal(app.cancel("stop"), true);
   await assert.rejects(run.result, RunCancelledError);
-  assert.equal(app.application.getDelegationState().status, "cancelled");
-  assert.equal(app.application.getDelegationState().budget.usageComplete, false);
+  assert.equal(app.delegation.getState().status, "cancelled");
+  assert.equal(app.delegation.getState().budget.usageComplete, false);
   await app.close();
 });

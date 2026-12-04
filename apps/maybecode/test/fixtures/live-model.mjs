@@ -1,4 +1,4 @@
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { selectLiveModelProfile } from "@sortedyuan/test-support";
 
 const config = await loadMayConfig();

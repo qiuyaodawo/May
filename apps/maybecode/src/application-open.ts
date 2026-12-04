@@ -4,12 +4,13 @@ import { homedir } from "node:os";
 import { openLanguageServerManager, type LanguageServerManager } from "@sortedyuan/lsp-tools";
 import { createMaybeCodeToolPresentation } from "./tool-presentation.js";
 import type { MaybeCodeLspSettings, MaybeCodeWebSearchSettings } from "./settings.js";
-import type { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import type { GitCheckpoint } from "@sortedyuan/git-workspace";
 import { GitRequestController } from "./git-request.js";
 import type { SkillRegistry } from "@sortedyuan/may/skills";
 
 import { applicationServices, defineAgent, withDefaultCompactionThreshold } from "@sortedyuan/may";
 import type { AgentApplication, AgentApplicationFork } from "@sortedyuan/may";
+import { HISTORY_MEMORY_STATE_KEY } from "@sortedyuan/history-memory";
 import {
   openCodingExecutionEnvironment,
   type CodingExecutionEnvironment,
@@ -38,85 +39,30 @@ import type { AnyPlugin } from "@sortedyuan/may/plugin";
 import type { SessionStore } from "@sortedyuan/may/session";
 import { enforcePlanTool } from "./policy.js";
 
-import type { MaybeCodeAutoCompactionMode, MaybeCodeModelInfo } from "./controller.js";
 import { loadMaybeCodeInstructions, MaybeCodeInstructionState } from "./instructions.js";
 import { createMaybeCodePlugins, type MaybeCodePluginComposition } from "./plugins/application.js";
 import { createMaybeCodeInstructionsPlugin } from "./plugins/instructions.js";
 import type {
-  MaybeCodeSubagentConfiguration,
-  MaybeCodeSubagentRole,
-} from "@sortedyuan/coordination/delegation/configuration";
-import type { MaybeCodeApplication, MaybeCodeModelUpdate } from "./application.js";
+  MaybeCodeApplicationOptions,
+  MaybeCodeApplicationSettings,
+  MaybeCodeModelUpdate,
+} from "./application-options.js";
+import type { MaybeCodeAgentMode } from "./agent-mode.js";
 
 /** MaybeCode 主 Run 的默认步数上限；显式 maxSteps 覆盖该值。 */
 const MAYBECODE_MAX_STEPS = 32;
 
-/** 子 Agent 默认启用；宿主可以显式关闭或替换角色与限制。 */
-export interface MaybeCodeSubagentOptions {
-  /** 缺省时注册 worker 角色。 */
-  readonly configuration?: MaybeCodeSubagentConfiguration;
-  /** 缺省时使用 Session 存储目录下的 subagents。 */
-  readonly dataDirectory?: string;
-  /** 声明了自己 model profile 的角色使用的宿主模型工厂。 */
-  readonly createRoleModel?: (role: MaybeCodeSubagentRole) => Model | undefined;
-  /** 角色自有模型的上下文预算；没有配置时继承主会话。 */
-  readonly contextBudgetFor?: (role: MaybeCodeSubagentRole) => ContextBudget | undefined;
-  readonly toolSource?: () => Iterable<Tool>;
+interface OpenedApplication {
+  readonly agentMode: MaybeCodeAgentMode;
+  readonly agentModeInstructions: string;
+  readonly planPath: string;
+  pushGitCheckpoint(checkpoint: GitCheckpoint): void;
+  restoreAgentMode(): Promise<void>;
+  recordModel(runtimeOptions?: Readonly<Record<string, unknown>>): Promise<void>;
+  close(): Promise<void>;
 }
 
-export interface MaybeCodeApplicationOptions {
-  readonly lsp?: false | MaybeCodeLspSettings;
-  readonly webSearch?: false | MaybeCodeWebSearchSettings;
-  readonly searchToolsForModel?: (model: MaybeCodeModelInfo | undefined) => Promise<readonly Tool[]>;
-  readonly dataDirectory?: string;
-  readonly execution?: CodingExecutionIsolation;
-  readonly fetch?: FetchToolOptions;
-  readonly requestRecording?: "off" | "required";
-  readonly providerBodyRecording?: boolean;
-  readonly gitWorkspace?: ProjectGitWorkspace;
-  readonly onGitCheckpoint?: (checkpoint: import("@sortedyuan/may/application/git-workspace").GitCheckpoint) => void;
-  readonly plugins?: readonly AnyPlugin[];
-  readonly workspace: string;
-  readonly model?: Model;
-  readonly modelInfo?: MaybeCodeModelInfo;
-  readonly createAsideModel?: (profile: string | undefined, active: Model | undefined) => Model;
-  readonly modelRuntimeOptions?: Readonly<Record<string, unknown>>;
-  readonly store: SessionStore;
-  readonly sessionId?: string;
-  readonly resume?: boolean;
-  readonly fork?: AgentApplicationFork;
-  readonly sessionMetadata?: Readonly<Record<string, unknown>>;
-  readonly tools?: Iterable<Tool>;
-  /** Tools appended to either the default coding tools or an explicit tool set. */
-  readonly additionalTools?: Iterable<Tool>;
-  /** Additional dynamic host catalog, snapshotted per Run. */
-  readonly toolSource?: () => Iterable<Tool>;
-  readonly permissionPolicy?: PermissionPolicy;
-  readonly permissionRuleStore?: PermissionRuleStore;
-  readonly permissionScopeId?: string;
-  readonly permissionModeSource?: () => MaybeCodePermissionMode;
-  readonly tracer?: Tracer;
-  readonly traceAttributes?: TraceAttributes;
-  readonly contextFactory?: ContextFactory;
-  readonly contextBudget?: ContextBudget;
-  readonly compactionStrategy?: ContextCompactionStrategy;
-  readonly autoCompactionStrategies?: readonly ContextCompactionStrategy[];
-  /** Defaults to prune-summary; explicit strategies override this mode. */
-  readonly autoCompactionMode?: MaybeCodeAutoCompactionMode;
-  readonly contextSummarizer?: ContextSummarizer;
-  readonly instructions?: string;
-  readonly instructionsDirectory?: string;
-  /** 主 Run 的步数上限，缺省为 32。 */
-  readonly maxSteps?: number;
-  readonly runBudget?: RunBudget;
-  readonly skills?: SkillRegistry | false;
-  readonly skillDirectories?: readonly string[];
-  readonly goals?: false;
-  /** false 关闭子 Agent 委派；缺省启用并注册 worker 角色。 */
-  readonly subagents?: false | MaybeCodeSubagentOptions;
-}
-
-export type CreateMaybeCodeApplication = (
+export type CreateMaybeCodeApplication<App extends OpenedApplication> = (
   workspace: string,
   application: AgentApplication,
   instructions: MaybeCodeInstructionState,
@@ -126,13 +72,26 @@ export type CreateMaybeCodeApplication = (
   permissionScopeId: string | undefined,
   lsp?: LanguageServerManager,
   contextSource?: () => Context | undefined,
-  createAsideModel?: MaybeCodeApplicationOptions["createAsideModel"],
-) => MaybeCodeApplication;
+  createAsideModel?: MaybeCodeApplicationSettings["createAsideModel"],
+) => App;
 
-export async function openMaybeCodeApplication(
-  options: MaybeCodeApplicationOptions,
-  create: CreateMaybeCodeApplication,
-): Promise<MaybeCodeApplication> {
+export async function openMaybeCodeApplication<App extends OpenedApplication>(
+  grouped: MaybeCodeApplicationOptions,
+  create: CreateMaybeCodeApplication<App>,
+): Promise<App> {
+  const { session, runtime, context, permissions, plugins, tracing, ...workspace } = grouped;
+  if (session?.store === undefined) throw new TypeError("MaybeCodeApplication requires session.store");
+  const { items, ...pluginSettings } = plugins ?? {};
+  const options = {
+    ...workspace,
+    ...session,
+    ...runtime,
+    ...context,
+    ...permissions,
+    ...pluginSettings,
+    ...tracing,
+    ...omitUndefined({ plugins: items }),
+  };
   const storeDirectory = (options.store as { readonly directory?: string }).directory;
   const dataDirectory = options.dataDirectory ?? storeDirectory ?? join(homedir(), ".may", "maybecode");
   const workspaceKey = createHash("sha256").update(resolve(options.workspace)).digest("hex");
@@ -167,12 +126,12 @@ export async function openMaybeCodeApplication(
   }
 }
 
-async function openWithExecution(
-  options: MaybeCodeApplicationOptions,
-  create: CreateMaybeCodeApplication,
+async function openWithExecution<App extends OpenedApplication>(
+  options: MaybeCodeApplicationSettings,
+  create: CreateMaybeCodeApplication<App>,
   execution: CodingExecutionEnvironment,
   lsp?: LanguageServerManager,
-): Promise<MaybeCodeApplication> {
+): Promise<App> {
   const workspace = resolve(options.workspace);
   const configuredTools = ToolRegistry.compose(options.tools ?? [], options.additionalTools ?? []);
   const created =
@@ -197,10 +156,10 @@ async function openWithExecution(
     ? undefined
     : options.modelInfo;
 
-  let product: MaybeCodeApplication | undefined;
+  let product: App | undefined;
   let activeContext: Context | undefined;
   const gitRequest = new GitRequestController(options.gitWorkspace);
-  const createPlugins = (current: MaybeCodeApplicationOptions) =>
+  const createPlugins = (current: MaybeCodeApplicationSettings) =>
     createMaybeCodePlugins(
       {
         ...current,
@@ -233,9 +192,7 @@ async function openWithExecution(
         instructionsSource: () => instructionState.current.system.content,
         projectInstructionsSource: () => instructionState.projectInstructions(),
         prepareInstructions: () => instructionState.refreshProject(),
-        ...(current.contextBudget === undefined
-          ? {}
-          : { contextBudget: withDefaultCompactionThreshold(current.contextBudget)! }),
+        ...omitUndefined({ contextBudget: withDefaultCompactionThreshold(current.contextBudget) }),
       },
     );
   const composition = createPlugins(options);
@@ -243,7 +200,7 @@ async function openWithExecution(
     requestRecording: options.requestRecording ?? "required",
     providerBodyRecording: options.providerBodyRecording,
     plugins: composition.plugins,
-    forkStateKeys: ["maybecode.context-notes", "maybecode.model"],
+    forkStateKeys: [HISTORY_MEMORY_STATE_KEY, "maybecode.context-notes", "maybecode.model"],
     forkPluginIds: ["may.history-memory"],
     forkStateTransform: (key, value) => migrateForkSkillState(key, value, fork?.sourceWorkspace, workspace),
     tools: configuredTools,

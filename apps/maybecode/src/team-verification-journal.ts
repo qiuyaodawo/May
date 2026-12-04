@@ -9,14 +9,8 @@ import {
   safeRelative,
   type TeamCheckSpec,
 } from "./team-check-spec.js";
-import type { StoredTeamReport, TeamCheckResult } from "./team-verification.js";
+import type { Identity, StoredTeamReport, TeamCheckResult } from "./team-verification-types.js";
 
-export interface Identity {
-  readonly taskId: string;
-  readonly coordinationId?: string;
-  readonly dispatchId?: string;
-  readonly turn?: number;
-}
 export type JournalEvent =
   | { readonly type: "config"; readonly checks: readonly TeamCheckSpec[] }
   | { readonly type: "report"; readonly report: StoredTeamReport }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentApplicationEvent } from "@sortedyuan/may";
 import type { ApprovalDecision, ApprovalRequest } from "@sortedyuan/may/permissions";
-import type { AgentGateway } from "../gateway.js";
+import type { ApprovalReconcileStatus, GatewayOperations } from "../gateway-types.js";
 import type { GatewayStore } from "../gateway-store.js";
 import {
   actorKey,
@@ -16,9 +16,9 @@ import {
   type GatewayTask,
 } from "../gateway-types.js";
 
-export type ApprovalReconcileStatus = "allowed" | "denied" | "expired" | "cancelled";
+export type { ApprovalReconcileStatus } from "../gateway-types.js";
 
-export interface GatewayApprovalOwner extends Pick<AgentGateway, "observe" | "session" | "canAccess" | "changed"> {
+export interface GatewayApprovalOwner extends Pick<GatewayOperations, "observe" | "session" | "canAccess" | "changed"> {
   readonly store: GatewayStore;
   readonly options: { settings: GatewaySettings };
   readonly closing: boolean;
@@ -33,6 +33,60 @@ export interface GatewayApprovalOwner extends Pick<AgentGateway, "observe" | "se
     data: Omit<GatewayMessage, "id" | "sessionId" | "seq" | "createdAt">,
     deliver?: boolean,
   ): GatewayMessage;
+}
+
+export class GatewayApprovalService {
+  readonly approvalWaiters = new Map<string, (allowed: boolean) => void>();
+  private readonly operations: GatewayApprovalOwner;
+
+  constructor(access: Omit<GatewayApprovalOwner, "approvalWaiters">) {
+    this.operations = {
+      ...access,
+      get closing() {
+        return access.closing;
+      },
+      approvalWaiters: this.approvalWaiters,
+    };
+  }
+
+  recover(): void {
+    const { store } = this.operations;
+    for (const approval of store.list<GatewayApproval>("approvals")) {
+      if (approval.status === "pending") store.put("approvals", approval.id, { ...approval, status: "cancelled" });
+      else if (approval.status === "resolving") store.put("approvals", approval.id, { ...approval, status: "unknown" });
+    }
+  }
+
+  waitForAgent(id: string): Promise<void> {
+    return waitForAgentApprovals.call(this.operations, id);
+  }
+
+  request(...args: Parameters<typeof requestApproval>): GatewayApproval {
+    return requestApproval.call(this.operations, ...args);
+  }
+
+  onEvent(session: GatewaySession, task: GatewayTask, event: AgentApplicationEvent): void {
+    onEvent.call(this.operations, session, task, event);
+  }
+
+  resolve(id: string, actor: GatewayActor, decision: ApprovalDecision): Promise<void> {
+    return resolveApproval.call(this.operations, id, actor, decision);
+  }
+
+  reconcile(id: string, actor: GatewayActor, status: ApprovalReconcileStatus): GatewayApproval {
+    return reconcileApproval.call(this.operations, id, actor, status);
+  }
+
+  cancelTask(taskId: string): void {
+    cancelApprovals.call(this.operations, taskId);
+  }
+
+  cancelPending(): void {
+    const { store } = this.operations;
+    for (const approval of store.list<GatewayApproval>("approvals"))
+      if (approval.status === "pending") store.put("approvals", approval.id, { ...approval, status: "cancelled" });
+    this.operations.changed();
+  }
 }
 
 export function waitForAgentApprovals(this: GatewayApprovalOwner, id: string): Promise<void> {

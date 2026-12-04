@@ -22,30 +22,32 @@
     "!dist/.tsbuildinfo"
   ],
   "scripts": {
-    "build": "tsc -b && node ../../scripts/build-maybecode.mjs && node ../../scripts/write-config-schema.mjs maybecode",
+    "build": "tsc -b && node ../../scripts/build-maybecode.mjs && node ../../scripts/build-web-assets.mjs --target web-ui --target maybecode && node ../../scripts/write-config-schema.mjs maybecode",
     "clean": "tsc -b --clean",
     "start": "pnpm run build && node dist/bin.js",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*.test.mjs",
     "test:browser": "pnpm run build && node ../../scripts/run-node-tests.mjs test/browser/*.test.mjs",
     "test:coverage": "pnpm run build && node ../../scripts/run-node-tests.mjs --experimental-test-coverage test/*.test.mjs",
     "test:integration": "pnpm run build && node ../../scripts/run-node-tests.mjs test/integration/*.test.mjs"
   },
   "dependencies": {
     "@sortedyuan/coding-tools": "workspace:*",
+    "@sortedyuan/config": "workspace:*",
     "@sortedyuan/coordination": "workspace:*",
+    "@sortedyuan/git-workspace": "workspace:*",
+    "@sortedyuan/goals": "workspace:*",
+    "@sortedyuan/history-memory": "workspace:*",
     "@sortedyuan/lsp-tools": "workspace:*",
     "@sortedyuan/may": "workspace:*",
     "@sortedyuan/mcp": "workspace:*",
-    "@sortedyuan/media": "workspace:*",
     "@sortedyuan/observability": "workspace:*",
     "@sortedyuan/providers": "workspace:*",
     "@sortedyuan/tui": "workspace:*",
     "@sortedyuan/ui-client": "workspace:*",
     "@sortedyuan/web-ui": "workspace:*",
-    "clipboardy": "5.3.2",
     "diff": "9.0.0",
-    "open": "11.0.4",
-    "write-file-atomic": "7.0.1"
+    "open": "11.0.4"
   },
   "optionalDependencies": {
     "@napi-rs/keyring": "2.0.0"
@@ -53,7 +55,6 @@
   "devDependencies": {
     "@sortedyuan/test-support": "workspace:*",
     "@types/node": "^22.0.0",
-    "@types/write-file-atomic": "4.0.3",
     "playwright": "1.63.0"
   },
   "engines": {

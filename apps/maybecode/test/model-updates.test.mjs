@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { applicationHooks, applicationServices } from "@sortedyuan/may";
-import { historyMemoryService } from "@sortedyuan/may/history-memory";
-import { goalsService } from "@sortedyuan/may/goals/plugin";
+import { historyMemoryService } from "@sortedyuan/history-memory";
+import { goalsService } from "@sortedyuan/goals/plugin";
 import { delegationService } from "@sortedyuan/coordination/delegation";
 import { createMcpPlugin, mcpService } from "@sortedyuan/mcp/plugin";
 import { openConfiguredMaybeCode } from "../dist/index.js";
@@ -108,28 +108,28 @@ test("模型和 reasoning effort 更新保留 application 并更新服务、状�
   const { app, instances, handles, events } = await fixture(t);
   const first = instances[0],
     sessionId = app.sessionId;
-  await app.activateSkill("model-update-check");
-  await app.startGoal("Verify paused goal persistence");
-  await app.pauseGoal();
-  const paused = app.application.getGoal();
+  await app.skills.activateSkill("model-update-check");
+  await app.goals.startGoal("Verify paused goal persistence");
+  await app.goals.pauseGoal();
+  const paused = app.goals.getGoal();
   assert.equal(paused.status, "paused");
   assert.equal(paused.usage.runs, 0);
   assert.equal((await app.inspectContext()).contextWindowTokens, 32000);
   for (const transition of [
-    () => app.switchModel("second"),
-    () => app.setReasoningEffort("low"),
-    () => app.setReasoningEffort(),
+    () => app.models.switchModel("second"),
+    () => app.models.setReasoningEffort("low"),
+    () => app.models.setReasoningEffort(),
   ]) {
     const previous = instances.at(-1);
     await transition();
     const current = instances.at(-1);
     assert.equal(current.application, first.application);
     assert.equal(app.sessionId, sessionId);
-    assert.equal(app.application.modelInfo.profile, "second");
+    assert.equal(app.models.current.profile, "second");
     assert.equal(app.permissionMode, "yolo");
     assert.equal(app.application.listSkills().find((skill) => skill.name === "model-update-check").active, true);
     assert.equal((await app.inspectContext()).contextWindowTokens, 64000);
-    assert.deepEqual(app.application.getGoal(), paused);
+    assert.deepEqual(app.goals.getGoal(), paused);
     assert.notEqual(current.history, previous.history);
     assert.notEqual(current.goals, previous.goals);
     assert.notEqual(current.subagents, previous.subagents);
@@ -146,7 +146,7 @@ test("模型和 reasoning effort 更新保留 application 并更新服务、状�
     assert.ok(names.includes("get_context_remaining"));
     assert.equal((await app.history()).filter((event) => event.type === "session.created").length, 1);
   }
-  assert.equal((await app.getReasoningEffort()).overridden, false);
+  assert.equal((await app.models.getReasoningEffort()).overridden, false);
   const saved = (await app.history()).filter(
     (event) => event.type === "state.updated" && event.key === "maybecode.model",
   );
@@ -154,7 +154,7 @@ test("模型和 reasoning effort 更新保留 application 并更新服务、状�
     saved.map((event) => event.value.runtimeOptions),
     [{}, {}, { reasoningEffort: "low" }, {}],
   );
-  await app.cancelGoal();
+  await app.goals.cancelGoal();
   await app.close();
   assert.equal(events.filter((event) => event.type === "model.changed").length, 3);
   assert.equal(events.filter((event) => event.type === "goal.changed" && event.goal.status === "cancelled").length, 1);
@@ -183,30 +183,30 @@ test("application 管理的 MCP 服务在模型更新后重新连接并释放旧
   });
   const original = instances[0].mcp;
   assert.ok(original);
-  await app.switchModel("second");
+  await app.models.switchModel("second");
   const updated = instances.at(-1).mcp;
   assert.notEqual(updated, original);
-  assert.equal((await app.getMcpStatus())[0].state, "connected");
+  assert.equal((await app.mcp.getMcpStatus())[0].state, "connected");
   assert.throws(() => original.readResource("workspace", "workspace:///value"), /closed/i);
-  await app.setReasoningEffort("low");
+  await app.models.setReasoningEffort("low");
   assert.notEqual(instances.at(-1).mcp, updated);
-  assert.equal((await app.getMcpStatus())[0].state, "connected");
+  assert.equal((await app.mcp.getMcpStatus())[0].state, "connected");
   assert.throws(() => updated.readResource("workspace", "workspace:///value"), /closed/i);
 });
 
 test("插件资源读取失败会终止模型更新，恢复资源后可以重试", { timeout: 30000 }, async (t) => {
   const { app, instances, handles, resourcePath } = await fixture(t);
   await rm(resourcePath);
-  await assert.rejects(app.switchModel("second"), /initialization failed/i);
-  assert.equal(app.application.modelInfo.profile, "first");
+  await assert.rejects(app.models.switchModel("second"), /initialization failed/i);
+  assert.equal(app.models.current.profile, "first");
   assert.ok(handles.every((handle) => handle.fd === -1));
   await assert.rejects(app.submit({ input: "Do not send this request" }), /Model update failed/);
   await writeFile(resourcePath, "resource restored");
-  await app.switchModel("first");
-  assert.equal(app.application.modelInfo.profile, "first");
+  await app.models.switchModel("first");
+  assert.equal(app.models.current.profile, "first");
   assert.equal((await app.inspectContext()).contextWindowTokens, 32000);
-  await app.switchModel("second");
-  assert.equal(app.application.modelInfo.profile, "second");
+  await app.models.switchModel("second");
+  assert.equal(app.models.current.profile, "second");
   assert.equal(instances.at(-1).application, instances[0].application);
   assert.equal(app.permissionMode, "yolo");
   assert.equal((await app.inspectContext()).contextWindowTokens, 64000);
@@ -222,18 +222,18 @@ test("共享 MCP 连接和订阅在模型更新后继续使用", { timeout: 3000
     },
   });
   await writeFile(join(workspace, "value.txt"), "MODEL_UPDATE_RESOURCE");
-  const subscription = await app.watchMcpResource("workspace", "workspace:///value");
+  const subscription = await app.mcp.watchMcpResource("workspace", "workspace:///value");
   const pool = instances[0].mcp;
   assert.ok(pool);
-  await app.switchModel("second");
-  await app.setReasoningEffort("low");
+  await app.models.switchModel("second");
+  await app.models.setReasoningEffort("low");
   assert.equal(instances.at(-1).mcp, pool);
-  assert.equal(await app.watchMcpResource("workspace", "workspace:///value"), subscription);
+  assert.equal(await app.mcp.watchMcpResource("workspace", "workspace:///value"), subscription);
   assert.equal(
-    (await app.readMcpResource("workspace", "workspace:///value")).result.contents[0].text,
+    (await app.mcp.readMcpResource("workspace", "workspace:///value")).result.contents[0].text,
     "MODEL_UPDATE_RESOURCE",
   );
-  await app.unwatchMcpResource("workspace", "workspace:///value");
+  await app.mcp.unwatchMcpResource("workspace", "workspace:///value");
   assert.equal(await subscription.closed, "local");
 });
 
@@ -246,29 +246,31 @@ test("关闭等待模型更新完成，并发输入和重复更新立即失败",
   const handles = [];
   const app = await MaybeCodeApplication.open({
     workspace,
-    model: localModel(),
-    store: new InMemorySessionStore(),
-    requestRecording: "off",
-    skills: false,
-    goals: false,
-    subagents: false,
-    plugins: [
-      {
-        id: "verification.update-boundary",
-        version: "1.0.0",
-        async setup(context) {
-          const handle = await open(path, "r");
-          handles.push(handle);
-          context.defer(() => handle.close());
-          context.on(applicationHooks.created, async () => {
-            if (handles.length === 2) {
-              entered.resolve();
-              await release.promise;
-            }
-          });
+    runtime: { model: localModel() },
+    session: { store: new InMemorySessionStore() },
+    tracing: { requestRecording: "off" },
+    plugins: {
+      skills: false,
+      goals: false,
+      subagents: false,
+      items: [
+        {
+          id: "verification.update-boundary",
+          version: "1.0.0",
+          async setup(context) {
+            const handle = await open(path, "r");
+            handles.push(handle);
+            context.defer(() => handle.close());
+            context.on(applicationHooks.created, async () => {
+              if (handles.length === 2) {
+                entered.resolve();
+                await release.promise;
+              }
+            });
+          },
         },
-      },
-    ],
+      ],
+    },
   });
   t.after(async () => {
     release.resolve();

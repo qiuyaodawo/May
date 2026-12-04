@@ -5,7 +5,7 @@ export function modelLabel(
   app: MaybeCodeController,
   effort: MaybeCodeReasoningEffortState | "loading" = "loading",
 ): string {
-  const info = app.application.modelInfo;
+  const info = app.models.current;
   if (info === undefined) return "unknown · effort: unknown";
   const endpoint = `${info.provider}/${info.model}`;
   const model = info.profile === undefined ? endpoint : `${info.profile} (${endpoint})`;
@@ -21,7 +21,7 @@ function reasoningEffortLabel(state: MaybeCodeReasoningEffortState | "loading"):
 
 export async function resolvedModelLabel(app: MaybeCodeController): Promise<string> {
   try {
-    return modelLabel(app, await app.getReasoningEffort());
+    return modelLabel(app, await app.models.getReasoningEffort());
   } catch {
     return modelLabel(app, unknownReasoningEffort());
   }
@@ -34,7 +34,7 @@ export async function refreshModelLabel(view: MaybeCodeTerminalView, app: MaybeC
 }
 
 function modelIdentity(app: MaybeCodeController): string {
-  const model = app.application.modelInfo;
+  const model = app.models.current;
   return model === undefined ? "" : `${model.profile ?? ""}\u0000${model.provider}\u0000${model.model}`;
 }
 

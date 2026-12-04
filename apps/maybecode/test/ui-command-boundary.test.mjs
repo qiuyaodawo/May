@@ -5,7 +5,7 @@ import { join, resolve, sep } from "node:path";
 import test from "node:test";
 import { createBuiltinProviderModel, RetryingModel } from "@sortedyuan/providers";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { createMaybeCodeWebHost } from "../dist/web-ui.js";
 

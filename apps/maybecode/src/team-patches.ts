@@ -119,8 +119,10 @@ export async function applyTeamPatch(options: {
   const applicationDirectory = join(resolve(options.directory), "patches", "applications", bundle.id);
   const journalPath = join(applicationDirectory, "apply.jsonl");
   const append = async (record: Omit<ApplyRecord, "revision" | "digest">) => {
-    await journal!.writeFile(`${JSON.stringify({ ...record, revision: sequence + 1, digest: bundle.digest })}\n`);
-    await journal!.sync();
+    const handle = journal;
+    if (handle === undefined) throw new Error("Patch application journal is unavailable");
+    await handle.writeFile(`${JSON.stringify({ ...record, revision: sequence + 1, digest: bundle.digest })}\n`);
+    await handle.sync();
     sequence++;
   };
   try {
@@ -148,8 +150,9 @@ export async function applyTeamPatch(options: {
       const before = await safeRead(source, target, MAX_FILE_BYTES);
       assertBefore(file, before);
       const missing = await missingDirectories(source, dirname(target));
+      const { afterText } = file;
       const temporary =
-        file.afterText === undefined
+        afterText === undefined
           ? undefined
           : join(dirname(target), `.maybecode-${bundle.id.slice(6, 18)}-${randomUUID()}.tmp`);
       await append({
@@ -163,12 +166,12 @@ export async function applyTeamPatch(options: {
         await assertParents(source, path);
         await mkdir(path);
       }
-      if (temporary) {
+      if (temporary !== undefined && afterText !== undefined) {
         await assertParents(source, target);
         const mode = before === undefined ? 0o600 : (await lstat(target)).mode & 0o777;
         const staged = await open(temporary, "wx", mode);
         try {
-          await staged.writeFile(file.afterText!, "utf8");
+          await staged.writeFile(afterText, "utf8");
           await staged.sync();
         } finally {
           await staged.close();
@@ -269,17 +272,20 @@ export async function readTeamPatchApplication(
       )
         throw new Error("Invalid application sequence");
       if (entry.type === "intent") {
+        const { path } = entry;
         if (
-          !bundle.files.some((file) => file.path === entry.path) ||
-          pending.has(entry.path!) ||
-          appliedPaths.includes(entry.path!)
+          path === undefined ||
+          !bundle.files.some((file) => file.path === path) ||
+          pending.has(path) ||
+          appliedPaths.includes(path)
         )
           throw new Error("Invalid application intent");
-        pending.add(entry.path!);
+        pending.add(path);
       }
       if (entry.type === "applied") {
-        if (!pending.delete(entry.path!)) throw new Error("Application result has no intent");
-        appliedPaths.push(entry.path!);
+        const { path } = entry;
+        if (path === undefined || !pending.delete(path)) throw new Error("Application result has no intent");
+        appliedPaths.push(path);
       }
       if (entry.type === "completed") {
         if (pending.size || appliedPaths.length !== bundle.files.length)

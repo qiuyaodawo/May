@@ -106,7 +106,9 @@ export class MaybeCodeTerminalWeb {
 
   close(): Promise<void> {
     this.beginClose();
-    return this.closing!.then(() => {
+    const closing = this.closing;
+    if (!closing) throw new Error("Terminal web shutdown did not start");
+    return closing.then(() => {
       if (this.failure !== undefined) throw this.failure;
     });
   }

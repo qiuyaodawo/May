@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { directToolExecutor, FatalToolExecutionError, ToolRegistry } from "@sortedyuan/may/core";
 import { PermissionToolExecutor } from "@sortedyuan/may/permissions";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { createCodingTools } from "@sortedyuan/coding-tools";
 import { GitRequestController } from "../dist/git-request.js";
 

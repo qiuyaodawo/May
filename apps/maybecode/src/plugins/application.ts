@@ -1,4 +1,5 @@
-import type { AnyPlugin } from "@sortedyuan/may/plugin";
+import { dirname } from "node:path";
+import { composeDefaultPlugins, pluginsProvide, type AnyPlugin } from "@sortedyuan/may/plugin";
 import type { CodingExecutionEnvironment, WorkspaceFileGuard } from "@sortedyuan/coding-tools";
 import { createLspTools, type LanguageServerManager } from "@sortedyuan/lsp-tools";
 import type { ContextBudget } from "@sortedyuan/may/context";
@@ -12,8 +13,8 @@ import { createModelPlugin } from "@sortedyuan/may/services/models";
 import { createPermissionPlugin } from "@sortedyuan/may/services/permissions";
 import { createSkillsPlugin } from "@sortedyuan/may/services/skills";
 import { createContextPlugin, createContextWrapperPlugin, createToolsPlugin } from "@sortedyuan/may/services/runtime";
-import { createGoalsPlugin, goalsService } from "@sortedyuan/may/goals/plugin";
-import { createHistoryMemoryPlugin, historyMemoryService } from "@sortedyuan/may/history-memory";
+import { createGoalsPlugin, goalsService } from "@sortedyuan/goals/plugin";
+import { createHistoryMemoryPlugin, historyMemoryService } from "@sortedyuan/history-memory";
 import {
   createDelegationPlugin,
   createWorkspaceFilesPlugin,
@@ -21,7 +22,8 @@ import {
   workspaceFilesService,
 } from "@sortedyuan/coordination/delegation";
 import { SkillRegistry } from "@sortedyuan/may/skills";
-import type { MaybeCodeApplicationOptions } from "../application-open.js";
+import type { MaybeCodeApplicationSettings } from "../application-options.js";
+import { getDefaultMaybeCodeDataDirectory } from "../configured-resolvers.js";
 import { createCodingPermissionPolicy } from "../policy.js";
 import { defaultMaybeCodeSkillDirectories } from "../skills.js";
 import {
@@ -40,7 +42,7 @@ export interface MaybeCodePluginComposition {
 }
 
 export function createMaybeCodePlugins(
-  options: MaybeCodeApplicationOptions,
+  options: MaybeCodeApplicationSettings,
   environment: {
     readonly workspace: string;
     readonly execution: CodingExecutionEnvironment;
@@ -57,16 +59,21 @@ export function createMaybeCodePlugins(
 ): MaybeCodePluginComposition {
   const { workspace, instructions, contextBudget } = environment;
   const autoMode = options.autoCompactionMode ?? "prune-summary";
+  const toolSource = options.toolSource;
   let searchTools: readonly Tool[] = [];
   const lsp = environment.lsp;
   const lspNames = lsp ? createLspTools(lsp).map((tool) => tool.name) : [];
   const toolFactories: Record<string, (guard: WorkspaceFileGuard) => Tool> = {};
   if (lsp)
     for (const name of lspNames)
-      toolFactories[name] = (guard) => createLspTools(lsp, { guard }).find((tool) => tool.name === name)!;
-  if (options.toolSource || options.searchToolsForModel)
+      toolFactories[name] = (guard) => {
+        const tool = createLspTools(lsp, { guard }).find((candidate) => candidate.name === name);
+        if (tool === undefined) throw new Error(`Missing LSP tool ${name}`);
+        return tool;
+      };
+  if (toolSource || options.searchToolsForModel)
     toolFactories.web_search = () => {
-      const tool = [...searchTools, ...(options.toolSource?.() ?? [])].find((item) => item.name === "web_search");
+      const tool = [...searchTools, ...(toolSource?.() ?? [])].find((item) => item.name === "web_search");
       if (!tool) throw new Error("Host web_search is unavailable for the current model");
       return tool;
     };
@@ -158,11 +165,11 @@ export function createMaybeCodePlugins(
           SkillRegistry.discover(options.skillDirectories ?? defaultMaybeCodeSkillDirectories(workspace, false)),
       }),
     );
-  if (options.toolSource !== undefined)
+  if (toolSource !== undefined)
     defaults.push(
       createToolsPlugin({
         id: "maybecode.additional-tools",
-        create: () => options.toolSource!,
+        create: () => toolSource,
       }),
     );
   if (options.goals !== false)
@@ -225,6 +232,12 @@ export function createMaybeCodePlugins(
     defaults.push(
       createDelegationPlugin({
         workspace,
+        dataDirectory:
+          options.store.directory === undefined ? getDefaultMaybeCodeDataDirectory() : dirname(options.store.directory),
+        closingMessage: "MaybeCode is closing",
+        recoveryHint: "核对外部影响后使用 /delegations resolve 记录结论",
+        agentName: "maybecode-subagent",
+        version: "maybecode-subagent-v1",
         execution: environment.execution,
         ...omitUndefined({ fetch: options.fetch }),
         instructions,
@@ -240,12 +253,11 @@ export function createMaybeCodePlugins(
             ? "read-only"
             : (options.permissionModeSource?.() ?? (options.permissionPolicy ? "custom" : "default")),
         ...(options.subagents ?? {}),
+        externalTools: mcpService,
         beforeToolExecute: environment.gitRequest.beforeToolExecute,
         ...omitUndefined({
           toolSource:
-            options.toolSource === undefined
-              ? undefined
-              : () => [...options.toolSource!()].filter((tool) => tool.name !== "web_search"),
+            toolSource === undefined ? undefined : () => [...toolSource()].filter((tool) => tool.name !== "web_search"),
           contextBudget,
           compactionStrategy: options.compactionStrategy,
           maxSteps: options.maxSteps,
@@ -254,15 +266,9 @@ export function createMaybeCodePlugins(
         traceAttributes: { "may.agent.name": "maybecode" },
       }),
     );
-  const plugins = composeMaybeCodePlugins(defaults, options.plugins ?? []);
-  const hasGoals = plugins.some((plugin) =>
-    plugin.provides?.some((service) => service.id === goalsService.id && service.scope === goalsService.scope),
-  );
-  hasDelegation = plugins.some((plugin) =>
-    plugin.provides?.some(
-      (service) => service.id === delegationService.id && service.scope === delegationService.scope,
-    ),
-  );
+  const plugins = composeDefaultPlugins(defaults, options.plugins ?? []);
+  const hasGoals = pluginsProvide(plugins, goalsService);
+  hasDelegation = pluginsProvide(plugins, delegationService);
   plugins.push({
     id: "maybecode.product",
     version: "1.0.0",
@@ -294,20 +300,6 @@ export function createMaybeCodePlugins(
       return mcp;
     },
   };
-}
-
-export function composeMaybeCodePlugins(defaults: readonly AnyPlugin[], selected: readonly AnyPlugin[]): AnyPlugin[] {
-  const ids = new Set(selected.map((plugin) => plugin.id));
-  const services = new Set(
-    selected.flatMap((plugin) => plugin.provides?.map((service) => `${service.scope}:${service.id}`) ?? []),
-  );
-  return [
-    ...defaults.filter(
-      (plugin) =>
-        !ids.has(plugin.id) && !plugin.provides?.some((service) => services.has(`${service.scope}:${service.id}`)),
-    ),
-    ...selected,
-  ];
 }
 
 /** 请求的持久文本记录；原始输入仍然保存在 Session 中。 */

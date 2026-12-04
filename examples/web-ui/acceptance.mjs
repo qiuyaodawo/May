@@ -1,15 +1,17 @@
 // Repository-only browser acceptance fixture. Uses real app hosts, never real providers.
 import { access, mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { AgentGateway, GatewayHost, gatewaySettings, startGatewayServer } from "@sortedyuan/maybeclaw";
+import { openConfiguredMaybeCode } from "@sortedyuan/maybecode";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
 import { webUiAssets } from "@sortedyuan/web-ui/assets";
-import { openConfiguredMaybeCode } from "../../apps/maybecode/dist/index.js";
-import { AgentGateway, GatewayHost, gatewaySettings, startGatewayServer } from "../../apps/maybeclaw/dist/index.js";
 
-const root = await realpath(await mkdtemp(join(tmpdir(), "may-browser-acceptance-")));
+const output = fileURLToPath(new URL("../../.test-output/", import.meta.url));
+await mkdir(output, { recursive: true });
+const root = await realpath(await mkdtemp(join(output, "may-browser-acceptance-")));
 const workspace = join(root, "workspace");
 await mkdir(workspace);
 await writeFile(join(workspace, "fixture.txt"), "before acceptance\n");

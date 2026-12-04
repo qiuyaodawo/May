@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { TeamExecutionEnvironments } from "./team-execution.js";
-import { loadMayConfig, type MayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig, type MayConfig } from "@sortedyuan/config";
 import {
   CoordinationRuntime,
   FileArtifactStore,
@@ -23,6 +23,7 @@ import {
 import { readMaybeCodeSettings } from "./settings.js";
 import { createMaybeCodeModel, selectMaybeCodeModel, type SelectedMaybeCodeModel } from "./model.js";
 import type { RunMaybeCodeTeamDependencies } from "./team-common.js";
+import { checkTeamCancellation, clampTeamOutput, TeamRunnerSupport } from "./team-runner-support.js";
 import { TeamVerificationStore } from "./team-verification.js";
 import { inspectTeam, readTeamResolution, retryImpact, teamReviewDigest } from "./team-recovery.js";
 import {
@@ -110,36 +111,8 @@ export async function runTeamV2Command(
   let artifacts: FileArtifactStore | undefined;
   let verification: TeamVerificationStore | undefined;
   let runtime: CoordinationRuntime | undefined;
-  let relay: Promise<void> | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let cancelling: Promise<void> | undefined;
   let retryAuthorized = false;
-  const backgroundTasks = new Set<Promise<void>>();
-  const backgroundErrors: unknown[] = [];
-  let failBackground!: (error: unknown) => void;
-  const backgroundFailed = new Promise<unknown>((resolve) => {
-    failBackground = resolve;
-  });
-  const trackBackground = (operation: Promise<void>): void => {
-    const task = operation.then(
-      () => {
-        backgroundTasks.delete(task);
-      },
-      (error) => {
-        backgroundTasks.delete(task);
-        backgroundErrors.push(error);
-        failBackground(error);
-        cancel();
-      },
-    );
-    backgroundTasks.add(task);
-  };
-  const cancel = () => {
-    if (runtime && !cancelling) {
-      cancelling = runtime.cancel(`cancel-${id}`);
-      trackBackground(cancelling);
-    }
-  };
+  const runner = new TeamRunnerSupport(id, directory, dependencies.signal);
   try {
     artifacts = await FileArtifactStore.open(join(directory, "artifacts"), id, {
       policyVersion: VERSION,
@@ -164,18 +137,7 @@ export async function runTeamV2Command(
       if (!model) {
         const selected = selections.get(name);
         if (!selected) throw new Error("A host control command cannot start a model");
-        const maxOutputTokens = Math.min(
-          4096,
-          selected.limits?.maxOutputTokens ?? 4096,
-          ...[selected.options.maxTokens, selected.options.maxOutputTokens].filter(
-            (n): n is number => typeof n === "number" && n > 0 && Number.isSafeInteger(n),
-          ),
-        );
-        const selection = {
-          ...selected,
-          options: { ...selected.options, maxTokens: maxOutputTokens, maxOutputTokens },
-          limits: { ...selected.limits, maxOutputTokens },
-        };
+        const selection = clampTeamOutput(selected);
         model = ledger.wrapModel((dependencies.createModel ?? createMaybeCodeModel)(selection), {
           reservation: { totalTokens: RESERVATION },
         });
@@ -195,7 +157,10 @@ export async function runTeamV2Command(
       verification,
       executionEnvironments,
       modelFor,
-      executionOf: (taskId) => executionOf(runtime!.snapshot(), taskId),
+      executionOf: (taskId) => {
+        if (!runtime) throw new Error("Team runtime has not started");
+        return executionOf(runtime.snapshot(), taskId);
+      },
     });
     const options = {
       id,
@@ -254,34 +219,24 @@ export async function runTeamV2Command(
     );
     if (manifest.allowChecks)
       write("Configured test processes explicitly authorized; no OS sandbox or automatic dependency installation.\n");
-    relay = (async () => {
-      const statuses = new Map<string, string>();
-      for await (const event of runtime!.events) {
-        if (event.type === "state.changed") {
-          for (const task of event.snapshot.tasks)
-            if (statuses.get(task.id) !== task.status) {
-              statuses.set(task.id, task.status);
-              write(`[${task.id}] ${task.status}${task.detail ? `: ${task.detail}` : ""}\n`);
-            }
-        } else if (
-          event.type === "agent.event" &&
-          event.event.type === "run.event" &&
-          event.event.event.type === "tool.started"
-        )
-          write(`[${event.taskId}] tool ${event.event.event.call.name}\n`);
-        else if (event.type === "runtime.failed") write("Team runtime failed; inspect recovery records.\n");
-      }
-    })();
-    trackBackground(relay);
+    runner.attach(runtime, write, {
+      failureMessage: "Team runtime failed; inspect recovery records.\n",
+      includeDetail: true,
+    });
 
     if (command.action === "retry" || command.action === "reconcile") {
       const state = runtime.snapshot(),
         budget = await ledger.snapshot(),
         checks = await verification.snapshot();
-      const operation =
-        command.action === "retry"
-          ? retryImpact(state, command.task!, command.finding!)
-          : await readTeamResolution(command.resolutionPath!);
+      const { task, finding, resolutionPath } = command;
+      const operation = await (async () => {
+        if (command.action === "retry") {
+          if (task === undefined || finding === undefined) throw new Error("Team retry requires --task and --finding");
+          return retryImpact(state, task, finding);
+        }
+        if (resolutionPath === undefined) throw new Error("Team reconcile requires --resolution");
+        return readTeamResolution(resolutionPath);
+      })();
       // Resume may repeat evidence inspection and increment revision without changing meaning.
       const { revision: _revision, ...stableState } = state;
       const digest = teamReviewDigest({ operation, state: stableState, budget, checks });
@@ -293,16 +248,16 @@ export async function runTeamV2Command(
         return 0;
       }
       if (command.confirm !== digest) throw new Error("Review digest changed or mismatched; inspect a fresh preview");
-      if (command.action === "retry") {
+      if (!("kind" in operation)) {
         if (
           (await ledger.totals()).blocked ||
           checks.checks.some((check) => ["unknown", "pending"].includes(check.status))
         )
           throw new Error("Reconcile unknown usage/check effects before retrying; no reset or replay is allowed");
         retryAuthorized = true;
-        await runtime.retryTask(`retry-${digest}`, command.task!, command.finding!);
+        await runtime.retryTask(`retry-${digest}`, operation.taskId, operation.finding);
       } else {
-        const resolution = operation as Awaited<ReturnType<typeof readTeamResolution>>;
+        const resolution = operation;
         if (resolution.kind === "budget")
           await ledger.reconcile(resolution.callId, resolution.usage, resolution.finding);
         else if (resolution.kind === "check")
@@ -334,22 +289,14 @@ export async function runTeamV2Command(
         throw new Error("Reconcile unknown check effects before running new verification");
       const controller = new AbortController();
       const signal = AbortSignal.any([controller.signal, ...(dependencies.signal ? [dependencies.signal] : [])]);
-      const observeCancellation = async () => {
-        const path = join(directory, "cancel.request.json");
-        try {
-          await withFileAccess(path, "shared", () => stat(path));
-          controller.abort("Team verification cancelled");
-        } catch (error) {
-          if (!hasErrorCode(error, "ENOENT")) {
-            controller.abort("Cannot establish cancellation state");
-            throw error;
-          }
-        }
-      };
+      const observeCancellation = () =>
+        checkTeamCancellation(
+          directory,
+          () => controller.abort("Team verification cancelled"),
+          () => controller.abort("Cannot establish cancellation state"),
+        );
       await observeCancellation();
-      timer = setInterval(() => {
-        trackBackground(observeCancellation());
-      }, 300);
+      runner.pollCancellation(observeCancellation);
       const state = runtime.snapshot();
       for (const check of manifest.plan.checks) {
         if (signal.aborted) {
@@ -373,25 +320,7 @@ export async function runTeamV2Command(
       return !signal.aborted && acceptance.status === "passed" ? 0 : 1;
     }
 
-    const checkCancellation = async () => {
-      const path = join(directory, "cancel.request.json");
-      try {
-        await withFileAccess(path, "shared", () => stat(path));
-        cancel();
-      } catch (error) {
-        if (!hasErrorCode(error, "ENOENT")) {
-          cancel();
-          throw error;
-        }
-      }
-    };
-    dependencies.signal?.addEventListener("abort", cancel, { once: true });
-    await checkCancellation();
-    if (dependencies.signal?.aborted) cancel();
-    timer = setInterval(() => {
-      trackBackground(checkCancellation());
-    }, 300);
-    await cancelling;
+    await runner.watchRuntimeCancellation();
     if (
       (await ledger.totals()).blocked ||
       (await verification.snapshot()).checks.some((check) => check.status === "unknown")
@@ -401,13 +330,7 @@ export async function runTeamV2Command(
       );
       return 1;
     }
-    const result = await Promise.race([
-      runtime.wait(),
-      backgroundFailed.then((error) => {
-        throw error;
-      }),
-    ]);
-    await cancelling;
+    const result = await runner.wait(runtime);
     const final = result.tasks.find((task) => task.id === manifest.plan.resultTaskId);
     if (final?.output?.text) write(`\n${final.output.text}\n`);
     const complete = result.tasks.every((task) => task.status === "completed");
@@ -421,18 +344,8 @@ export async function runTeamV2Command(
     if (!complete) write(`Inspect: team status ${id}; use explicit reconciliation/retry controls before resume.\n`);
     return complete && (!manifest.plan.checks.length || acceptance.status === "passed") ? 0 : 1;
   } finally {
-    if (timer) clearInterval(timer);
-    dependencies.signal?.removeEventListener("abort", cancel);
     try {
-      const results = await Promise.allSettled([...(runtime ? [runtime.close()] : []), ...(relay ? [relay] : [])]);
-      while (backgroundTasks.size) await Promise.all(backgroundTasks);
-      const failures = [
-        ...new Set([
-          ...backgroundErrors,
-          ...results.flatMap((result) => (result.status === "rejected" ? [result.reason] : [])),
-        ]),
-      ];
-      if (failures.length) throw new AggregateError(failures, "Team background operations failed");
+      await runner.close(runtime);
     } finally {
       await Promise.all([
         verification?.close(),

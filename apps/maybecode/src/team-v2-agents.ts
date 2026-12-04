@@ -9,7 +9,7 @@ import {
 } from "@sortedyuan/coding-tools";
 import type { TeamExecutionEnvironments } from "./team-execution.js";
 import { createLspTools } from "@sortedyuan/lsp-tools";
-import type { MayConfig } from "@sortedyuan/may/config";
+import type { MayConfig } from "@sortedyuan/config";
 import {
   createApplicationAgent,
   type CoordinationAgent,
@@ -110,7 +110,9 @@ export function createTeamAgents(context: TeamAgentsContext): Record<string, Coo
               };
             });
           const allowed = new Set([...selectedTools, ...tools].map((tool) => tool.name));
-          const roleBudget = manifest.roleModels[name]!.runBudget;
+          const roleModel = manifest.roleModels[name];
+          if (!roleModel) throw new Error(`Missing model configuration for team role ${name}`);
+          const roleBudget = roleModel.runBudget;
           const budget = config ? resolveRunBudget(roleBudget, readMaybeCodeSettings(config).runBudget) : roleBudget;
           if (!recording) throw new Error("A host control command cannot start a model");
           return defineAgent({

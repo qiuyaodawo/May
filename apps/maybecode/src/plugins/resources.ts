@@ -1,4 +1,4 @@
-import { type AnyPlugin, type PluginHost } from "@sortedyuan/may/plugin";
+import { composeDefaultPlugins, type AnyPlugin, type PluginHost } from "@sortedyuan/may/plugin";
 import {
   createMcpHostPlugin,
   createSharedMcpPlugin,
@@ -11,7 +11,7 @@ import {
   observabilityHostService,
 } from "@sortedyuan/observability/plugin";
 import type { MaybeCodeObservabilityOptions } from "../configured-resolvers.js";
-import { composeMaybeCodePlugins } from "./application.js";
+import { maybeCodeMcpLoginHint } from "../mcp-auth.js";
 
 export function createMaybeCodeResourcePlugins(options: {
   readonly dataDirectory: string;
@@ -34,13 +34,14 @@ export function createMaybeCodeResourcePlugins(options: {
           createMcpHostPlugin({
             ...options.mcp,
             dataDirectory: options.dataDirectory,
+            oauthOptions: { loginHint: maybeCodeMcpLoginHint, ...options.mcp.oauthOptions },
           }),
         ]),
   ];
 }
 
 export function createMaybeCodeSharedPlugins(host: PluginHost, selected: readonly AnyPlugin[]): AnyPlugin[] {
-  return composeMaybeCodePlugins(
+  return composeDefaultPlugins(
     [
       ...(host.provides(mcpHostService) ? [createSharedMcpPlugin(host.get(mcpHostService))] : []),
       ...(host.provides(observabilityHostService)

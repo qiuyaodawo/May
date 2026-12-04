@@ -1,18 +1,11 @@
 import type { MaybeCodeController } from "./controller.js";
-import type {
-  MaybeCodeDelegationRequest,
-  MaybeCodeDelegationState,
-  MaybeCodeDelegationTask,
-} from "@sortedyuan/coordination/delegation/types";
+import type { DelegationRequest, DelegationState, DelegationTask } from "@sortedyuan/coordination/delegation/types";
 
 export const DELEGATION_COMMAND_USAGE =
   "/delegations [show|notifications <on|off|status>|tools <task-id>|resolve <task-id> <failed|cancelled> <finding>]";
 
 /** 按时间倒序列出本工作区的子 Agent 请求。 */
-export function formatDelegationRequests(
-  requests: readonly MaybeCodeDelegationRequest[],
-  active?: MaybeCodeDelegationState,
-): string {
+export function formatDelegationRequests(requests: readonly DelegationRequest[], active?: DelegationState): string {
   if (requests.length === 0 && active === undefined) {
     return "No sub-agent request has run in this session yet.";
   }
@@ -27,7 +20,7 @@ export function formatDelegationRequests(
 
 /** 一个子 Agent Session 的工具记录，按执行顺序。 */
 export async function formatDelegationToolRecords(controller: MaybeCodeController, taskId: string): Promise<string> {
-  const records = await controller.application.delegationToolRecords(taskId);
+  const records = await controller.delegation.toolRecords(taskId);
   if (records.records.length === 0) {
     return `Task ${taskId} (${records.sessionId}) has no finished tool records.`;
   }
@@ -52,57 +45,57 @@ export async function executeDelegationCommand(
   arguments_: readonly string[],
   controller: MaybeCodeController,
 ): Promise<string> {
+  const { delegation } = controller;
   if (arguments_[0] === "notifications") {
     const mode = arguments_[1];
     if (arguments_.length !== 2 || !["on", "off", "status"].includes(mode ?? "")) {
       throw new Error(DELEGATION_COMMAND_USAGE);
     }
     if (mode !== "status") {
-      if (controller.setDelegationNotifications === undefined)
-        throw new Error("Delegation notifications are unavailable");
-      controller.setDelegationNotifications(mode === "on");
+      if (delegation.setNotifications === undefined) throw new Error("Delegation notifications are unavailable");
+      delegation.setNotifications(mode === "on");
     }
-    return `Delegation notifications: ${controller.delegationNotifications === true ? "on" : "off"}`;
+    return `Delegation notifications: ${delegation.notifications === true ? "on" : "off"}`;
   }
-  const application = controller.application;
-  if (application.subagents === undefined) {
+  if (!delegation.enabled) {
     return "Sub-agents are disabled in this workspace.";
   }
-  const requests = application.listDelegationRequests();
+  const requests = delegation.listRequests();
   const verb = arguments_[0];
   if (arguments_.length === 0 || verb === "show") {
-    return formatDelegationRequests(requests, application.getDelegationState());
+    return formatDelegationRequests(requests, delegation.getState());
   }
   if (verb === "tools") {
-    if (arguments_.length !== 2) throw new Error(DELEGATION_COMMAND_USAGE);
-    return await formatDelegationToolRecords(controller, arguments_[1]!);
+    const taskId = arguments_[1];
+    if (arguments_.length !== 2 || taskId === undefined) throw new Error(DELEGATION_COMMAND_USAGE);
+    return await formatDelegationToolRecords(controller, taskId);
   }
   if (verb === "resolve") {
     const status = arguments_[2];
-    if (arguments_.length < 4 || (status !== "failed" && status !== "cancelled")) {
+    const taskId = arguments_[1];
+    if (taskId === undefined || arguments_.length < 4 || (status !== "failed" && status !== "cancelled")) {
       throw new Error(DELEGATION_COMMAND_USAGE);
     }
-    const taskId = arguments_[1]!;
     const finding = arguments_.slice(3).join(" ").trim();
     if (finding === "") throw new Error("A verified recovery finding is required");
-    if (controller.resolveDelegationRecovery === undefined) {
+    if (delegation.resolveDelegationRecovery === undefined) {
       throw new Error("Sub-agents are disabled in this workspace");
     }
     const request = requests.find((entry) => entry.tasks.some((task) => task.id === taskId));
     if (request === undefined) throw new Error(`Unknown sub-agent task: ${taskId}`);
-    await controller.resolveDelegationRecovery(request.requestId, taskId, finding, { status, detail: finding });
+    await delegation.resolveDelegationRecovery(request.requestId, taskId, finding, { status, detail: finding });
     return `Recorded a verified ${status} outcome for ${taskId}. No sub-agent tool was replayed.`;
   }
   throw new Error(DELEGATION_COMMAND_USAGE);
 }
 
 /** 按深度和 id 排序的任务列表。 */
-export function delegationOrder(tasks: readonly MaybeCodeDelegationTask[]): readonly MaybeCodeDelegationTask[] {
+export function delegationOrder(tasks: readonly DelegationTask[]): readonly DelegationTask[] {
   return [...tasks].sort((left, right) => left.depth - right.depth || left.id.localeCompare(right.id));
 }
 
 /** 一行任务状态，包含父子关系、文件与 Run。 */
-export function renderDelegationTask(task: MaybeCodeDelegationTask): string {
+export function renderDelegationTask(task: DelegationTask): string {
   const indent = "  ".repeat(Math.max(0, task.depth - 1));
   const parts = [`${indent}${task.id} [${task.role}] ${task.status}`];
   if (task.parentTaskId !== undefined) parts.push(`parent ${task.parentTaskId}`);
@@ -117,7 +110,7 @@ export function renderDelegationTask(task: MaybeCodeDelegationTask): string {
 }
 
 /** 请求启动或结束时的整棵树与请求用量。 */
-export function formatDelegationTree(state: MaybeCodeDelegationState): string {
+export function formatDelegationTree(state: DelegationState): string {
   const lines = [
     `request ${state.requestId} ${state.status}`,
     ...delegationOrder(state.tasks).map((task) => renderDelegationTask(task)),
@@ -131,7 +124,7 @@ export function formatDelegationTree(state: MaybeCodeDelegationState): string {
   return lines.join("\n");
 }
 
-function renderRequest(request: MaybeCodeDelegationRequest | MaybeCodeDelegationState, label: string): string {
+function renderRequest(request: DelegationRequest | DelegationState, label: string): string {
   const lines = [`${label} ${request.requestId} · ${request.status}`];
   if (request instanceof Object && "mainRunIds" in request && request.mainRunIds.length > 0) {
     lines.push(`  main Session Runs: ${request.mainRunIds.join(", ")}`);

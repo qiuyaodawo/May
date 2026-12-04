@@ -7,10 +7,10 @@ import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { liveModelProfile } from "./live-model.mjs";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 
 export const execute = promisify(execFile);
 export const artifacts = join(testOutputRoot, "maybecode", "session-fork-checkpoint");
@@ -43,7 +43,6 @@ export async function goalGitFixture(prefix) {
   return {
     workspace,
     git,
-    statePath: join(directory, "external-goal.json"),
     gitWorkspace: await ProjectGitWorkspace.open({ ...gitOptions, workspace }),
     options: {
       workspace,

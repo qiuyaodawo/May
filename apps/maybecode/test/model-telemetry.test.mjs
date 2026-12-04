@@ -3,16 +3,12 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { InMemorySessionStore } from "@sortedyuan/may/session";
+import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
 import { createObservabilityPlugin } from "@sortedyuan/observability/plugin";
 import { createBuiltinProviderAdapterRegistry, createModelCapabilityResolver } from "@sortedyuan/providers";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { startMaybeCodeWebUI } from "../dist/web-ui.js";
-import {
-  startLocalTelemetryService,
-  localTelemetrySelection,
-} from "../../../packages/providers/test/fixtures/local-telemetry-service.mjs";
+import { startLocalTelemetryService, localTelemetrySelection } from "@sortedyuan/test-support/local-telemetry-service";
 
 const base = fileURLToPath(new URL("../dist/test-output/model-telemetry/", import.meta.url));
 
@@ -102,8 +98,8 @@ test("MaybeCode exposes shared model capabilities and current-session diagnostic
   });
   assert.equal(refreshed.status, 200, await refreshed.text());
   assert.equal(service.state.catalogs, 2);
-  assert.deepEqual((await app.getModelCapabilities()).reasoningEffort.efforts, ["medium", "high"]);
-  assert.notEqual((await app.getModelCapabilities()).version, call.attributes["may.model.capability_version"]);
+  assert.deepEqual((await app.models.getModelCapabilities()).reasoningEffort.efforts, ["medium", "high"]);
+  assert.notEqual((await app.models.getModelCapabilities()).version, call.attributes["may.model.capability_version"]);
   await app.newSession();
   assert.notEqual(app.sessionId, firstSession);
   assert.ok(app.getTelemetry().spans.every((span) => span.attributes["may.session.id"] === app.sessionId));

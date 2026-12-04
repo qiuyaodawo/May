@@ -23,6 +23,12 @@ import {
 } from "@sortedyuan/gateway/delivery";
 import { gatewayPluginServices } from "./plugins/services.js";
 
+const gatewayHostService = defineService<GatewayHost>({
+  id: "maybeclaw.gateway-host",
+  version: "1.0.0",
+  scope: "host",
+});
+
 export class GatewayHost {
   readonly gateway: GatewayChannelController;
   private readonly controller = new AbortController();
@@ -77,19 +83,20 @@ export class GatewayHost {
       scope: "host",
       provides: [gatewayPluginServices.ingress],
       async setup(context) {
-        channels = await ChannelStore.open(join(options.gateway.options.directory, "gateway-channels.jsonl"));
-        context.defer(() => channels!.close());
-        await channels.remove(
-          channels
+        const store = await ChannelStore.open(join(options.gateway.options.directory, "gateway-channels.jsonl"));
+        channels = store;
+        context.defer(() => store.close());
+        await store.remove(
+          store
             .values()
             .filter((record) => record.kind === "inbox")
             .map((record) => record.id),
         );
         const state: ChannelState = {
-          get: (id) => channels!.get(id),
-          put: (record) => channels!.put(record),
+          get: (id) => store.get(id),
+          put: (record) => store.put(record),
           values: () => [
-            ...channels!.values(),
+            ...store.values(),
             ...options.gateway.channels.inputs().map((record): ChannelRecord => ({
               kind: "inbox",
               id: record.id,
@@ -118,7 +125,7 @@ export class GatewayHost {
       id: "maybeclaw.gateway-host",
       version: "1.0.0",
       scope: "host",
-      provides: [gatewayPluginServices.host],
+      provides: [gatewayHostService],
       requires: [
         { service: gatewayPluginServices.ingress },
         { service: deliveryServices.registry },
@@ -128,22 +135,23 @@ export class GatewayHost {
       async setup(context) {
         if (!channels) throw new Error("Channel storage has not started");
         options.gateway.channels.recoverChannelDeliveries();
-        host = new GatewayHost(
+        const startedHost = new GatewayHost(
           { gateway: options.gateway, adapters: context.get(deliveryServices.registry).list() },
           context.get(deliveryServices.delivery),
           started,
         );
-        context.defer(() => host!.closeRuntime());
-        await host.applyMemberChanges();
+        host = startedHost;
+        context.defer(() => startedHost.closeRuntime());
+        await startedHost.applyMemberChanges();
         await options.gateway.restore();
-        context.provide(gatewayPluginServices.host, host);
-        if (!options.startPaused) host.startLoops();
+        context.provide(gatewayHostService, startedHost);
+        if (!options.startPaused) startedHost.startLoops();
       },
     });
     const plugins = await PluginHost.create({
       plugins: [ingress, createDeliveryPlugin({ ingress: gatewayPluginServices.ingress }), ...channelPlugins, runtime],
     });
-    host = plugins.get(gatewayPluginServices.host);
+    host = plugins.get(gatewayHostService);
     host.plugins = plugins;
     return host;
   }
@@ -313,7 +321,7 @@ export class GatewayHost {
         !session ||
         session.status === "deleting" ||
         (entry.kind === "private"
-          ? !adapter.allowUsers.includes(entry.owner!)
+          ? entry.owner === undefined || !adapter.allowUsers.includes(entry.owner)
           : !adapter.allowGroups?.includes(entry.conversation))
       )
         continue;
@@ -415,7 +423,8 @@ export class GatewayHost {
     }
   }
   close(): Promise<void> {
-    return (this.closePromise ??= this.plugins!.close());
+    if (!this.plugins) throw new Error("GatewayHost has not started");
+    return (this.closePromise ??= this.plugins.close());
   }
   private async closeRuntime(): Promise<void> {
     this.controller.abort();

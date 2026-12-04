@@ -1,8 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { open, rename, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
-import { resolveMayConfigTargetPath } from "@sortedyuan/may/config";
-import { syncDirectory } from "@sortedyuan/may/storage";
+import { resolveMayConfigTargetPath } from "@sortedyuan/config";
+import { FileDurabilityError, writeFileDurable } from "@sortedyuan/may/storage";
 
 export { resolveMayConfigTargetPath as resolveConfigTargetPath };
 
@@ -20,38 +17,16 @@ export class PostRenameDurabilityError extends Error {
   }
 }
 
-/**
- * Write and `fsync` a temporary sibling file, verify the target is unchanged immediately
- * before `rename` (minimizing external-editor TOCTOU windows), atomically rename into place,
- * and `fsync` the target directory.
- */
 export async function writeDurableIfUnchanged(
   targetPath: string,
   contents: string,
   verifyUnchanged: () => Promise<void>,
   options: DurableReplaceOptions = {},
 ): Promise<void> {
-  const mode = options.mode ?? 0o600;
-  const dir = dirname(targetPath);
-  const temporary = join(dir, `.${basename(targetPath)}.${randomUUID()}.pending`);
-  let renamed = false;
   try {
-    const handle = await open(temporary, "wx", mode);
-    try {
-      await handle.writeFile(contents, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await verifyUnchanged();
-    await rename(temporary, targetPath);
-    renamed = true;
-    try {
-      await syncDirectory(dir);
-    } catch (error) {
-      throw new PostRenameDurabilityError(targetPath, error);
-    }
-  } finally {
-    if (!renamed) await rm(temporary, { force: true });
+    await writeFileDurable(targetPath, contents, { mode: options.mode ?? 0o600, beforeReplace: verifyUnchanged });
+  } catch (error) {
+    if (error instanceof FileDurabilityError) throw new PostRenameDurabilityError(targetPath, error.cause);
+    throw error;
   }
 }

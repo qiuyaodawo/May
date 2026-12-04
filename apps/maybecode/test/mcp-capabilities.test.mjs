@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createTestDirectory, until } from "@sortedyuan/test-support";
 import { openMcpClientPool, McpInteractionBroker, McpTaskJournal, InMemoryMcpCredentialStore } from "@sortedyuan/mcp";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { TranscriptStore } from "@sortedyuan/tui/transcript";
 import { openConfiguredMaybeCode } from "../dist/index.js";
 import { resolveMaybeCodeMcp } from "../dist/configured-resolvers.js";
@@ -12,8 +12,8 @@ import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { executeMaybeCodeSlashCommand } from "../dist/slash-command-execution.js";
 import { presentMcpInteraction } from "../dist/mcp-interaction-ui.js";
 import { MaybeCodeTerminalView } from "../dist/ui/terminal-view.js";
-import { startCatalogFixture } from "../../../packages/mcp/test/fixtures/catalog-server.mjs";
-import { startTaskServer } from "../../../packages/mcp/test/fixtures/task-server.mjs";
+import { startCatalogFixture } from "@sortedyuan/test-support/mcp-catalog-server";
+import { startTaskServer } from "@sortedyuan/test-support/mcp-task-server";
 
 const usage = { inputTokens: 10, outputTokens: 10, totalTokens: 20 };
 
@@ -31,7 +31,7 @@ async function drive(app, { answer, approve = () => {}, next }) {
         pending.add(
           presentMcpInteraction(
             event.request,
-            app,
+            app.mcp,
             async (prompt) => {
               prompts.push(prompt);
               return answer(prompt);
@@ -157,7 +157,7 @@ test(
       },
       async next() {
         if (command++ === 0) return "Start the long MCP job";
-        handle ??= (await app.listMcpTasks())[0].id;
+        handle ??= (await app.mcp.listMcpTasks())[0].id;
         if (command === 2) return "/mcp tasks";
         if (command === 3) return `/mcp task-update jobs ${handle}`;
         if (command === 4) return `/mcp task-get jobs ${handle}`;
@@ -449,7 +449,7 @@ test(
     const { prompts: questions } = await drive(app, {
       answer(prompt) {
         if (prompt.includes("Enter a JSON object")) {
-          owners.push(app.getMcpInteractions()[0].owner);
+          owners.push(app.mcp.getMcpInteractions()[0].owner);
           return '{"name":"ephemeral-form-answer"}';
         }
         if (prompt.includes("Type send")) return "send";

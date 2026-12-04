@@ -71,8 +71,9 @@ export class GatewayAccess {
 
   session(id: string, actor: GatewayActor): GatewaySession {
     const matches = this.sessions(actor).filter((session) => session.id === id || session.name === id);
-    if (matches.length !== 1) throw new Error("会话不存在、名称不唯一或当前身份无权访问。请使用 /session list 查询。");
-    return matches[0]!;
+    const [match, extra] = matches;
+    if (!match || extra) throw new Error("会话不存在、名称不唯一或当前身份无权访问。请使用 /session list 查询。");
+    return match;
   }
 
   authorizeAgent(id: string, actor: GatewayActor, entry?: GatewayEntry, acceptedWork = false): void {

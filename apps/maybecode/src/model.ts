@@ -1,4 +1,4 @@
-import type { MayConfig } from "@sortedyuan/may/config";
+import type { MayConfig } from "@sortedyuan/config";
 import type { Model } from "@sortedyuan/may/core";
 import {
   createBuiltinProviderAdapterRegistry,

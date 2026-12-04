@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import { updateDefaultMayModel, type MayConfig } from "@sortedyuan/may/config";
+import { updateDefaultMayModel, type MayConfig } from "@sortedyuan/config";
 import type { ContextBudget } from "@sortedyuan/may/context";
 import { omitUndefined, type Model } from "@sortedyuan/may/core";
 import {
@@ -14,35 +14,23 @@ import {
   type McpOAuthOptions,
 } from "@sortedyuan/mcp";
 import type { RetryingModelOptions } from "@sortedyuan/providers";
-import type { ProjectGitWorkspaceOptions } from "@sortedyuan/may/application/git-workspace";
+import type { ProjectGitWorkspaceOptions } from "@sortedyuan/git-workspace";
 import { MaybeCodeConfigError } from "./errors.js";
 import { readMaybeCodeSettings, type MaybeCodeSettings } from "./settings.js";
 import type { MaybeCodeAutoCompactionMode } from "./controller.js";
 import type { SelectedMaybeCodeModel } from "./model.js";
-import type { ConfiguredMaybeCodeDependencies, MaybeCodeSubagentConfigurationOptions } from "./configured-options.js";
+import type {
+  ConfiguredMaybeCodeDependencies,
+  MaybeCodeMcpOptions,
+  MaybeCodeObservabilityOptions,
+  MaybeCodeSubagentConfigurationOptions,
+} from "./configured-options.js";
 import {
   resolveSubagentConfiguration,
-  type MaybeCodeSubagentConfiguration,
+  type SubagentConfiguration,
 } from "@sortedyuan/coordination/delegation/configuration";
 
-/** @experimental */
-export interface MaybeCodeMcpOptions {
-  readonly servers: readonly McpServerOptions[];
-  readonly oauth?: McpOAuthManager;
-  readonly taskJournal?: McpTaskJournal;
-}
-
-/** @experimental */
-export interface MaybeCodeObservabilityOptions {
-  /** Absolute path, or a path relative to MaybeCode's data directory. */
-  readonly file?: string;
-  readonly samplingRatio?: number;
-  /** Local calendar days retained, including today. Defaults to 60. */
-  readonly retentionDays?: number;
-  readonly maxQueueSize?: number;
-  readonly maxExportBatchSize?: number;
-  readonly scheduledDelayMs?: number;
-}
+export type { MaybeCodeMcpOptions, MaybeCodeObservabilityOptions } from "./configured-options.js";
 
 export function getDefaultMaybeCodeDataDirectory(): string {
   return join(homedir(), ".may", "maybecode");
@@ -101,10 +89,11 @@ export function resolveMaybeCodeMcp(
       maxTotalTimeoutMs: server.maxTotalTimeoutMs,
     });
     if (server.transport === "streamable-http") {
+      if (server.url === undefined) throw new MaybeCodeConfigError(`${field}.url is required for streamable HTTP MCP`);
       const endpoint: McpServerOptions = omitUndefined({
         ...common,
         transport: "streamable-http" as const,
-        url: server.url!,
+        url: server.url,
         headers: resolveMcpEnvironment(server.headers, `${field}.headers`, environment),
         auth: server.auth as McpOAuthOptions | undefined,
       });
@@ -116,10 +105,11 @@ export function resolveMaybeCodeMcp(
       resolved.push(endpoint);
       continue;
     }
+    if (server.command === undefined) throw new MaybeCodeConfigError(`${field}.command is required for stdio MCP`);
     resolved.push(
       omitUndefined({
         ...common,
-        command: server.command!,
+        command: server.command,
         args: server.args,
         cwd: server.cwd === undefined ? workspace : resolve(workspace, server.cwd),
         env: resolveMcpEnvironment(server.env, `${field}.env`, environment),
@@ -168,13 +158,13 @@ export function resolveMaybeCodeSubagents(
 ): false | ResolvedSubagents {
   if (value === false) return false;
   if (value?.configuration !== undefined) return value as ResolvedSubagents;
-  const resolved = resolveSubagentConfiguration(settings.subagents);
+  const resolved = resolveSubagentConfiguration(settings.subagents, "apps.maybecode.subagents");
   if (resolved === false) return false;
   return { ...(value ?? {}), configuration: resolved };
 }
 
 type ResolvedSubagents = MaybeCodeSubagentConfigurationOptions & {
-  readonly configuration: MaybeCodeSubagentConfiguration;
+  readonly configuration: SubagentConfiguration;
 };
 
 export function resolveDefaultModelPersistence(

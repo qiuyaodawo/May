@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { imageSource } from "../../../packages/media/test/fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 import { mediaHistory } from "../dist/media-history.js";
 import { TranscriptStore } from "@sortedyuan/tui";
 

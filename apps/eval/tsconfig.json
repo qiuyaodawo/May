@@ -7,6 +7,6 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo",
     "types": ["node"]
   },
-  "references": [{ "path": "../../packages/eval" }],
+  "references": [{ "path": "../../packages/eval" }, { "path": "../../packages/may" }],
   "include": ["src/**/*.ts"]
 }

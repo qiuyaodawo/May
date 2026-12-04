@@ -5,7 +5,7 @@ import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadMayConfig, resolveModelProfile } from "@sortedyuan/may/config";
+import { loadMayConfig, resolveModelProfile } from "@sortedyuan/config";
 import { openConfiguredMaybeCode } from "../../dist/index.js";
 import { executeDelegationCommand } from "../../dist/delegation-commands.js";
 import { executeMaybeCodeSlashCommand } from "../../dist/slash-command-execution.js";
@@ -53,32 +53,32 @@ test("配置文件、命令、Session 切换和重新打开工作区保留正确
   };
   await writeFile(configPath, JSON.stringify(configuration));
   const app = await open();
-  assert.equal(app.delegationNotifications, false);
+  assert.equal(app.delegation.notifications, false);
   assert.deepEqual(await executeMaybeCodeSlashCommand("/delegations notifications status", app), {
     type: "display",
     text: "Delegation notifications: off",
   });
   assert.equal(await executeDelegationCommand(["notifications", "on"], app), "Delegation notifications: on");
   await app.newSession();
-  assert.equal(app.delegationNotifications, true);
+  assert.equal(app.delegation.notifications, true);
   assert.equal(await executeDelegationCommand(["notifications", "status"], app), "Delegation notifications: on");
   await assert.rejects(executeDelegationCommand(["notifications", "wrong"], app));
   await assert.rejects(executeDelegationCommand(["notifications", "off", "extra"], app));
-  assert.throws(() => app.setDelegationNotifications(null), TypeError);
+  assert.throws(() => app.delegation.setNotifications(null), TypeError);
   assert.equal(await readFile(configPath, "utf8"), JSON.stringify(configuration));
   await app.close();
   const reopened = await open();
-  assert.equal(reopened.delegationNotifications, false);
+  assert.equal(reopened.delegation.notifications, false);
   await reopened.close();
   configuration.apps.maybecode.delegationNotifications = true;
   await writeFile(configPath, JSON.stringify(configuration));
   const configured = await open();
-  assert.equal(configured.delegationNotifications, true);
+  assert.equal(configured.delegation.notifications, true);
   await executeDelegationCommand(["notifications", "off"], configured);
-  assert.equal(configured.delegationNotifications, false);
+  assert.equal(configured.delegation.notifications, false);
   await configured.close();
   const overridden = await open({ delegationNotifications: false });
-  assert.equal(overridden.delegationNotifications, false);
+  assert.equal(overridden.delegation.notifications, false);
   await overridden.close();
   for (const invalid of ["on", 1, null]) {
     configuration.apps.maybecode.delegationNotifications = invalid;

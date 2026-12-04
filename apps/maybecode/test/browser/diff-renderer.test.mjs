@@ -4,9 +4,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { chromium } from "playwright";
-import { createToolChangePreview } from "@sortedyuan/coding-tools/change-preview";
-import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import {
+  createToolChangePreview,
+  TOOL_CHANGE_PREVIEW_PRESENTATION_KIND,
+  TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION,
+} from "@sortedyuan/coding-tools/change-preview";
+import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
 import { createMaybeCodeWebHost, startMaybeCodeWebServer } from "../../dist/web-ui.js";
 import { yoloWorkspace } from "../yolo-support.mjs";
 
@@ -51,24 +54,22 @@ describe("MaybeCode Diff 渲染器", { timeout: 60_000 }, () => {
       const events = await store.read(app.sessionId);
       await store.append({ sessionId: app.sessionId, seq: events.length + 1, timestamp: Date.now(), ...payload });
     };
-    const call = { id: "call-edit-1", name: "edit", input: toolInput };
-    await appendEvent({ type: "tool.started", runId: "run-edit-1", step: 1, call });
-    await appendEvent({
-      type: "tool.presentation",
-      runId: "run-edit-1",
-      step: 1,
-      toolCallId: call.id,
-      kind: "maybecode.change-preview",
-      version: 1,
-      data: preview,
-    });
-    await appendEvent({
-      type: "tool.completed",
-      runId: "run-edit-1",
-      step: 1,
-      call,
-      output: `已更新文件 ${relativePath}`,
-    });
+    for (const [index, kind] of ["maybecode.change-preview", TOOL_CHANGE_PREVIEW_PRESENTATION_KIND].entries()) {
+      const step = index + 1;
+      const runId = "run-edit-1";
+      const call = { id: `call-edit-${step}`, name: "edit", input: toolInput };
+      await appendEvent({ type: "tool.started", runId, step, call });
+      await appendEvent({
+        type: "tool.presentation",
+        runId,
+        step,
+        toolCallId: call.id,
+        kind,
+        version: TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION,
+        data: preview,
+      });
+      await appendEvent({ type: "tool.completed", runId, step, call, output: `已更新文件 ${relativePath}` });
+    }
 
     server = await startMaybeCodeWebServer(createMaybeCodeWebHost(app), {
       token: randomBytes(32).toString("hex"),
@@ -158,6 +159,14 @@ describe("MaybeCode Diff 渲染器", { timeout: 60_000 }, () => {
     const detailToggle = page.locator("button[aria-label='显示或隐藏详情']");
     assert.equal(await detailToggle.getAttribute("aria-expanded"), "false");
     assert.equal(await detailToggle.evaluate((element) => element === document.activeElement), true);
+  });
+
+  test("新旧预览类型都可以打开差异详情", async () => {
+    const inspectButtons = page.locator(".inspect-tool");
+    assert.equal(await inspectButtons.count(), 2);
+    await inspectButtons.last().click();
+    await previewRegion.waitFor({ state: "visible" });
+    assert.equal(await previewRegion.getAttribute("aria-label"), "代码变更预览");
   });
 
   test("页面没有未捕获的异常", () => {

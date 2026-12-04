@@ -1,15 +1,15 @@
 // Opt-in live-provider acceptance: synthetic files, isolated stores, no channels.
 import { access, mkdtemp, mkdir, realpath, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join, basename, dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { fileURLToPath } from "node:url";
+import { loadMayConfig } from "@sortedyuan/config";
+import { AgentGateway, GatewayHost, gatewaySettings, startGatewayServer } from "@sortedyuan/maybeclaw";
+import { openConfiguredMaybeCode } from "@sortedyuan/maybecode";
+import { selectProviderModel, createBuiltinProviderModel } from "@sortedyuan/providers";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
 import { webUiAssets } from "@sortedyuan/web-ui/assets";
-import { selectProviderModel, createBuiltinProviderModel } from "../../packages/providers/dist/index.js";
-import { openConfiguredMaybeCode } from "../../apps/maybecode/dist/index.js";
-import { AgentGateway, GatewayHost, gatewaySettings, startGatewayServer } from "../../apps/maybeclaw/dist/index.js";
 
 if (!process.argv.includes("--live"))
   throw new Error("Pass --live to authorize billed model calls against the configured default provider.");
@@ -17,11 +17,13 @@ const config = await loadMayConfig();
 const selection = selectProviderModel(config);
 const resumeIndex = process.argv.indexOf("--resume");
 const resuming = resumeIndex !== -1;
+const output = fileURLToPath(new URL("../../.test-output/", import.meta.url));
+await mkdir(output, { recursive: true });
 const root = await realpath(
-  resuming ? process.argv[resumeIndex + 1] : await mkdtemp(join(tmpdir(), "may-live-web-acceptance-")),
+  resuming ? process.argv[resumeIndex + 1] : await mkdtemp(join(output, "may-live-web-acceptance-")),
 );
-if (dirname(root) !== (await realpath(tmpdir())) || !basename(root).startsWith("may-live-web-acceptance-"))
-  throw new Error("Resume must use an acceptance directory directly under the system temporary directory.");
+if (dirname(root) !== (await realpath(output)) || !basename(root).startsWith("may-live-web-acceptance-"))
+  throw new Error("Resume must use a live acceptance directory directly under .test-output.");
 const workspace = join(root, "workspace");
 if (!resuming) {
   await mkdir(workspace);

@@ -41,7 +41,7 @@ test("skills commands list, preview, activate, complete and explicitly submit wi
   });
   t.after(() => app.close());
   assert.match((await executeMaybeCodeSlashCommand("/skills", app)).text, /research/);
-  assert.doesNotMatch(app.application.instructions.effective, /PINNED_PROCEDURE/);
+  assert.doesNotMatch(app.instructions.effective, /PINNED_PROCEDURE/);
   assert.match((await executeMaybeCodeSlashCommand("/skills show research", app)).text, /PINNED_PROCEDURE/);
   assert.equal(app.application.listSkills()[0].active, false);
   assert.equal(requests, 0);
@@ -51,7 +51,7 @@ test("skills commands list, preview, activate, complete and explicitly submit wi
   await executeMaybeCodeSlashCommand("/skills use research", app);
   assert.equal(app.application.listSkills()[0].active, true);
   assert.equal(requests, 0);
-  assert.match(app.application.instructions.effective, /PINNED_PROCEDURE/);
+  assert.match(app.instructions.effective, /PINNED_PROCEDURE/);
   const result = await executeMaybeCodeSlashCommand("/skills use research inspect the topic", app);
   assert.equal(result.type, "skill.run-started");
   await result.run.result;
@@ -139,6 +139,6 @@ test("model activation loads resources, remains after compaction/resume and rese
   assert.equal(resumed.application.listSkills()[0].active, true);
   await resumed.newSession();
   assert.equal(resumed.application.listSkills()[0].active, false);
-  await resumed.activateSkill("research");
-  assert.match(resumed.application.instructions.effective, /NEW_PROCEDURE/);
+  await resumed.skills.activateSkill("research");
+  assert.match(resumed.instructions.effective, /NEW_PROCEDURE/);
 });

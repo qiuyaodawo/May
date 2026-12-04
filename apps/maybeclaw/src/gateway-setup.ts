@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AddressInfo } from "node:net";
-import { parseMayConfig } from "@sortedyuan/may/config";
+import { parseMayConfig } from "@sortedyuan/config";
 import { acquireFileLock, hasErrorCode, withFileAccess } from "@sortedyuan/may/storage";
 import { UiError } from "@sortedyuan/ui-client";
 import { authorized, secureHeaders, sendJson, trustedRequest } from "@sortedyuan/ui-client/server";
@@ -60,6 +60,11 @@ export async function startGatewaySetup(options: {
   activate: (server: Server) => Promise<void>;
 }) {
   const path = await resolveConfigTargetPath(options.path);
+  const setupTokensCss = await readFile(
+    new URL("./workbench-tokens.css", import.meta.resolve("@sortedyuan/web-ui/styles.css")),
+    "utf8",
+  );
+  const fullSetupStyle = `${setupTokensCss}\n${style}`;
   await mkdir(dirname(path), { recursive: true });
   const lock = await acquireFileLock(`${path}.initialize.lock`);
   const launchPath = `${path}.${randomUUID()}.initialize.html`;
@@ -95,7 +100,7 @@ export async function startGatewaySetup(options: {
       }
       if (req.method === "GET" && req.url === "/setup.css") {
         res.setHeader("content-type", "text/css; charset=utf-8");
-        res.end(style);
+        res.end(fullSetupStyle);
         return;
       }
       if (req.method !== "POST" || req.url !== "/api/setup") throw new UiError(404, "接口不存在。");
@@ -267,7 +272,21 @@ export async function startGatewaySetup(options: {
 }
 
 const page = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>MaybeClaw 初始化</title><link rel="stylesheet" href="/setup.css"><main><h1>设置 MaybeClaw 管理员密码</h1><p>设置密码后进入控制台，添加 Agent 并创建会话。</p><form><p><label>管理员密码 <input name="password" type="password" minlength="10" maxlength="1024" autocomplete="new-password" required></label></p><p>密码长度为 10 至 1024 个字符。</p><p><label>确认密码 <input name="confirmation" type="password" minlength="10" maxlength="1024" autocomplete="new-password" required></label></p><button>完成初始化</button><p role="alert"></p></form></main><script src="/setup.js"></script></html>`;
-const style = `:root{color-scheme:light dark;--bg:#ffffff;--card:#fafafb;--surface:#f1f1f3;--ink:#111113;--muted:#52525b;--border:#e4e4e7;--border-strong:#d4d4d8;--accent:#111113;--accent-fg:#ffffff;--danger:#b91c1c;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);font-size:14px}@media(prefers-color-scheme:dark){:root{--bg:#1b1b1e;--card:#222226;--surface:#2a2a2f;--ink:#eeeef0;--muted:#a6a6af;--border:#2d2d33;--border-strong:#3c3c45;--accent:#f2f2f4;--accent-fg:#141417;--danger:#ef4444}}body{margin:0;padding:24px}main{max-width:440px;margin:10vh auto;padding:28px;background:var(--card);border:1px solid var(--border);border-radius:10px}h1{margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-0.015em}p{margin:0 0 14px;font-size:13px;line-height:1.55;color:var(--muted)}label{display:block;font-size:12px;font-weight:500;color:var(--ink)}input,button{font:inherit;font-size:13px;box-sizing:border-box;width:100%;height:36px;padding:0 12px;border:1px solid var(--border);border-radius:6px}input{display:block;margin-top:6px;background:var(--bg);color:var(--ink)}input:focus{outline:none;border-color:var(--border-strong)}button{margin-top:6px;background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:500;cursor:pointer}button:hover:not(:disabled){opacity:.9}button:disabled{opacity:.45;cursor:default}[role=alert]{margin-top:12px;min-height:18px;font-size:12px;color:var(--danger);overflow-wrap:anywhere}@media(max-width:520px){main{margin:24px auto;padding:20px}}`;
+const style = `@layer host {
+body{margin:0;padding:24px;font-family:var(--font-sans);color:var(--ink);background:var(--bg);font-size:14px}
+main{max-width:440px;margin:10vh auto;padding:28px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-lg)}
+h1{margin:0 0 8px;font-size:18px;font-weight:600;letter-spacing:-0.02em}
+p{margin:0 0 14px;font-size:13px;line-height:1.55;color:var(--muted)}
+label{display:block;font-size:12px;font-weight:500;color:var(--ink)}
+input,button{font:inherit;font-size:13px;box-sizing:border-box;width:100%;height:36px;padding:0 12px;border:1px solid var(--line-strong);border-radius:var(--radius-sm)}
+input{display:block;margin-top:6px;background:var(--bg);color:var(--ink)}
+input:focus-visible{outline:1px solid var(--line-strong);outline-offset:1px}
+button{margin-top:6px;background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:500;cursor:pointer;transition:background-color 120ms ease}
+button:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+button:disabled{opacity:.45;cursor:default}
+[role=alert]{margin-top:12px;min-height:18px;font-size:12px;color:var(--danger);overflow-wrap:anywhere}
+@media(max-width:520px){main{margin:24px auto;padding:20px}}
+}`;
 const script = `const token = new URLSearchParams(location.hash.slice(1)).get("initialize");
 history.replaceState(null, "", "/");
 const form = document.querySelector("form"), button = document.querySelector("button"), error = document.querySelector('[role="alert"]');

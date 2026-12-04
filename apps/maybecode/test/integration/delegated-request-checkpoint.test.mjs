@@ -5,11 +5,11 @@ import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { artifacts, execute, goalGitFixture, waitForGoal } from "../fixtures/goal-git.mjs";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { defaultSubagentConfiguration } from "@sortedyuan/coordination/delegation";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { runtimeHooks } from "@sortedyuan/may/core";
 import { MaybeCodeWorkspace } from "../../dist/workspace.js";
 
@@ -93,7 +93,7 @@ test(
       assert.ok(target.startsWith(`${resolve(artifacts)}${sep}`));
       await rm(target, { recursive: true, force: true });
     });
-    assert.equal((await app.getWorkspaceGit()).commit, undefined);
+    assert.equal((await app.git.getWorkspaceGit()).commit, undefined);
     const request = await app.submit({
       input:
         "Call delegate_tasks exactly once with two independent worker tasks. Task child-a owns only child-a.txt and must create it with exactly CHILD_A followed by a newline. Task child-b owns only child-b.txt and must create it with exactly CHILD_B followed by a newline. Give each task a standalone brief and the exact files array. After both tasks finish, use read to inspect both files, then report their two markers. Do not create or edit these files yourself. Do not use shell.",
@@ -124,18 +124,18 @@ test(
     assert.equal(await git("rev-list", "--count", "HEAD"), "2");
     assert.equal(await readFile(join(workspace, "child-a.txt"), "utf8"), "CHILD_A\n");
     assert.equal(await readFile(join(workspace, "child-b.txt"), "utf8"), "CHILD_B\n");
-    const state = app.application.getDelegationState();
+    const state = app.delegation.getState();
     assert.equal(state.status, "completed");
     assert.equal(state.tasks.filter((task) => task.depth === 2 && task.status === "completed").length, 2);
     assert.deepEqual(
       state.mainRunIds,
       runs.map((run) => run.runId),
     );
-    const points = await app.getForkPoints(app.sessionId);
+    const points = await app.git.getForkPoints(app.sessionId);
     assert.equal(points.find((point) => point.runId === runs[0].runId).available, false);
     assert.equal(points.find((point) => point.runId === runs[1].runId).available, true);
     assert.equal(points.find((point) => point.runId === runs[1].runId).worktreeAvailable, true);
-    const changes = await app.getChanges({ scope: "run", runId: runs[1].runId });
+    const changes = await app.git.getChanges({ scope: "run", runId: runs[1].runId });
     assert.deepEqual(new Set(changes.files.map((file) => file.path)), new Set(["child-a.txt", "child-b.txt"]));
     assert.equal(
       events.filter((event) => event.type === "workspace.git.changed" && event.checkpoint.status === "committed")
@@ -220,12 +220,12 @@ for (const mode of ["request", "Goal"]) {
             }),
           ]);
         } else {
-          await app.startGoal(input, { maxRuns: 2 });
+          await app.goals.startGoal(input, { maxRuns: 2 });
           await Promise.race([
             reportRun,
             waitForGoal(app).then(() => {
               throw new Error(
-                `The Goal finished before its report Run started: ${JSON.stringify(app.application.getGoal())}; observed main Runs: ${observedMainRuns}; delegation: ${JSON.stringify(app.application.getDelegationState())}`,
+                `The Goal finished before its report Run started: ${JSON.stringify(app.goals.getGoal())}; observed main Runs: ${observedMainRuns}; delegation: ${JSON.stringify(app.delegation.getState())}`,
               );
             }),
           ]);
@@ -237,7 +237,7 @@ for (const mode of ["request", "Goal"]) {
             /Git workspace is already in use/u,
           );
           if (mode === "request") request.cancel("Cancel the delegated report Run");
-          else assert.equal((await app.cancelGoal()).status, "cancelled");
+          else assert.equal((await app.goals.cancelGoal()).status, "cancelled");
         }
         if (mode === "request") {
           const error = await requestError;
@@ -245,9 +245,9 @@ for (const mode of ["request", "Goal"]) {
         } else {
           await waitForGoal(app);
           assert.equal(
-            app.application.getGoal().status,
+            app.goals.getGoal().status,
             outcome === "failure" ? "failed" : "cancelled",
-            JSON.stringify(app.application.getGoal()),
+            JSON.stringify(app.goals.getGoal()),
           );
         }
         const runIds = (await app.history())
@@ -262,13 +262,13 @@ for (const mode of ["request", "Goal"]) {
         assert.equal(checkpoint.status, "uncommitted");
         assert.equal((await fixture.gitWorkspace.checkpointByRun(app.sessionId, runIds[0])).id, checkpoint.id);
         assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "1");
-        const changes = await app.getChanges({ scope: "run", runId: lastRunId });
+        const changes = await app.git.getChanges({ scope: "run", runId: lastRunId });
         assert.deepEqual(
           changes.files.map((file) => file.path),
           ["child.txt"],
         );
         assert.equal(
-          (await app.getForkPoints(app.sessionId)).some((point) => point.available),
+          (await app.git.getForkPoints(app.sessionId)).some((point) => point.available),
           false,
         );
         const released = await competitor.submit({ input: "Reply exactly REPORT_LEASE_RELEASED without tools." });

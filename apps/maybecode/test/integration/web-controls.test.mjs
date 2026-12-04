@@ -6,10 +6,10 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { McpInteractionBroker, openMcpClientPool } from "@sortedyuan/mcp";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { UiClient } from "@sortedyuan/ui-client";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { AgentWorkspace } from "@sortedyuan/may/application";
@@ -60,17 +60,17 @@ test(
     await assert.rejects(client.command("message.submit", { text: "/new" }), { status: 400 });
     await slash("/model");
     assert.ok(client.state.output.actions.some((action) => action.args.action === "model.default"));
-    await client.command("console.action", { action: "model.switch", value: app.application.modelInfo.profile });
-    const effort = await app.getReasoningEffort();
+    await client.command("console.action", { action: "model.switch", value: app.models.current.profile });
+    const effort = await app.models.getReasoningEffort();
     await slash("/effort");
     if (effort.status === "known") {
       const value = effort.efforts[0];
       await client.command("effort.set", { value });
-      assert.equal((await app.getReasoningEffort()).effectiveEffort, value);
+      assert.equal((await app.models.getReasoningEffort()).effectiveEffort, value);
       assert.equal(client.state.snapshot.choices.find((choice) => choice.command === "effort.set").value, value);
       await slash("/effort default");
-      assert.equal((await app.getReasoningEffort()).overridden, false);
-      const profile = (await app.listModels()).find((model) => model.name === app.application.modelInfo.profile);
+      assert.equal((await app.models.getReasoningEffort()).overridden, false);
+      const profile = (await app.models.listModels()).find((model) => model.name === app.models.current.profile);
       const resetEffort = profile.reasoningEffort ?? effort.defaultEffort;
       assert.ok(
         client.state.snapshot.choices
@@ -322,7 +322,12 @@ test(
       store,
       catalog: new FileSessionCatalog(join(root, "catalog.json")),
       openApplication: (selection) =>
-        MaybeCodeApplication.open({ ...selection, workspace: root, model, store, skills: false }),
+        MaybeCodeApplication.open({
+          workspace: root,
+          session: { store, ...selection },
+          runtime: { model },
+          plugins: { skills: false },
+        }),
     });
     const broker = new McpInteractionBroker();
     const host = new ApplicationUiHost(app, {

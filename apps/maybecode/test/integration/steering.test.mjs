@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import test from "node:test";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { AgentApplication } from "@sortedyuan/may/application";
 import { InMemoryContext, May } from "@sortedyuan/may/core";
 import { Session } from "@sortedyuan/may/session";
@@ -29,9 +29,9 @@ test(
       store: new FileSessionStore(join(directory, "session")),
     });
     const app = await AgentApplication.open({
-      model,
-      store: new FileSessionStore(join(directory, "application")),
-      permissionPolicy: () => "deny",
+      runtime: { model },
+      session: { store: new FileSessionStore(join(directory, "application")) },
+      permissions: { permissionPolicy: () => "deny" },
     });
     try {
       for (const target of [session, app]) {

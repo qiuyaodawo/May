@@ -19,27 +19,28 @@ Suite modules execute with host permissions. Results and evidence stay in the
 selected experiment directory. Resume starts only planned, unstarted trials.
 `;
 
-export interface CliCommand {
-  readonly command: "validate" | "run" | "resume" | "report" | "compare" | "grade";
-  readonly options: Readonly<Record<string, string>>;
-}
+type CommandName = "validate" | "run" | "resume" | "report" | "compare" | "grade";
 
-const commandOptions: Readonly<
-  Record<
-    CliCommand["command"],
-    {
-      readonly required: readonly string[];
-      readonly optional?: readonly string[];
-    }
-  >
-> = {
+const commandOptions = {
   validate: { required: ["suite"] },
   run: { required: ["suite", "output"] },
   resume: { required: ["suite", "experiment"] },
   report: { required: ["experiment"], optional: ["output"] },
   compare: { required: ["baseline", "candidate"], optional: ["thresholds", "baseline-variant", "candidate-variant"] },
   grade: { required: ["experiment", "trial", "evaluator", "result"], optional: ["suite"] },
-};
+} as const satisfies Record<
+  CommandName,
+  { readonly required: readonly string[]; readonly optional?: readonly string[] }
+>;
+
+export type CliCommand = {
+  [Name in CommandName]: {
+    readonly command: Name;
+    readonly options: Readonly<
+      Record<string, string> & Record<(typeof commandOptions)[Name]["required"][number], string>
+    >;
+  };
+}[CommandName];
 
 export function parseCliArgs(args: readonly string[]): CliCommand | undefined {
   if (args.length === 0 || args[0] === "help" || args.includes("--help")) return undefined;
@@ -47,8 +48,8 @@ export function parseCliArgs(args: readonly string[]): CliCommand | undefined {
   if (command === undefined || !Object.hasOwn(commandOptions, command)) {
     throw new TypeError(`Unknown evaluation command: ${command}`);
   }
-  const definition = commandOptions[command as CliCommand["command"]];
-  const allowed = [...definition.required, ...(definition.optional ?? [])];
+  const definition = commandOptions[command as CommandName];
+  const allowed = [...definition.required, ...("optional" in definition ? definition.optional : [])];
   const parsed = parseArgs({
     args: args.slice(1),
     options: Object.fromEntries(allowed.map((key) => [key, { type: "string" as const }])),
@@ -70,5 +71,5 @@ export function parseCliArgs(args: readonly string[]): CliCommand | undefined {
   for (const name of definition.required) {
     if (options[name] === undefined) throw new TypeError(`--${name} is required`);
   }
-  return { command: command as CliCommand["command"], options };
+  return { command, options } as CliCommand;
 }

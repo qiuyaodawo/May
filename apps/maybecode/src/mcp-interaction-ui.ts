@@ -5,7 +5,7 @@ import type { MaybeCodeController } from "./controller.js";
 /** Shared ephemeral UI flow: no history, default acceptance, navigation, or model calls. */
 export async function presentMcpInteraction(
   request: McpInteractionRequest,
-  app: MaybeCodeController,
+  app: Pick<MaybeCodeController["mcp"], "respondMcpInteraction">,
   ask: (prompt: string, signal: AbortSignal) => Promise<string | undefined>,
   signal: AbortSignal,
 ): Promise<void> {

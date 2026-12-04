@@ -3,12 +3,12 @@ import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { workspaceFor } from "../fixtures/plugin-workspace.mjs";
 import { join } from "node:path";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { goalsService } from "@sortedyuan/may/goals/plugin";
+import { goalsService } from "@sortedyuan/goals/plugin";
 import { delegationService, defaultSubagentConfiguration } from "@sortedyuan/coordination/delegation";
-import { historyMemoryService } from "@sortedyuan/may/history-memory";
+import { historyMemoryService } from "@sortedyuan/history-memory";
 import { MaybeCodeApplication } from "../../dist/application.js";
 
 async function realModel() {
@@ -25,12 +25,13 @@ test(
     const store = new FileSessionStore(join(workspace, "sessions"));
     const options = {
       workspace,
-      model,
-      store,
-      skills: false,
-      subagents: false,
-      instructions: "Use the tools requested by the user and provide evidence from their actual outputs.",
-      maxSteps: 8,
+      session: { store },
+      plugins: { skills: false, subagents: false },
+      runtime: {
+        model,
+        instructions: "Use the tools requested by the user and provide evidence from their actual outputs.",
+        maxSteps: 8,
+      },
     };
     const application = await MaybeCodeApplication.open(options);
     t.after(() => application.close());
@@ -56,7 +57,7 @@ test(
     );
     const sessionId = application.sessionId;
     await application.close();
-    const resumed = await MaybeCodeApplication.open({ ...options, sessionId, resume: true });
+    const resumed = await MaybeCodeApplication.open({ ...options, session: { store, sessionId, resume: true } });
     t.after(() => resumed.close());
     assert.equal(resumed.getGoal().id, goal.id);
     assert.equal(resumed.getGoal().status, "completed");
@@ -75,13 +76,10 @@ test(
     const store = new FileSessionStore(join(workspace, "sessions"));
     const options = {
       workspace,
-      model: await realModel(),
-      store,
-      skills: false,
-      goals: false,
-      subagents: false,
-      autoCompactionMode: "history-reference",
-      maxSteps: 8,
+      session: { store },
+      runtime: { model: await realModel(), maxSteps: 8 },
+      plugins: { skills: false, goals: false, subagents: false },
+      context: { autoCompactionMode: "history-reference" },
     };
     const application = await MaybeCodeApplication.open(options);
     t.after(() => application.close());
@@ -104,7 +102,7 @@ test(
     assert.ok(compacted.messages.some((message) => JSON.stringify(message).includes(notes.notes.progress)));
     const sessionId = application.sessionId;
     await application.close();
-    const resumed = await MaybeCodeApplication.open({ ...options, sessionId, resume: true });
+    const resumed = await MaybeCodeApplication.open({ ...options, session: { store, sessionId, resume: true } });
     t.after(() => resumed.close());
     const restored = await resumed.history();
     assert.equal(
@@ -137,12 +135,13 @@ test(
     const store = new FileSessionStore(join(workspace, "sessions"));
     const options = {
       workspace,
-      model: await realModel(),
-      store,
-      skills: false,
-      maxSteps: 8,
-      subagents: { dataDirectory: workspace },
-      instructions: "Follow the user's requested text response. Do not use tools unless needed.",
+      session: { store },
+      plugins: { skills: false, subagents: { dataDirectory: workspace } },
+      runtime: {
+        model: await realModel(),
+        maxSteps: 8,
+        instructions: "Follow the user's requested text response. Do not use tools unless needed.",
+      },
     };
     const application = await MaybeCodeApplication.open(options);
     t.after(() => application.close());
@@ -170,7 +169,10 @@ test(
       .value.application;
     assert.equal(pluginState["may.goals"].value.goal.status, "paused");
     assert.equal(pluginState["may.delegation"].value.requests[0].status, "cancelled");
-    const resumed = await MaybeCodeApplication.open({ ...options, sessionId: application.sessionId, resume: true });
+    const resumed = await MaybeCodeApplication.open({
+      ...options,
+      session: { store, sessionId: application.sessionId, resume: true },
+    });
     t.after(() => resumed.close());
     assert.equal(resumed.getGoal().status, "paused");
     assert.equal(resumed.listDelegationRequests()[0].status, "cancelled");
@@ -185,19 +187,23 @@ test(
     const base = defaultSubagentConfiguration();
     const application = await MaybeCodeApplication.open({
       workspace,
-      model: await realModel(),
-      store: new FileSessionStore(join(workspace, "sessions")),
-      skills: false,
-      goals: false,
-      maxSteps: 8,
-      instructions:
-        "Use delegate_tasks when the user explicitly requests delegation. Read only. Return the child's evidence after it completes.",
-      subagents: {
-        dataDirectory: workspace,
-        configuration: {
-          ...base,
-          roles: [{ name: "worker", tools: ["read"], delegateTo: [] }],
-          limits: { ...base.limits, maxTasks: 2 },
+      session: { store: new FileSessionStore(join(workspace, "sessions")) },
+      runtime: {
+        model: await realModel(),
+        maxSteps: 8,
+        instructions:
+          "Use delegate_tasks when the user explicitly requests delegation. Read only. Return the child's evidence after it completes.",
+      },
+      plugins: {
+        skills: false,
+        goals: false,
+        subagents: {
+          dataDirectory: workspace,
+          configuration: {
+            ...base,
+            roles: [{ name: "worker", tools: ["read"], delegateTo: [] }],
+            limits: { ...base.limits, maxTasks: 2 },
+          },
         },
       },
     });
@@ -223,18 +229,18 @@ test(
     await application.close();
     const resumed = await MaybeCodeApplication.open({
       workspace,
-      model: await realModel(),
-      store: new FileSessionStore(join(workspace, "sessions")),
-      sessionId,
-      resume: true,
-      skills: false,
-      goals: false,
-      subagents: {
-        dataDirectory: workspace,
-        configuration: {
-          ...base,
-          roles: [{ name: "worker", tools: ["read"], delegateTo: [] }],
-          limits: { ...base.limits, maxTasks: 2 },
+      runtime: { model: await realModel() },
+      session: { store: new FileSessionStore(join(workspace, "sessions")), sessionId, resume: true },
+      plugins: {
+        skills: false,
+        goals: false,
+        subagents: {
+          dataDirectory: workspace,
+          configuration: {
+            ...base,
+            roles: [{ name: "worker", tools: ["read"], delegateTo: [] }],
+            limits: { ...base.limits, maxTasks: 2 },
+          },
         },
       },
     });

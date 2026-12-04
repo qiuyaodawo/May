@@ -1,8 +1,4 @@
-import {
-  GitWorkspaceConflictError,
-  type GitCheckpoint,
-  type ProjectGitWorkspace,
-} from "@sortedyuan/may/application/git-workspace";
+import { GitWorkspaceConflictError, type GitCheckpoint, type ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { isSessionRunTerminalEvent, type SessionEvent } from "@sortedyuan/may/session";
 import type { UiWorkspaceDiff } from "@sortedyuan/ui-client";
 import { MaybeCodeUsageError } from "./errors.js";

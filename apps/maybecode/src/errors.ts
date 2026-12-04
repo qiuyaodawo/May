@@ -6,4 +6,4 @@ export class MaybeCodeUsageError extends Error {
   }
 }
 
-export { MaybeCodeConfigError } from "@sortedyuan/coordination/delegation";
+export { DelegationConfigError as MaybeCodeConfigError } from "@sortedyuan/coordination/delegation";

@@ -1,6 +1,7 @@
-import type { MayConfig } from "@sortedyuan/may/config";
+import type { MayConfig } from "@sortedyuan/config";
 import type { Tool } from "@sortedyuan/may/core";
-import { createDeepSeekSearchBackend, createZhipuSearchBackend, createWebSearchTool } from "@sortedyuan/coding-tools";
+import { createWebSearchTool } from "@sortedyuan/coding-tools";
+import { createDeepSeekSearchBackend, createZhipuSearchBackend } from "@sortedyuan/providers/search-backends";
 import { createKimiFormulaTools } from "@sortedyuan/providers";
 import type { MaybeCodeWebSearchSettings } from "./settings.js";
 import { MaybeCodeConfigError } from "./errors.js";
@@ -17,12 +18,12 @@ export async function configuredSearchTools(
   if (!apiKey) throw new MaybeCodeConfigError(`Search provider "${host.provider}" requires an API key`);
   const options = { apiKey, ...(provider.baseURL === undefined ? {} : { baseURL: provider.baseURL }) };
   if (host.backend === "kimi-formula") return createKimiFormulaTools({ ...options, uri: "moonshot/web-search:latest" });
-  if (host.backend === "zhipu" && !host.searchEngine)
-    throw new MaybeCodeConfigError("Zhipu search requires searchEngine");
+  const { searchEngine } = host;
+  if (host.backend === "zhipu" && !searchEngine) throw new MaybeCodeConfigError("Zhipu search requires searchEngine");
   const backend =
-    host.backend === "deepseek"
+    searchEngine === undefined || host.backend === "deepseek"
       ? createDeepSeekSearchBackend(options)
-      : createZhipuSearchBackend({ ...options, searchEngine: host.searchEngine! });
+      : createZhipuSearchBackend({ ...options, searchEngine });
   return [
     createWebSearchTool({ backend, ...(settings.maxResults === undefined ? {} : { maxResults: settings.maxResults }) }),
   ];

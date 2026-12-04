@@ -10,7 +10,7 @@ import { coordinationService } from "@sortedyuan/coordination/plugin";
 import { omitUndefined, type ContentPart, type Tool } from "@sortedyuan/may/core";
 import type { AgentApplicationEvent } from "@sortedyuan/may";
 import type { PluginHost } from "@sortedyuan/may/plugin";
-import type { AgentGateway } from "../gateway.js";
+import type { GatewayOperations } from "../gateway-types.js";
 import type { GatewayStore } from "../gateway-store.js";
 import {
   actorKey,
@@ -27,7 +27,7 @@ import {
 } from "../gateway-types.js";
 import type { GraphRecord } from "./task-projection.js";
 
-export interface GatewayCoordinationOwner extends Pick<AgentGateway, "session" | "canAccess" | "changed"> {
+export interface GatewayCoordinationOwner extends Pick<GatewayOperations, "session" | "canAccess" | "changed"> {
   readonly store: GatewayStore;
   readonly options: { settings: GatewaySettings };
   readonly reconfiguring: Set<string>;
@@ -190,6 +190,8 @@ export function coordinationAgents(
             context.signal.throwIfAborted();
             const binding = await this.binding(current, config.id),
               adapter = await this.resolveAdapter(config.id);
+            const { conversationId } = binding;
+            if (conversationId === undefined) throw new Error("Agent conversation is not ready");
             const key = binding.id,
               previous = this.dialogueJobs.get(key) ?? Promise.resolve();
             let release!: () => void;
@@ -242,7 +244,7 @@ export function coordinationAgents(
                   ]
                 : [];
               const result = await adapter.execute({
-                conversationId: binding.conversationId!,
+                conversationId,
                 inputId,
                 input: taskInput,
                 signal: context.signal,

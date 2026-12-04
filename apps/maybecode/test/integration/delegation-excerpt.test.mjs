@@ -36,15 +36,15 @@ test("真实 provider 的两个只读子任务保留输出并支持运行期间�
     instructions:
       "Follow the requested delegation exactly. All tasks are read-only. Each child must use read on its assigned document and report evidence in Markdown. Do not modify files. Keep each response under 150 words.",
   });
-  assert.equal(app.delegationNotifications, false);
+  assert.equal(app.delegation.notifications, false);
   assert.equal(await executeDelegationCommand(["notifications", "status"], app), "Delegation notifications: off");
   await executeDelegationCommand(["notifications", "on"], app);
   await app.newSession();
-  assert.equal(app.delegationNotifications, true);
+  assert.equal(app.delegation.notifications, true);
   await executeDelegationCommand(["notifications", "off"], app);
   await assert.rejects(executeDelegationCommand(["notifications", "invalid"], app));
   await assert.rejects(executeDelegationCommand(["notifications", "on", "extra"], app));
-  assert.throws(() => app.setDelegationNotifications("on"), TypeError);
+  assert.throws(() => app.delegation.setNotifications("on"), TypeError);
   const events = [];
   let changedWhileRunning = false;
   const relay = (async () => {
@@ -53,7 +53,7 @@ test("真实 provider 的两个只读子任务保留输出并支持运行期间�
       if (event.type === "delegation.started") {
         assert.equal(app.isRunning, true);
         await executeDelegationCommand(["notifications", "on"], app);
-        assert.equal(app.delegationNotifications, true);
+        assert.equal(app.delegation.notifications, true);
         await executeDelegationCommand(["notifications", "off"], app);
         changedWhileRunning = true;
       }
@@ -71,8 +71,8 @@ test("真实 provider 的两个只读子任务保留输出并支持运行期间�
   ).result;
   assert.ok(result.message);
   assert.equal(changedWhileRunning, true);
-  assert.equal(app.delegationNotifications, false);
-  const state = app.application.getDelegationState();
+  assert.equal(app.delegation.notifications, false);
+  const state = app.delegation.getState();
   assert.equal(state.status, "completed");
   const children = state.tasks.filter((task) => task.parentTaskId !== undefined);
   assert.equal(children.length, 2);
@@ -88,7 +88,7 @@ test("真实 provider 的两个只读子任务保留输出并支持运行期间�
   const notices = [
     ...state.tasks.map(renderDelegationTask),
     formatDelegationTree(finished.state),
-    formatDelegationRequests(app.application.listDelegationRequests()),
+    formatDelegationRequests(app.delegation.listRequests()),
   ];
   for (const task of state.tasks) {
     assert.ok(task.output.length > 0);

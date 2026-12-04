@@ -20,16 +20,16 @@ export function gatewayInput(text: string): { words: string[]; body?: string; li
   let rest = text.trimStart();
   const prefix: string[] = [];
   let literalSession: true | undefined;
-  const session = /^\/session\s+("(?:\\.|[^"\\])*"|'[^']*'|[^\s"']+)(?:\r?\n|[ \t]|$)/u.exec(rest);
-  if (session) {
-    const selected = tokens(session[1]!);
-    if (selected.length !== 1) throw new Error("会话名称无效。名称包含空格时请使用引号。");
-    const quoted = /^["']/u.test(session[1]!);
-    if (!quoted && ["create", "list", "select", "archive", "restore", "delete"].includes(selected[0]!))
+  const [match, sessionName] = /^\/session\s+("(?:\\.|[^"\\])*"|'[^']*'|[^\s"']+)(?:\r?\n|[ \t]|$)/u.exec(rest) ?? [];
+  if (match !== undefined && sessionName !== undefined) {
+    const [selected, extra] = tokens(sessionName);
+    if (selected === undefined || extra !== undefined) throw new Error("会话名称无效。名称包含空格时请使用引号。");
+    const quoted = /^["']/u.test(sessionName);
+    if (!quoted && ["create", "list", "select", "archive", "restore", "delete"].includes(selected))
       return { words: tokens(rest) };
     literalSession = true;
-    prefix.push("/session", selected[0]!);
-    rest = rest.slice(session[0].length);
+    prefix.push("/session", selected);
+    rest = rest.slice(match.length);
   }
   const agent = /^[ \t]*@([A-Za-z0-9][A-Za-z0-9_.-]{0,95})(?:\r?\n|[ \t]|$)/u.exec(rest);
   if (agent) {

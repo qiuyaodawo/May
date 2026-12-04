@@ -9,7 +9,7 @@ import { OpenAIResponsesModel } from "@sortedyuan/providers";
 import { openConfiguredMaybeCode, runMaybeCode } from "../dist/index.js";
 import { runRetainedTerminalUI } from "../dist/ui/retained-tui.js";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { MaybeCodeApplication } from "../dist/application.js";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { createTestWorkspace } from "./fixtures/workspace.mjs";
@@ -119,7 +119,13 @@ test("退出时清理本次运行通过 newSession 创建的全部空会话", as
 
 test("恢复的空会话在退出后继续保留", async (t) => {
   const options = await storageOptions(t);
-  const original = await MaybeCodeApplication.open(options);
+  const original = await MaybeCodeApplication.open({
+    workspace: options.workspace,
+    session: { store: options.store },
+    runtime: { model: options.model },
+    plugins: { skills: options.skills },
+    tracing: { requestRecording: options.requestRecording },
+  });
   const sessionId = original.sessionId;
   await original.close();
   await options.catalog.record({ id: sessionId, workspace: options.workspace, createdAt: 1, lastUsedAt: 1 });
@@ -149,8 +155,8 @@ test("启动并暂停 goal 后，退出时保留会话", async (t) => {
   const app = await MaybeCodeWorkspace.open(options);
   const sessionId = app.sessionId;
   try {
-    await app.startGoal("Preserve this goal");
-    await app.pauseGoal();
+    await app.goals.startGoal("Preserve this goal");
+    await app.goals.pauseGoal();
   } finally {
     await app.close();
   }

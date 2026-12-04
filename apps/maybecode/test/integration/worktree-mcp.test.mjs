@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { openConfiguredMaybeCode } from "../../dist/index.js";
 
 const execute = promisify(execFile);
@@ -68,14 +68,14 @@ test(
         "Read value.txt using mcp__workspace__read. Then write value.txt containing exactly HISTORICAL_MCP_CONTENT followed by a newline. Report the content you originally read.",
     });
     assert.match(JSON.stringify((await first.result).message), /ORIGINAL_MCP_CONTENT/u);
-    const point = (await app.getForkPoints()).find((item) => item.runId === first.id);
+    const point = (await app.git.getForkPoints()).find((item) => item.runId === first.id);
     assert.equal(point.worktreeAvailable, true);
     const second = await app.submit({
       input: "Write value.txt containing exactly CURRENT_MCP_CONTENT followed by a newline.",
     });
     await second.result;
     const originalId = app.sessionId;
-    await app.forkSession(point.id, "worktree");
+    await app.git.forkSession(point.id, "worktree");
     assert.notEqual(app.workspace, workspace);
     assert.equal((await readFile(join(workspace, "value.txt"), "utf8")).trim(), "CURRENT_MCP_CONTENT");
     const historical = await app.submit({
@@ -89,7 +89,7 @@ test(
         "Read value.txt using mcp__workspace__read and answer with its exact current content. Do not modify files.",
     });
     assert.match(JSON.stringify((await current.result).message), /CURRENT_MCP_CONTENT/u);
-    const tree = (await app.getWorktrees())[0];
+    const tree = (await app.git.getWorktrees())[0];
     let missingResource;
     await assert.rejects(readFile(join(tree.path, "required-host-resource.json")), (error) => {
       missingResource = error;
@@ -101,13 +101,13 @@ test(
       worktreesRoot: join(directory, "worktrees"),
     });
     await records.failWorktree(tree.id, missingResource);
-    const failedPoints = await app.getForkPoints(tree.sessionIds[0]);
+    const failedPoints = await app.git.getForkPoints(tree.sessionIds[0]);
     assert.ok(failedPoints.length > 0);
     assert.equal(
       failedPoints.every((item) => !item.available && !item.worktreeAvailable),
       true,
     );
     assert.match(failedPoints[0].reason, /worktree did not finish initialization/u);
-    await assert.rejects(app.openWorktree(tree.id), /Managed worktree is unavailable/u);
+    await assert.rejects(app.git.openWorktree(tree.id), /Managed worktree is unavailable/u);
   },
 );

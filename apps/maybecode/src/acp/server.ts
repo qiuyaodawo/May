@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { isAbsolute, join } from "node:path";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { omitUndefined, serializeError } from "@sortedyuan/may/core";
 import { getDefaultMaybeCodeDataDirectory, resolveWorkspace } from "../configured-resolvers.js";
 import type { OpenConfiguredMaybeCodeOptions } from "../configured-options.js";
@@ -135,8 +135,8 @@ class AcpServer {
         const session = this.session(params);
         const mode = params.modeId;
         if (!isAgentMode(mode)) throw new RpcError(-32602, "modeId must be build or plan");
-        if (session.app.application.agentMode !== mode) {
-          await session.app.transition((app) => app.setAgentMode(mode));
+        if (session.app.agentMode !== mode) {
+          await session.app.setAgentMode(mode);
           sendUpdate(this.peer, session.app.sessionId, { sessionUpdate: "current_mode_update", currentModeId: mode });
         }
         return {};

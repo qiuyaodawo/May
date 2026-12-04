@@ -1,7 +1,7 @@
 import type { Tool } from "@sortedyuan/may/core";
 import { fields, identifier, parseTeamReport, type TeamCheckSpec, type TeamReport } from "./team-check-spec.js";
 import { hash } from "./team-check-runner.js";
-import type { StoredTeamReport, TeamCheckResult } from "./team-verification.js";
+import type { StoredTeamReport, TeamCheckResult } from "./team-verification-types.js";
 
 export function createTeamVerificationTools(
   checks: readonly TeamCheckSpec[],

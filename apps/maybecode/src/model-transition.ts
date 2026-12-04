@@ -1,7 +1,7 @@
 import { omitUndefined } from "@sortedyuan/may/core";
 import type { MaybeCodeModelInfo, MaybeCodeReasoningEffortState } from "./controller.js";
 import { MaybeCodeUsageError } from "./errors.js";
-import type { MaybeCodeModelConfiguration } from "./workspace.js";
+import type { MaybeCodeModelConfiguration } from "./workspace-options.js";
 import type { ActiveWorkspaceOptions } from "./workspace-state.js";
 
 export function unknownReasoningEffort(): MaybeCodeReasoningEffortState {
@@ -43,16 +43,16 @@ export function readHistoricalModel(
 ): MaybeCodeModelInfo & { readonly runtimeOptions: Readonly<Record<string, unknown>> } {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new MaybeCodeUsageError("Historical model identity is invalid");
-  const saved = value as Record<string, unknown>;
-  for (const key of ["provider", "model"])
-    if (typeof saved[key] !== "string" || !saved[key])
-      throw new MaybeCodeUsageError(`Historical model ${key} is invalid`);
-  for (const key of ["profile", "adapter"])
-    if (saved[key] !== undefined && typeof saved[key] !== "string")
-      throw new MaybeCodeUsageError(`Historical model ${key} is invalid`);
-  if (!saved.runtimeOptions || typeof saved.runtimeOptions !== "object" || Array.isArray(saved.runtimeOptions))
+  const { provider, model, profile, adapter, runtimeOptions } = value as Record<string, unknown>;
+  if (typeof provider !== "string" || !provider) throw new MaybeCodeUsageError("Historical model provider is invalid");
+  if (typeof model !== "string" || !model) throw new MaybeCodeUsageError("Historical model model is invalid");
+  if (profile !== undefined && typeof profile !== "string")
+    throw new MaybeCodeUsageError("Historical model profile is invalid");
+  if (adapter !== undefined && typeof adapter !== "string")
+    throw new MaybeCodeUsageError("Historical model adapter is invalid");
+  if (!runtimeOptions || typeof runtimeOptions !== "object" || Array.isArray(runtimeOptions))
     throw new MaybeCodeUsageError("Historical model options are invalid");
-  return saved as unknown as MaybeCodeModelInfo & { readonly runtimeOptions: Readonly<Record<string, unknown>> };
+  return { provider, model, runtimeOptions: { ...runtimeOptions }, ...omitUndefined({ profile, adapter }) };
 }
 
 export function assertHistoricalModel(saved: MaybeCodeModelInfo, current: MaybeCodeModelInfo | undefined): void {

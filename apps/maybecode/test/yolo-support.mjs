@@ -1,8 +1,7 @@
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { testOutputRoot } from "@sortedyuan/test-support";
-import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { createMaybeCodeModel } from "../dist/model.js";
 

@@ -3,7 +3,8 @@ import { uiCommand, type Command } from "./gateway-command-line.js";
 import type { GatewayTask } from "./gateway-types.js";
 
 export async function remote(command: Command): Promise<unknown> {
-  const url = new URL(command.server!);
+  if (command.server === undefined) throw new Error("--server is required");
+  const url = new URL(command.server);
   if (
     url.protocol !== "http:" ||
     url.hostname !== "127.0.0.1" ||
@@ -48,13 +49,16 @@ export async function remote(command: Command): Promise<unknown> {
     await request("/api/auth/logout", {});
   }
   async function executeRemote(): Promise<unknown> {
+    const encodedValue = () => {
+      if (command.value === undefined) throw new Error(`${command.object} ${command.action} requires an ID`);
+      return encodeURIComponent(command.value);
+    };
     if (command.object === "session" && command.action === "list") return request("/api/v2/sessions");
-    if (command.object === "session" && command.action === "show")
-      return request(`/api/v2/sessions/${encodeURIComponent(command.value!)}`);
+    if (command.object === "session" && command.action === "show") return request(`/api/v2/sessions/${encodedValue()}`);
     if (command.object === "agent" && command.action === "list") return request("/api/v2/agents");
     if (command.object === "channel") return request("/api/v2/health");
     if (command.object === "delivery")
-      return request(`/api/v2/deliveries/${encodeURIComponent(command.value!)}/retry`, {
+      return request(`/api/v2/deliveries/${encodedValue()}/retry`, {
         confirmUnknown: command.confirm === true,
       });
     if (command.object === "task") {
@@ -69,10 +73,7 @@ export async function remote(command: Command): Promise<unknown> {
       const suffix = ["cancel", "recover", "run"].includes(command.action)
         ? `/${command.action === "run" ? "dispatch" : command.action}`
         : "";
-      const result = await request(
-        `/api/v2/tasks/${encodeURIComponent(command.value!)}${suffix}`,
-        suffix ? {} : undefined,
-      );
+      const result = await request(`/api/v2/tasks/${encodedValue()}${suffix}`, suffix ? {} : undefined);
       if (command.action === "result") {
         if ((result as { task?: GatewayTask }).task?.status !== "completed")
           throw new Error("Task result is not complete");

@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { applicationHooks, applicationServices } from "@sortedyuan/may/application";
 import { runtimeHooks } from "@sortedyuan/may/core";
-import { historyMemoryService } from "@sortedyuan/may/history-memory";
-import { goalsService } from "@sortedyuan/may/goals/plugin";
+import { historyMemoryService } from "@sortedyuan/history-memory";
+import { goalsService } from "@sortedyuan/goals/plugin";
 import { openConfiguredMaybeCode } from "../../dist/index.js";
 
 const base = join(testOutputRoot, "maybecode", "model-updates");
@@ -85,10 +85,10 @@ test("真实模型更新后 shell、权限、notes、压缩和委派目标继续
   );
   const notesBefore = [...(await app.history())]
     .reverse()
-    .find((event) => event.type === "state.updated" && event.key === "maybecode.context-notes");
+    .find((event) => event.type === "state.updated" && event.key === "may.history-memory.notes");
   assert.ok(notesBefore);
-  await app.switchModel(switched);
-  assert.equal(app.application.modelInfo.profile, switched);
+  await app.models.switchModel(switched);
+  assert.equal(app.models.current.profile, switched);
   assert.equal(applications.length, 2);
   assert.ok(applications.every((value) => value === applications[0]));
   const notesTool = applications[0]
@@ -121,12 +121,12 @@ test("真实模型更新后 shell、权限、notes、压缩和委派目标继续
   );
   await app.setPermissionMode("yolo");
   await app.compactContext("summary-tail");
-  await app.startGoal(
+  await app.goals.startGoal(
     "Use delegate_tasks exactly once to assign worker a read-only task, id read-evidence and files []. Tell the worker to use read on evidence.txt and return its exact contents. Wait for its result, then call update_goal with status completed and the evidence marker in progress. Do not read the file yourself.",
     { maxRuns: 2 },
   );
   await applications[0].getService(goalsService).wait();
-  assert.equal(app.application.getGoal().status, "completed");
+  assert.equal(app.goals.getGoal().status, "completed");
   assert.ok(
     app.application
       .listDelegationRequests()
@@ -171,19 +171,19 @@ test("真实模型设置和清除推理强度后继续完成请求", { timeout: 
     await app.close();
     await relay;
   });
-  const state = await app.getReasoningEffort();
+  const state = await app.models.getReasoningEffort();
   assert.equal(
     state.status,
     "known",
     `Model profile "${liveModelProfile()}" has unknown reasoning effort capabilities; declare capabilities for it or choose another profile with MAY_LIVE_MODEL`,
   );
   const effort = state.efforts.find((value) => value !== state.effectiveEffort) ?? state.efforts[0];
-  await app.setReasoningEffort(effort);
-  assert.equal((await app.getReasoningEffort()).effectiveEffort, effort);
+  await app.models.setReasoningEffort(effort);
+  assert.equal((await app.models.getReasoningEffort()).effectiveEffort, effort);
   const result = await (await app.submit({ input: "Reply with exactly EFFORT_UPDATED." })).result;
   assert.match(JSON.stringify(result.message), /EFFORT_UPDATED/u);
-  await app.setReasoningEffort();
-  assert.equal((await app.getReasoningEffort()).overridden, false);
+  await app.models.setReasoningEffort();
+  assert.equal((await app.models.getReasoningEffort()).overridden, false);
   const reset = await (await app.submit({ input: "Reply with exactly EFFORT_RESET." })).result;
   assert.match(JSON.stringify(reset.message), /EFFORT_RESET/u);
 });

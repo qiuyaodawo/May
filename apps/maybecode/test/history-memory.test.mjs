@@ -16,20 +16,19 @@ const call = (name, input = {}) => ({
   content: [],
   toolCalls: [{ id: `call_${name}_${Math.random()}`, name, input }],
 });
-const options = (model, store = new InMemorySessionStore()) => ({
+const options = (model, store = new InMemorySessionStore(), { tools = [], ...selection } = {}) => ({
   workspace: process.cwd(),
-  model,
-  store,
-  tools: [],
-  skills: false,
-  subagents: false,
-  requestRecording: "off",
-  instructions: "Complete the task.",
-  autoCompactionMode: "history-reference",
-  contextBudget: { contextWindowTokens: 10000, compactTriggerRatio: 0.8 },
-  contextSummarizer: {
-    summarize() {
-      assert.fail("Do not summarize history");
+  session: { store, ...selection },
+  runtime: { model, tools, instructions: "Complete the task." },
+  plugins: { skills: false, subagents: false },
+  tracing: { requestRecording: "off" },
+  context: {
+    autoCompactionMode: "history-reference",
+    contextBudget: { contextWindowTokens: 10000, compactTriggerRatio: 0.8 },
+    contextSummarizer: {
+      summarize() {
+        assert.fail("Do not summarize history");
+      },
     },
   },
 });
@@ -56,19 +55,20 @@ test("queries budget, warns early, saves notes and resets within one user turn; 
     },
   };
   const app = await MaybeCodeApplication.open({
-    ...options(model, store),
-    workspace,
-    tools: [
-      {
-        name: "large",
-        description: "Read input",
-        inputSchema: { type: "object" },
-        async execute() {
-          return "x".repeat(26000);
+    ...options(model, store, {
+      tools: [
+        {
+          name: "large",
+          description: "Read input",
+          inputSchema: { type: "object" },
+          async execute() {
+            return "x".repeat(26000);
+          },
         },
-      },
-    ],
-    permissionPolicy: () => "allow",
+      ],
+    }),
+    workspace,
+    permissions: { permissionPolicy: () => "allow" },
   });
   t.after(() => app.close());
   await (
@@ -115,10 +115,9 @@ test("queries budget, warns early, saves notes and resets within one user turn; 
         },
       },
       store,
+      { sessionId: app.sessionId, resume: true },
     ),
     workspace,
-    sessionId: app.sessionId,
-    resume: true,
   });
   t.after(() => resumed.close());
   await (
@@ -129,38 +128,43 @@ test("queries budget, warns early, saves notes and resets within one user turn; 
 test("new tool outcomes invalidate notes and a reset request cannot discard them", async (t) => {
   let step = 0;
   const app = await MaybeCodeApplication.open({
-    ...options({
-      async *stream(request) {
-        step++;
-        if (step === 4) {
-          const result = request.messages.filter((item) => item.role === "tool").at(-1);
-          assert.equal(result.isError, true);
-          assert.match(JSON.stringify(result.content), /fresh context_notes/);
-        }
-        yield {
-          type: "response.completed",
-          message:
-            step === 1
-              ? call("context_notes", { action: "save", notes })
-              : step === 2
-                ? call("work")
-                : step === 3
-                  ? call("new_context")
-                  : assistant("must update notes"),
-        };
-      },
-    }),
-    tools: [
+    ...options(
       {
-        name: "work",
-        description: "Work",
-        inputSchema: { type: "object" },
-        async execute() {
-          return "new finding";
+        async *stream(request) {
+          step++;
+          if (step === 4) {
+            const result = request.messages.filter((item) => item.role === "tool").at(-1);
+            assert.equal(result.isError, true);
+            assert.match(JSON.stringify(result.content), /fresh context_notes/);
+          }
+          yield {
+            type: "response.completed",
+            message:
+              step === 1
+                ? call("context_notes", { action: "save", notes })
+                : step === 2
+                  ? call("work")
+                  : step === 3
+                    ? call("new_context")
+                    : assistant("must update notes"),
+          };
         },
       },
-    ],
-    permissionPolicy: () => "allow",
+      undefined,
+      {
+        tools: [
+          {
+            name: "work",
+            description: "Work",
+            inputSchema: { type: "object" },
+            async execute() {
+              return "new finding";
+            },
+          },
+        ],
+      },
+    ),
+    permissions: { permissionPolicy: () => "allow" },
   });
   t.after(() => app.close());
   await (
@@ -220,7 +224,7 @@ test("failed note persistence stops the run without creating a handoff or reset"
       {
         read: (id) => backing.read(id),
         async append(event) {
-          if (event.type === "state.updated" && event.key === "maybecode.context-notes")
+          if (event.type === "state.updated" && event.key === "may.history-memory.notes")
             throw new Error("notes disk failure");
           return backing.append(event);
         },
@@ -234,7 +238,7 @@ test("failed note persistence stops the run without creating a handoff or reset"
   assert.equal(
     history.some(
       (event) =>
-        (event.type === "state.updated" && event.key === "maybecode.context-notes") ||
+        (event.type === "state.updated" && event.key === "may.history-memory.notes") ||
         event.type === "context.compacted",
     ),
     false,

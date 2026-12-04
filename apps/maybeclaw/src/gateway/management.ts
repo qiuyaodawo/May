@@ -1,5 +1,5 @@
 import type { CoordinationSnapshot } from "@sortedyuan/coordination";
-import type { AgentGateway } from "../gateway.js";
+import type { GatewayOperations } from "../gateway-types.js";
 import { PostRenameDurabilityError } from "../config-file-write.js";
 import { withGatewayConfiguration } from "../gateway-config.js";
 import { gatewayEntry } from "../gateway-settings.js";
@@ -25,7 +25,7 @@ const terminal = (status: string) => ["completed", "failed", "cancelled"].includ
 const unknownOutcome = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "outcome" in error && error.outcome === "unknown";
 
-export interface GatewayManagementOwner extends Pick<AgentGateway, "stop" | "session" | "changed"> {
+export interface GatewayManagementOwner extends Pick<GatewayOperations, "stop" | "session" | "changed"> {
   readonly store: GatewayStore;
   readonly repository: GatewayRepository;
   readonly options: { configPath: string; settings: GatewaySettings };

@@ -11,9 +11,9 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { stripVTControlCharacters } from "node:util";
 import { NodeTerminalDriver } from "@sortedyuan/tui";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { openConfiguredMaybeCode } from "../../dist/index.js";
 import { executeMaybeCodeSlashCommand } from "../../dist/slash-command-execution.js";
 import { createMaybeCodeWebHost } from "../../dist/web-ui.js";
@@ -60,7 +60,7 @@ async function stopped(app) {
   const deadline = Date.now() + 150_000;
   while (app.isRunning && Date.now() < deadline) await delay(20);
   assert.equal(app.isRunning, false, "goal did not stop within the test deadline");
-  return app.application.getGoal();
+  return app.goals.getGoal();
 }
 
 async function drain(app) {
@@ -108,17 +108,17 @@ test(
     const resumed = await openConfiguredMaybeCode({ ...options, sessionId: id });
     t.after(() => resumed.close());
     const relay = drain(resumed);
-    assert.deepEqual(resumed.application.getGoal(), goal);
+    assert.deepEqual(resumed.goals.getGoal(), goal);
     await executeMaybeCodeSlashCommand("/goal start --tokens 1 -- Reply with OK and finish the goal.", resumed);
     const exhausted = await stopped(resumed);
     assert.equal(exhausted.status, "budget_exhausted", JSON.stringify(exhausted));
     assert.ok(exhausted.usage.totalTokens > 1);
-    await resumed.cancelGoal();
-    await resumed.startGoal(
+    await resumed.goals.cancelGoal();
+    await resumed.goals.startGoal(
       "Report blocked using update_goal because the required file name has not been supplied. Do not call other tools.",
     );
     assert.equal((await stopped(resumed)).status, "blocked");
-    await resumed.cancelGoal();
+    await resumed.goals.cancelGoal();
     await resumed.close();
     await relay;
   },
@@ -130,12 +130,12 @@ test(
   async (t) => {
     const { app, options } = await open(t);
     const relay = drain(app);
-    await app.startGoal(
+    await app.goals.startGoal(
       "Read the first 3 lines of README.md and report its first heading through update_goal completed. Do not use shell or modify files.",
     );
-    assert.deepEqual(app.application.getGoal().budget, {});
-    await app.pauseGoal();
-    const paused = app.application.getGoal();
+    assert.deepEqual(app.goals.getGoal().budget, {});
+    await app.goals.pauseGoal();
+    const paused = app.goals.getGoal();
     assert.equal(paused.status, "paused");
     assert.equal(app.isRunning, false);
     const id = app.sessionId;
@@ -144,15 +144,15 @@ test(
     const resumed = await openConfiguredMaybeCode({ ...options, sessionId: id });
     t.after(() => resumed.close());
     const resumedRelay = drain(resumed);
-    assert.equal(resumed.application.getGoal().status, "paused");
-    assert.deepEqual(resumed.application.getGoal().budget, {});
+    assert.equal(resumed.goals.getGoal().status, "paused");
+    assert.deepEqual(resumed.goals.getGoal().budget, {});
     const status = await executeMaybeCodeSlashCommand("/goal status", resumed);
     assert.match(status.text, /Runs: \d+\/unlimited/u);
     assert.match(status.text, /Active time: \d+\/unlimited ms/u);
-    assert.equal(resumed.application.getGoal().usage.totalTokens, paused.usage.totalTokens);
-    await resumed.resumeGoal();
+    assert.equal(resumed.goals.getGoal().usage.totalTokens, paused.usage.totalTokens);
+    await resumed.goals.resumeGoal();
     assert.equal((await stopped(resumed)).status, "completed");
-    await resumed.startGoal("Read README.md, report progress, then finish the goal.");
+    await resumed.goals.startGoal("Read README.md, report progress, then finish the goal.");
     const run = await resumed.submit({ input: "Reply with exactly USER_MESSAGE_OK. Do not use tools." });
     const result = await run.result;
     assert.match(
@@ -162,7 +162,7 @@ test(
         .join(""),
       /USER_MESSAGE_OK/u,
     );
-    assert.equal(resumed.application.getGoal().status, "paused");
+    assert.equal(resumed.goals.getGoal().status, "paused");
     await resumed.close();
     await resumedRelay;
   },
@@ -180,7 +180,7 @@ test("explicit run and duration limits stop goal execution independently", { tim
   assert.equal(runs.usage.runs, 1);
   assert.deepEqual(runs.budget, { maxRuns: 1 });
   assert.match(runs.reason, /run budget exhausted/u);
-  await app.cancelGoal();
+  await app.goals.cancelGoal();
   await executeMaybeCodeSlashCommand("/goal start --duration-ms 1 -- Read README.md and report its heading.", app);
   const duration = await stopped(app);
   assert.equal(duration.status, "budget_exhausted", JSON.stringify(duration));
@@ -210,8 +210,8 @@ test("real retained terminal executes goal commands", { timeout: 90_000 }, async
     "/goal start --max-runs 3 -- Use read to inspect the first 3 lines of README.md, then update_goal completed with evidence of the first heading. Do not use shell or modify files.\r\n",
   );
   const deadline = Date.now() + 60_000;
-  while (!app.application.getGoal() && Date.now() < deadline) await delay(20);
-  assert.ok(app.application.getGoal(), stripVTControlCharacters(text).slice(-2000));
+  while (!app.goals.getGoal() && Date.now() < deadline) await delay(20);
+  assert.ok(app.goals.getGoal(), stripVTControlCharacters(text).slice(-2000));
   assert.equal((await stopped(app)).status, "completed");
   input.write("/goal status\r\n");
   await delay(100);
@@ -223,8 +223,8 @@ test("real retained terminal executes goal commands", { timeout: 90_000 }, async
 test("goals disabled leaves ordinary runs free of goal tools and state", { timeout: 60_000 }, async (t) => {
   const { app } = await open(t, { goals: false });
   const relay = drain(app);
-  assert.equal(app.application.getGoal(), undefined);
-  await assert.rejects(app.startGoal("unused"), /disabled/u);
+  assert.equal(app.goals.getGoal(), undefined);
+  await assert.rejects(app.goals.startGoal("unused"), /disabled/u);
   await (
     await app.submit({ input: "Reply with exactly ORDINARY_OK. Do not call tools." })
   ).result;
@@ -291,12 +291,12 @@ test(
     t.after(() => app.close());
     const relay = drain(app);
     assert.equal(app.isRunning, false);
-    assert.equal(app.application.getGoal().status, "paused");
-    assert.equal(app.application.getGoal().usage.usageComplete, false);
-    assert.ok(app.application.getGoal().calls.some((call) => call.status === "unknown"));
-    await assert.rejects(app.resumeGoal(), /unknown/u);
-    await app.cancelGoal();
-    assert.equal(app.application.getGoal().status, "cancelled");
+    assert.equal(app.goals.getGoal().status, "paused");
+    assert.equal(app.goals.getGoal().usage.usageComplete, false);
+    assert.ok(app.goals.getGoal().calls.some((call) => call.status === "unknown"));
+    await assert.rejects(app.goals.resumeGoal(), /unknown/u);
+    await app.goals.cancelGoal();
+    assert.equal(app.goals.getGoal().status, "cancelled");
     await app.close();
     await relay;
   },

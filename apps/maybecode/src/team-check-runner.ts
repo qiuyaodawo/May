@@ -4,7 +4,7 @@ import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { openCodingExecutionEnvironment, type CodingExecutionEnvironment } from "@sortedyuan/coding-tools";
 import { safeRelative, type TeamCheckSpec } from "./team-check-spec.js";
-import type { TeamCheckResult } from "./team-verification.js";
+import type { TeamCheckResult } from "./team-verification-types.js";
 
 /** All directory/file names and file bytes count; no ignored changes can retain a green check. */
 export async function workspaceFingerprint(directory: string): Promise<string> {

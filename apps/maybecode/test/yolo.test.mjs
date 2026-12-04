@@ -6,8 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import { createWriteTool, createShellTool } from "@sortedyuan/coding-tools";
 import { PermissionToolExecutor } from "@sortedyuan/may/permissions";
 import { services } from "@sortedyuan/may/services";
-import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
 import { TranscriptStore } from "@sortedyuan/tui/transcript";
 import { openConfiguredMaybeCode } from "../dist/index.js";
 import { createCodingPermissionPolicy } from "../dist/policy.js";
@@ -89,7 +88,12 @@ test("YOLO workspace 状态用于命令和固定状态栏，会话切换后保�
   const store = new InMemorySessionStore(),
     catalog = new InMemorySessionCatalog();
   const workspace = await yoloDirectory();
-  const historical = await MaybeCodeApplication.open({ workspace, store, model: localModel(), skills: false });
+  const historical = await MaybeCodeApplication.open({
+    workspace,
+    session: { store },
+    runtime: { model: localModel() },
+    plugins: { skills: false },
+  });
   await historical.close();
   const app = await yoloWorkspace({ workspace, store, catalog, sessionId: historical.sessionId });
   t.after(() => app.close());
@@ -157,8 +161,8 @@ test("真实配置文件与启动选项确定 YOLO，运行时切换不写入配
   const app = await openConfiguredMaybeCode({ ...options, git: false });
   t.after(() => app.close());
   assert.equal(app.permissionMode, "yolo");
-  await Promise.all([app.switchModel("second"), app.setPermissionMode("default")]);
-  assert.equal(app.application.modelInfo.profile, "second");
+  await Promise.all([app.models.switchModel("second"), app.setPermissionMode("default")]);
+  assert.equal(app.models.current.profile, "second");
   assert.equal(app.permissionMode, "default");
   assert.equal(await readFile(configPath, "utf8"), configuration);
   await app.close();
@@ -246,15 +250,15 @@ test("模型更新与 Session 切换后 shell 使用当前 YOLO 状态", async (
   }
   await verifyPermissions();
   const sessionId = app.sessionId;
-  await app.switchModel("second");
+  await app.models.switchModel("second");
   assert.equal(app.sessionId, sessionId);
   assert.equal(policies.length, 2);
   await verifyPermissions();
-  await app.setReasoningEffort("low");
+  await app.models.setReasoningEffort("low");
   assert.equal(app.sessionId, sessionId);
   assert.equal(policies.length, 3);
   await verifyPermissions();
-  await app.setReasoningEffort();
+  await app.models.setReasoningEffort();
   assert.equal(app.sessionId, sessionId);
   assert.equal(policies.length, 4);
   await verifyPermissions();

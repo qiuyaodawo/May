@@ -5,7 +5,7 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { createModelPlugin } from "@sortedyuan/may/services/models";
 import { createObservabilityPlugin } from "@sortedyuan/observability/plugin";
@@ -60,11 +60,11 @@ test(
     };
     const application = await openConfiguredMaybeCode({ ...options, git: false });
     t.after(() => application.close());
-    assert.equal(application.application.modelInfo, undefined);
-    assert.deepEqual(await application.listModels(), []);
-    assert.equal((await application.getReasoningEffort()).status, "unknown");
-    await assert.rejects(application.switchModel("missing"), /Unknown model profile/u);
-    await assert.rejects(application.setReasoningEffort("high"), /no configurable profile/u);
+    assert.equal(application.models.current, undefined);
+    assert.deepEqual(await application.models.listModels(), []);
+    assert.equal((await application.models.getReasoningEffort()).status, "unknown");
+    await assert.rejects(application.models.switchModel("missing"), /Unknown model profile/u);
+    await assert.rejects(application.models.setReasoningEffort("high"), /no configurable profile/u);
     assert.equal((await application.inspectContext()).contextWindowTokens, model.limits?.contextWindowTokens);
     assert.equal(model.limits.contextWindowTokens, 65536);
     const result = await (await application.submit({ input: "Reply with exactly CONFIGURED_PLUGIN_OK." })).result;
@@ -74,7 +74,7 @@ test(
     const resumed = await openConfiguredMaybeCode({ ...options, git: false, sessionId });
     t.after(() => resumed.close());
     assert.equal(resumed.sessionId, sessionId);
-    assert.equal(resumed.application.modelInfo, undefined);
+    assert.equal(resumed.models.current, undefined);
     assert.equal(creations, 2);
     assert.equal((await resumed.inspectContext()).contextWindowTokens, model.limits?.contextWindowTokens);
     const continued = await (
@@ -125,7 +125,7 @@ test(
       instructions: "Answer with the exact text requested. Do not call tools.",
     });
     t.after(() => application.close());
-    assert.deepEqual(application.application.modelInfo, info);
+    assert.deepEqual(application.models.current, info);
     assert.equal((await application.inspectContext()).contextWindowTokens, model.limits?.contextWindowTokens);
     assert.equal(model.limits.contextWindowTokens, 65536);
     const result = await (await application.submit({ input: "Reply with exactly METADATA_VERIFIED." })).result;

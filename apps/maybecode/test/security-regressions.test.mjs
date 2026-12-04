@@ -6,8 +6,7 @@ import { promisify } from "node:util";
 import test from "node:test";
 import { createTestDirectory } from "@sortedyuan/test-support";
 import { createGlobTool, createGrepTool, createReadTool, createWriteTool } from "@sortedyuan/coding-tools";
-import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
 import { openConfiguredMaybeCode, runMaybeCode } from "../dist/index.js";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { MaybeCodeTerminalWeb } from "../dist/terminal-web.js";
@@ -302,11 +301,11 @@ test("APPS-8: deleting a worktree closes its cached MCP host and permission stor
   try {
     const first = await app.submit({ input: "edit once" });
     await first.result;
-    const point = (await app.getForkPoints()).find((item) => item.runId === first.id);
+    const point = (await app.git.getForkPoints()).find((item) => item.runId === first.id);
     assert.ok(point?.worktreeAvailable);
 
     const originalSessionId = app.sessionId;
-    const worktreeSessionId = await app.forkSession(point.id, "worktree");
+    const worktreeSessionId = await app.git.forkSession(point.id, "worktree");
     const worktreePath = app.workspace;
     assert.notEqual(worktreePath, workspace);
     assert.equal(openedPools.length, 2);
@@ -314,14 +313,14 @@ test("APPS-8: deleting a worktree closes its cached MCP host and permission stor
 
     await app.resumeSession(originalSessionId);
     await app.deleteSession(worktreeSessionId);
-    const [tree] = await app.getWorktrees();
+    const [tree] = await app.git.getWorktrees();
     // First deleteWorktree releases cached MCP host and permission store before git checks cleanliness.
-    await assert.rejects(app.deleteWorktree(tree.id), /Worktree has file changes or ignored files to preserve/u);
+    await assert.rejects(app.git.deleteWorktree(tree.id), /Worktree has file changes or ignored files to preserve/u);
     assert.equal(openedPools[1].closed, true, "worktree MCP pool must be closed on deleteWorktree");
     assert.equal(openedPools[0].closed, false, "root workspace MCP pool must remain open");
     // Removing .may succeeds (confirming FilePermissionRuleStore lock was released), then worktree deletes cleanly.
     await rm(join(worktreePath, ".may"), { recursive: true, force: true });
-    await app.deleteWorktree(tree.id);
+    await app.git.deleteWorktree(tree.id);
     await assert.rejects(lstat(worktreePath));
   } finally {
     await app.close();

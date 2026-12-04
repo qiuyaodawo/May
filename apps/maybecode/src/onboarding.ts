@@ -1,75 +1,10 @@
 import { SelectList } from "@sortedyuan/tui";
 import { createNodeTerminal } from "@sortedyuan/tui/node-terminal";
 import { setImmediate } from "node:timers/promises";
-import { createMayConfig, parseMayConfig, type MayConfig } from "@sortedyuan/may/config";
+import { createMayConfig, parseMayConfig, type MayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
+import { BUILTIN_PROVIDER_PRESETS as providers } from "@sortedyuan/providers/presets";
 import type { MaybeCodeStartCommand } from "./args.js";
-
-const providers = [
-  {
-    name: "OpenAI (Responses)",
-    adapter: "openai-responses",
-    url: "https://api.openai.com/v1",
-    env: "OPENAI_API_KEY",
-    suffix: "/responses",
-    options: [
-      "maxOutputTokens",
-      "reasoningEffort",
-      "reasoningSummary",
-      "serverCompactThreshold",
-      "store",
-      "responseFormat",
-    ],
-  },
-  {
-    name: "OpenAI (Chat Completions)",
-    adapter: "openai-chat-completions",
-    url: "https://api.openai.com/v1",
-    env: "OPENAI_API_KEY",
-    suffix: "/chat/completions",
-    options: ["maxOutputTokens", "reasoningEffort", "store", "responseFormat"],
-  },
-  {
-    name: "Anthropic",
-    adapter: "anthropic-messages",
-    url: "https://api.anthropic.com",
-    env: "ANTHROPIC_API_KEY",
-    suffix: "/v1/messages",
-    options: ["thinking", "reasoningEffort", "maxTokens", "apiVersion"],
-  },
-  {
-    name: "Google Gemini",
-    adapter: "google-gemini",
-    url: "https://generativelanguage.googleapis.com/v1beta",
-    env: "GEMINI_API_KEY",
-    suffix: "/models/{model}:streamGenerateContent",
-    options: ["maxOutputTokens", "reasoningEffort", "thinkingBudget", "includeThoughts", "responseFormat"],
-  },
-  {
-    name: "DeepSeek",
-    adapter: "deepseek-chat",
-    url: "https://api.deepseek.com",
-    env: "DEEPSEEK_API_KEY",
-    suffix: "/chat/completions",
-    options: ["thinking", "reasoningEffort", "maxTokens"],
-  },
-  {
-    name: "Zhipu",
-    adapter: "zhipu-chat",
-    url: "https://open.bigmodel.cn/api/paas/v4",
-    env: "ZHIPU_API_KEY",
-    suffix: "/chat/completions",
-    options: ["thinking", "clearThinking", "reasoningEffort", "maxTokens"],
-  },
-  {
-    name: "Kimi",
-    adapter: "kimi-chat",
-    url: "https://api.moonshot.ai/v1",
-    env: "MOONSHOT_API_KEY",
-    suffix: "/chat/completions",
-    options: ["thinking", "reasoningEffort", "maxTokens"],
-  },
-] as const;
 
 class Back extends Error {}
 class Cancel extends Error {}
@@ -90,12 +25,18 @@ interface Draft {
   options: string;
 }
 
+function requireProvider(index: number): (typeof providers)[number] {
+  const provider = providers[index];
+  if (provider === undefined) throw new RangeError(`Unknown provider index ${index}`);
+  return provider;
+}
+
 function configuration(draft: Draft, path: string): MayConfig {
   return parseMayConfig(
     {
       providers: {
         primary: {
-          adapter: providers[draft.provider]!.adapter,
+          adapter: requireProvider(draft.provider).adapter,
           baseURL: draft.baseURL,
           ...(draft.credential === "env" ? { apiKeyEnv: draft.apiKeyEnv } : { apiKey: draft.apiKey }),
         },
@@ -162,8 +103,12 @@ export async function runMaybeCodeOnboarding(path: string, command: MaybeCodeSta
   const controller = new AbortController();
   const context = { signal: controller.signal };
   const terminal = createNodeTerminal();
+  const readKey = terminal.readKey?.bind(terminal);
+  if (readKey === undefined || terminal.onInterrupt === undefined) {
+    throw new Error("Terminal does not support interactive onboarding");
+  }
   const interrupt = () => controller.abort(new Cancel());
-  const removeInterrupt = terminal.onInterrupt!(interrupt);
+  const removeInterrupt = terminal.onInterrupt(interrupt);
   process.once("SIGINT", interrupt);
   process.stdin.once("end", interrupt);
   const draft: Draft = {
@@ -251,14 +196,16 @@ export async function runMaybeCodeOnboarding(path: string, command: MaybeCodeSta
       terminal.write(
         `\x1b[2J\x1b[H${screen}${message}\n\n${lines.join("\n")}\n\nUp/Down: select | Enter: confirm | Esc: ${escapeValue === "cancel" ? "cancel" : "back"} | Ctrl+C: cancel`,
       );
-      const key = await terminal.readKey!(context);
+      const key = await readKey(context);
       if (key.ctrl && key.key === "c") throw new Cancel();
       list.handleKey(key);
     }
     terminal.write(`\x1b[2J\x1b[H${screen}`);
     if (result === "back") throw new Back();
     if (result === "cancel") throw new Cancel();
-    write(`${message}: ${choices.find((choice) => choice.value === result)!.name}`);
+    const choice = choices.find((choice) => choice.value === result);
+    if (choice === undefined) throw new Error("Selected onboarding choice is unavailable");
+    write(`${message}: ${choice.name}`);
     return result;
   };
   try {
@@ -270,10 +217,12 @@ export async function runMaybeCodeOnboarding(path: string, command: MaybeCodeSta
       step = next;
     };
     const selectProvider = (selected: string) => {
-      if (Number(selected) === draft.provider) return;
-      draft.provider = Number(selected);
-      draft.baseURL = providers[draft.provider]!.url;
-      draft.apiKeyEnv = providers[draft.provider]!.env;
+      const index = Number(selected);
+      if (index === draft.provider) return;
+      const provider = requireProvider(index);
+      draft.provider = index;
+      draft.baseURL = provider.url;
+      draft.apiKeyEnv = provider.env;
       draft.options = "";
     };
     while (true) {
@@ -314,7 +263,7 @@ export async function runMaybeCodeOnboarding(path: string, command: MaybeCodeSta
           advance(3);
         } else if (step === 3) {
           write(
-            `The adapter appends ${providers[draft.provider]!.suffix} to the base URL. Include any API version prefix required by your service.`,
+            `The adapter appends ${requireProvider(draft.provider).suffix} to the base URL. Include any API version prefix required by your service.`,
           );
           draft.baseURL = await text("Base URL", draft.baseURL, validURL);
           advance(4);
@@ -388,7 +337,7 @@ export async function runMaybeCodeOnboarding(path: string, command: MaybeCodeSta
           );
           advance(11);
         } else if (step === 11) {
-          const keys = [...providers[draft.provider]!.options, "unknownCapabilityPolicy"];
+          const keys = [...requireProvider(draft.provider).options, "unknownCapabilityPolicy"];
           write(`Adapter options: ${keys.join(", ")}`);
           draft.options = await text(
             "Adapter options as a JSON object (optional)",
@@ -470,7 +419,7 @@ export async function runMaybeCodeOnboarding(path: string, command: MaybeCodeSta
           advance(13);
         } else {
           write(
-            `\nReview configuration\nPath: ${path}\nProvider: ${draft.custom ? "Custom compatible service" : providers[draft.provider]!.name}\nProtocol: ${providers[draft.provider]!.adapter}\nBase URL: ${draft.baseURL}\nModel: ${draft.model}\nDefault profile: ${draft.profile}\nCredentials: ${draft.credential === "env" ? `Environment variable ${draft.apiKeyEnv}` : "API key stored as plain text (hidden)"}\nContext window tokens: ${draft.contextWindowTokens || "Default"}\nMaximum output tokens: ${draft.maxOutputTokens || "Default"}\nAdvanced options: ${draft.options || "Default"}\nConnection: ${verified ? "Verified" : "Not verified"}`,
+            `\nReview configuration\nPath: ${path}\nProvider: ${draft.custom ? "Custom compatible service" : requireProvider(draft.provider).name}\nProtocol: ${requireProvider(draft.provider).adapter}\nBase URL: ${draft.baseURL}\nModel: ${draft.model}\nDefault profile: ${draft.profile}\nCredentials: ${draft.credential === "env" ? `Environment variable ${draft.apiKeyEnv}` : "API key stored as plain text (hidden)"}\nContext window tokens: ${draft.contextWindowTokens || "Default"}\nMaximum output tokens: ${draft.maxOutputTokens || "Default"}\nAdvanced options: ${draft.options || "Default"}\nConnection: ${verified ? "Verified" : "Not verified"}`,
           );
           await choose("Save configuration?", [{ name: "Save and start", value: "save" }, back, cancel]);
           const config = configuration(draft, path);

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, isAbsolute, relative } from "node:path";
-import writeFileAtomic from "write-file-atomic";
+import { writeFileDurable } from "@sortedyuan/may/storage";
 import type { Message, RunResult, ToolCall, Usage } from "@sortedyuan/may/core";
 import type { SessionEvent } from "@sortedyuan/may/session";
+import { createSessionExportMetadata, hasExportCredentialPrefix } from "@sortedyuan/ui-client";
 import { commandFilePath } from "./command-files.js";
 
 /** @experimental */
@@ -27,11 +28,15 @@ export async function exportSessionTranscript(options: SessionExportOptions): Pr
   const events = options.sanitize ? options.history.map(sanitizeEvent) : options.history;
   const body =
     format === "json"
-      ? JSON.stringify({ version: 1, sessionId, sanitized: options.sanitize === true, events }, null, 2)
+      ? JSON.stringify(
+          { ...createSessionExportMetadata("session-events", options.sanitize === true), sessionId, events },
+          null,
+          2,
+        )
       : renderMarkdown(sessionId, events);
   await mkdir(dirname(output), { recursive: true });
   await commandFilePath(options.workspace, path);
-  await writeFileAtomic(output, body + "\n", { encoding: "utf8", mode: 0o600 });
+  await writeFileDurable(output, body + "\n");
   return output;
 }
 
@@ -43,17 +48,15 @@ function redact(kind: string, value: unknown): string {
 }
 
 function safeId(value: string): string {
-  return /^[a-z0-9][a-z0-9_-]{0,127}$/iu.test(value) && !hasCredentialPrefix(value)
+  return /^[a-z0-9][a-z0-9_-]{0,127}$/iu.test(value) && !hasExportCredentialPrefix(value)
     ? value
     : redact("identifier", value);
 }
 
-function hasCredentialPrefix(value: string): boolean {
-  return /(?:^|[/:])(?:sk-|gh[pousr]_|xox[baprs]-|eyJ)/u.test(value);
-}
-
 function safeToolName(name: string): string {
-  return /^[a-z0-9][a-z0-9_.-]{0,127}$/iu.test(name) && !hasCredentialPrefix(name) ? name : redact("tool-name", name);
+  return /^[a-z0-9][a-z0-9_.-]{0,127}$/iu.test(name) && !hasExportCredentialPrefix(name)
+    ? name
+    : redact("tool-name", name);
 }
 
 function safeModel(value: unknown): string | undefined {
@@ -61,7 +64,7 @@ function safeModel(value: unknown): string | undefined {
   if (
     !/^[a-z0-9][a-z0-9_.:-]*(?:\/[a-z0-9][a-z0-9_.:-]*)*$/iu.test(value) ||
     /^[a-z]:/iu.test(value) ||
-    hasCredentialPrefix(value)
+    hasExportCredentialPrefix(value)
   )
     return redact("model", value);
   return value;

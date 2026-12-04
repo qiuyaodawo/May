@@ -1,6 +1,6 @@
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { loadMayConfig } from "@sortedyuan/may/config";
+import type { loadMayConfig } from "@sortedyuan/config";
 import type { Model, Tool } from "@sortedyuan/may/core";
 import type { SelectedMaybeCodeModel } from "./model.js";
 

@@ -1,19 +1,17 @@
 import { mcpPromptToUserMessage, mcpResourceToUserMessage, previewMcpMessage } from "@sortedyuan/mcp";
 import type { MaybeCodeController } from "./controller.js";
-import type { MaybeCodeSlashCommandResult } from "./slash-commands.js";
-
-export const MCP_COMMAND_USAGE =
-  "/mcp [apps | catalog [server] | refresh [server] | reconnect server | read server uri | attach server uri [question] | template server uri-template {arguments} | prompt server name {arguments} | use-prompt server name {arguments} | complete server {params} | watch server uri | unwatch server uri | tasks [server] | task-get server id | task-wait server id | task-update server id | task-retry-input server id | task-cancel server id | task-forget server id | task-attach server id [question]]";
+import { MCP_COMMAND_USAGE, type MaybeCodeSlashCommandResult } from "./slash-commands.js";
 
 /** Keep JSON tail byte-for-byte, unlike the general whitespace-only command parser. */
 export async function executeMcpCommand(
   input: string,
-  controller: MaybeCodeController,
+  controller: MaybeCodeController["mcp"],
 ): Promise<MaybeCodeSlashCommandResult> {
-  const match = /^\S+(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+([\s\S]*))?$/u.exec(input.trim())!;
-  const [, action, serverId, tail] = match;
+  const match = /^\S+(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+([\s\S]*))?$/u.exec(input.trim());
   const display = (text: string): MaybeCodeSlashCommandResult => ({ type: "mcp.display", text: text.slice(0, 16_000) });
   const usage = (): MaybeCodeSlashCommandResult => ({ type: "usage", usage: MCP_COMMAND_USAGE });
+  if (!match) return usage();
+  const [, action, serverId, tail] = match;
   if (action === "apps")
     return display(
       "MCP Apps HTML is not supported in this terminal. Text tool results remain available; use an explicitly configured isolated graphical Host. No HTML was fetched or executed.",
@@ -57,9 +55,8 @@ export async function executeMcpCommand(
     if (action === "complete" && controller.completeMcp !== undefined) {
       return display(JSON.stringify(await controller.completeMcp(serverId, JSON.parse(tail)), null, 2));
     }
-    const target = /^(\S+)(?:\s+([\s\S]*))?$/u.exec(tail)!;
-    const name = target[1]!;
-    const rest = target[2];
+    const [, name, rest] = /^(\S+)(?:\s+([\s\S]*))?$/u.exec(tail) ?? [];
+    if (!name) return usage();
     if (action === "task-attach" && controller.submitMcpTask !== undefined)
       return { type: "mcp.run-started", run: await controller.submitMcpTask(serverId, name, rest) };
     if (rest === undefined) {

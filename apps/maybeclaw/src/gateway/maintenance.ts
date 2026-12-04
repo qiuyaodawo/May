@@ -1,6 +1,4 @@
-import { agentAdapterRegistryService } from "@sortedyuan/gateway/adapters";
-import type { PluginHost } from "@sortedyuan/may/plugin";
-import type { AgentGateway } from "../gateway.js";
+import type { GatewayOperations } from "../gateway-types.js";
 import type { GatewayStore } from "../gateway-store.js";
 import type {
   GatewayActor,
@@ -13,13 +11,15 @@ import type {
   GatewayTask,
 } from "../gateway-types.js";
 
-export interface GatewayMaintenanceOwner extends Pick<AgentGateway, "handle" | "session" | "canAccess" | "changed"> {
+export interface GatewayMaintenanceOwner extends Pick<
+  GatewayOperations,
+  "handle" | "session" | "canAccess" | "changed"
+> {
   readonly store: GatewayStore;
   readonly options: { settings: GatewaySettings };
   readonly closing: boolean;
   readonly maintenanceJobs: Set<Promise<void>>;
   readonly adapters: Map<string, Promise<GatewayAgentAdapter>>;
-  readonly adapterStates: Map<string, "loading" | "loaded" | "unavailable">;
   readonly adapterClosings: Map<string, Promise<void>>;
   readonly adapterUsedAt: Map<string, number>;
   readonly reconfiguring: Set<string>;
@@ -33,7 +33,26 @@ export interface GatewayMaintenanceOwner extends Pick<AgentGateway, "handle" | "
     data: Omit<GatewayMessage, "id" | "sessionId" | "seq" | "createdAt">,
     deliver?: boolean,
   ): GatewayMessage;
-  pluginHost(): Promise<PluginHost>;
+  closeAdapter(id: string, pending: Promise<GatewayAgentAdapter>, bindings: readonly GatewayBinding[]): Promise<void>;
+}
+
+export class GatewayMaintenance {
+  readonly jobs = new Set<Promise<void>>();
+  private readonly operations: GatewayMaintenanceOwner;
+
+  constructor(access: Omit<GatewayMaintenanceOwner, "maintenanceJobs">) {
+    this.operations = {
+      ...access,
+      get closing() {
+        return access.closing;
+      },
+      maintenanceJobs: this.jobs,
+    };
+  }
+
+  run(): Promise<void> {
+    return maintain.call(this.operations);
+  }
 }
 
 const terminal = (status: string) => ["completed", "failed", "cancelled"].includes(status);
@@ -41,7 +60,7 @@ const safeError = (error: unknown): string => (error instanceof Error ? error.me
 
 export async function maintain(this: GatewayMaintenanceOwner): Promise<void> {
   if (this.closing) return;
-  let finishMaintenance!: () => void;
+  let finishMaintenance = () => {};
   const maintenanceJob = new Promise<void>((resolve) => {
     finishMaintenance = resolve;
   });
@@ -140,41 +159,16 @@ export async function maintain(this: GatewayMaintenanceOwner): Promise<void> {
         idleMs = config?.idleMs ?? this.options.settings.idleMs;
       const idle = bindings.filter((binding) => Date.now() - binding.usedAt >= idleMs);
       if (idle.length === bindings.length && Date.now() - (this.adapterUsedAt.get(id) ?? Date.now()) >= idleMs) {
-        await closeAdapter.call(this, id, pending, idle);
+        await this.closeAdapter(id, pending, idle);
       } else
         for (const binding of idle) {
           if (busy()) break;
-          await adapter.release?.(binding.conversationId!);
+          if (binding.conversationId === undefined) throw new Error("Cannot release an unopened Agent conversation");
+          await adapter.release?.(binding.conversationId);
         }
     }
   } finally {
     finishMaintenance();
     this.maintenanceJobs.delete(maintenanceJob);
   }
-}
-
-export function closeAdapter(
-  this: GatewayMaintenanceOwner,
-  id: string,
-  pending: Promise<GatewayAgentAdapter>,
-  bindings: GatewayBinding[] = [],
-): Promise<void> {
-  const current = this.adapterClosings.get(id);
-  if (current) return current;
-  let close!: Promise<void>;
-  close = (async () => {
-    try {
-      const adapter = await pending;
-      for (const binding of bindings) await adapter.release?.(binding.conversationId!);
-      await (await this.pluginHost()).get(agentAdapterRegistryService).release(id);
-      if (this.adapters.get(id) === pending) this.adapters.delete(id);
-      this.adapterStates.delete(id);
-      this.adapterUsedAt.delete(id);
-    } finally {
-      if (this.adapterClosings.get(id) === close) this.adapterClosings.delete(id);
-      this.changed();
-    }
-  })();
-  this.adapterClosings.set(id, close);
-  return close;
 }

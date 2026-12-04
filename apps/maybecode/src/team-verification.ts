@@ -18,38 +18,10 @@ import {
 } from "./team-check-spec.js";
 import { hash, message, noFollow, readWorkspaceFile, runCommand, workspaceFingerprint } from "./team-check-runner.js";
 import { createTeamVerificationTools } from "./team-verification-tools.js";
-import {
-  maxJournalBytes,
-  readJournal,
-  sameIdentity,
-  type Identity,
-  type JournalEvent,
-} from "./team-verification-journal.js";
+import { maxJournalBytes, readJournal, sameIdentity, type JournalEvent } from "./team-verification-journal.js";
+import type { Identity, StoredTeamReport, TeamCheckResult } from "./team-verification-types.js";
 
-export interface StoredTeamReport extends Identity {
-  readonly commandId: string;
-  readonly report: TeamReport;
-  readonly workspaceFingerprint: string;
-  readonly evidence: readonly {
-    readonly path: string;
-    readonly startLine: number;
-    readonly endLine: number;
-    readonly sha256?: string;
-    readonly valid: boolean;
-    readonly detail?: string;
-  }[];
-}
-export interface TeamCheckResult extends Identity {
-  readonly commandId: string;
-  readonly spec: TeamCheckSpec;
-  readonly workspaceFingerprint: string;
-  readonly afterFingerprint?: string;
-  readonly status: "pending" | "passed" | "failed" | "unknown" | "cancelled";
-  readonly detail?: string;
-  readonly exitCode?: number;
-  readonly output?: string;
-  readonly reconciliation?: string;
-}
+export type { StoredTeamReport, TeamCheckResult } from "./team-verification-types.js";
 export interface TeamVerificationSnapshot {
   readonly reports: readonly StoredTeamReport[];
   readonly checks: readonly TeamCheckResult[];
@@ -121,12 +93,10 @@ export class TeamVerificationStore {
         store.apply(entry.event);
         store.sequence = entry.sequence;
       }
-      if (
-        entries.length &&
-        !isDeepStrictEqual((entries[0]!.event as { checks: readonly TeamCheckSpec[] }).checks, checks)
-      )
+      const first = entries[0];
+      if (first && !isDeepStrictEqual((first.event as { checks: readonly TeamCheckSpec[] }).checks, checks))
         throw new Error("Verification checks changed on resume");
-      if (!entries.length) await store.append({ type: "config", checks });
+      if (!first) await store.append({ type: "config", checks });
       // No command, test, or other effect is replayed during recovery.
       for (const result of store.results.values())
         if (result.status === "pending") {

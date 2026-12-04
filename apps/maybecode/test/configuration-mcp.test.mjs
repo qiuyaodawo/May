@@ -123,7 +123,7 @@ test("adds configured MCP tools and owns the client pool lifecycle", async (t) =
       cwd: await realpath(directory),
     },
   ]);
-  assert.equal((await app.getMcpStatus())[0].state, "connected");
+  assert.equal((await app.mcp.getMcpStatus())[0].state, "connected");
   assert.equal((await executeMaybeCodeSlashCommand("/mcp", app)).type, "mcp.status");
   const observedEvents = [];
   const eventTask = (async () => {

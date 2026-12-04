@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { loadMayConfig, parseMayConfig, resolveProviderConfig } from "@sortedyuan/may/config";
+import { loadMayConfig, parseMayConfig, resolveProviderConfig } from "@sortedyuan/config";
 import { checkOnboardingConnection } from "../../dist/onboarding.js";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { goalGitFixture, waitForGoal } from "../fixtures/goal-git.mjs";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
 import { defaultSubagentConfiguration } from "@sortedyuan/coordination/delegation";
 import { MaybeCodeWorkspace } from "../../dist/workspace.js";
@@ -41,16 +41,16 @@ test(
       await app.close();
       await fixture.cleanup();
     });
-    await app.startGoal(
+    await app.goals.startGoal(
       "Call delegate_tasks exactly once with one independent worker task. The worker owns only role-child.txt and must use write to create it with exactly ROLE_CHILD_GOAL followed by a newline. Include its exact files array and a standalone brief. After the child finishes, read role-child.txt and then call update_goal completed with the file contents as evidence. Do not write the file yourself. Do not use shell.",
       { maxRuns: 2 },
     );
     await waitForGoal(app);
-    const goal = app.application.getGoal();
+    const goal = app.goals.getGoal();
     assert.equal(goal.status, "completed", JSON.stringify(goal));
     assert.ok(roleModels > 0);
     assert.equal(goal.usage.usageComplete, true);
-    const child = app.application.getDelegationState().tasks.find((task) => task.depth === 2);
+    const child = app.delegation.getState().tasks.find((task) => task.depth === 2);
     assert.equal(child.status, "completed");
     const childRunIds = (await fixture.options.store.inspect(child.sessionId))
       .filter((event) => event.type === "run.started")
@@ -71,7 +71,7 @@ test(
     assert.deepEqual(checkpoint.runIds, runIds);
     assert.equal(checkpoint.runId, runIds[1]);
     assert.equal(checkpoint.status, "committed");
-    const point = (await app.getForkPoints(app.sessionId)).find((item) => item.runId === runIds[1]);
+    const point = (await app.git.getForkPoints(app.sessionId)).find((item) => item.runId === runIds[1]);
     assert.equal(point.available, true);
   },
 );
@@ -139,16 +139,14 @@ test(
       await competitor.close();
       await fixture.cleanup();
     });
-    await app.startGoal(
+    await app.goals.startGoal(
       "Call delegate_tasks exactly once with one independent worker task. The worker owns only duration.txt and must first use write to create it with exactly DURATION_GOAL followed by a newline, then call wait_for_goal_timeout exactly once and wait for that required verification process. Include its exact files array and a standalone brief with both operations. Do not perform the worker's operations yourself. Do not use shell.",
       { maxRuns: 2, maxDurationMs: 30_000 },
     );
     const pid = await Promise.race([
       started,
       waitForGoal(app).then(() => {
-        throw new Error(
-          `The Goal stopped before its child process started: ${JSON.stringify(app.application.getGoal())}`,
-        );
+        throw new Error(`The Goal stopped before its child process started: ${JSON.stringify(app.goals.getGoal())}`);
       }),
     ]);
     await assert.rejects(
@@ -156,7 +154,7 @@ test(
       /Git workspace is already in use/u,
     );
     await waitForGoal(app);
-    assert.equal(app.application.getGoal().status, "budget_exhausted", JSON.stringify(app.application.getGoal()));
+    assert.equal(app.goals.getGoal().status, "budget_exhausted", JSON.stringify(app.goals.getGoal()));
     await exited;
     assert.throws(() => process.kill(pid, 0), /ESRCH/u);
     assert.equal(await readFile(join(fixture.workspace, "duration.txt"), "utf8"), "DURATION_GOAL\n");

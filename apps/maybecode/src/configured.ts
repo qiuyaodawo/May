@@ -3,7 +3,7 @@ import { configuredSearchTools, searchStatus } from "./search.js";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { omitUndefined, resolveRunBudget, type Tool } from "@sortedyuan/may/core";
 import { createMcpModelSampler, type McpHostRequestContext, type McpClientPool } from "@sortedyuan/mcp";
 import { mcpHostService, mcpService, type McpPluginOptions } from "@sortedyuan/mcp/plugin";
@@ -23,7 +23,7 @@ import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { FilePermissionRuleStore } from "@sortedyuan/may/permissions/file-store";
 import { userInfo } from "node:os";
 
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
 import { MaybeCodeConfigError } from "./errors.js";
 import type { ConfiguredMaybeCodeDependencies, OpenConfiguredMaybeCodeOptions } from "./configured-options.js";
 import {
@@ -43,17 +43,18 @@ import { createMaybeCodeModel, selectMaybeCodeModel, type SelectedMaybeCodeModel
 import { resolveMaybeCodeInstructionsDirectory } from "./instructions.js";
 import { readMaybeCodeSettings } from "./settings.js";
 import { MaybeCodeWorkspace } from "./workspace.js";
+import type { MaybeCodeController } from "./controller.js";
 import type { MaybeCodeModelConfiguration } from "./workspace.js";
 import { PluginHost, loadPluginModules, type AnyPlugin, type ServiceToken } from "@sortedyuan/may/plugin";
 import { resolveMaybeCodeSkillDirectories } from "./skills.js";
 import { parsePermissionMode } from "./policy.js";
-import type { MaybeCodeSubagentRole } from "@sortedyuan/coordination/delegation/configuration";
+import type { SubagentRole } from "@sortedyuan/coordination/delegation/configuration";
 
 /** @experimental */
 export async function openConfiguredMaybeCode(
   options: OpenConfiguredMaybeCodeOptions = {},
   dependencies: ConfiguredMaybeCodeDependencies = {},
-): Promise<MaybeCodeWorkspace> {
+): Promise<MaybeCodeController> {
   const workspace = await resolveWorkspace(options.workspace ?? process.cwd());
   const loadConfig = dependencies.loadConfig ?? loadMayConfig;
   const config = await loadConfig(omitUndefined({ path: options.configPath }));
@@ -133,7 +134,10 @@ export async function openConfiguredMaybeCode(
   const modelProfiles = pluginModel
     ? []
     : Object.entries(config.models).map(([name, profile]) => {
-        const provider = config.providers[profile.provider]!;
+        const provider = config.providers[profile.provider];
+        if (provider === undefined || !Object.hasOwn(config.providers, profile.provider)) {
+          throw new MaybeCodeConfigError(`Unknown provider "${profile.provider}"`);
+        }
         const reasoningEffort = {
           ...(provider.options ?? {}),
           ...(profile.options ?? {}),
@@ -162,7 +166,7 @@ export async function openConfiguredMaybeCode(
       ? false
       : (options.observability ?? resolveMaybeCodeObservability(config));
   const subagents = resolveMaybeCodeSubagents(options.subagents, settings);
-  const subagentCreateModel = (role: MaybeCodeSubagentRole): MaybeCodeModelConfiguration | undefined =>
+  const subagentCreateModel = (role: SubagentRole): MaybeCodeModelConfiguration | undefined =>
     role.model === undefined
       ? initialModel
       : configureModel(role.model, role.reasoningEffort === undefined ? {} : { reasoningEffort: role.reasoningEffort });
@@ -189,6 +193,7 @@ export async function openConfiguredMaybeCode(
     if (context.owner.workspaceId !== application.workspace || !application.ownsSession(context.owner.sessionId)) {
       throw new Error("MCP host request has no active workspace/Session owner");
     }
+    return application;
   };
 
   const mcpForWorkspace = (nextWorkspace: string): false | McpPluginOptions => {
@@ -220,15 +225,15 @@ export async function openConfiguredMaybeCode(
       enableInteractions: options.mcpInteractions === true,
       hostServices: {
         roots: async (context) => {
-          checkHostOwner(context);
-          return [{ uri: pathToFileURL(application!.workspace).href, name: "MaybeCode workspace" }];
+          const owner = checkHostOwner(context);
+          return [{ uri: pathToFileURL(owner.workspace).href, name: "MaybeCode workspace" }];
         },
         ...(pluginModel
           ? {}
           : {
               sampling: createMcpModelSampler((maxTokens, context) => {
-                checkHostOwner(context);
-                const selection = selectConfiguredModel(application!.application.modelInfo?.profile, {
+                const owner = checkHostOwner(context);
+                const selection = selectConfiguredModel(owner.models.current?.profile, {
                   maxTokens,
                   maxOutputTokens: maxTokens,
                 });

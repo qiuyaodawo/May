@@ -22,6 +22,51 @@ export interface GatewayAdapterOwner {
   changed(): void;
 }
 
+export class GatewayAdapterPool implements GatewayAdapterOwner {
+  readonly adapters = new Map<string, Promise<GatewayAgentAdapter>>();
+  readonly adapterStates = new Map<string, "loading" | "loaded" | "unavailable">();
+  readonly adapterClosings = new Map<string, Promise<void>>();
+  readonly adapterUsedAt = new Map<string, number>();
+  readonly bindingJobs = new Map<string, Promise<GatewayBinding>>();
+
+  constructor(
+    readonly store: GatewayStore,
+    readonly options: { settings: GatewaySettings },
+    readonly pluginHost: () => Promise<PluginHost>,
+    readonly changed: () => void,
+  ) {}
+
+  resolve(id: string): Promise<GatewayAgentAdapter> {
+    return resolveAdapter.call(this, id);
+  }
+
+  binding(session: GatewaySession, agentId: string): Promise<GatewayBinding> {
+    return binding.call(this, session, agentId);
+  }
+
+  close(id: string, pending: Promise<GatewayAgentAdapter>, bindings: readonly GatewayBinding[] = []): Promise<void> {
+    const previous = this.adapterClosings.get(id);
+    if (previous !== undefined) return previous;
+    const close = pending
+      .then(async (adapter) => {
+        for (const binding of bindings) {
+          if (binding.conversationId === undefined) throw new Error("Cannot release an unopened Agent conversation");
+          await adapter.release?.(binding.conversationId);
+        }
+        await (await this.pluginHost()).get(agentAdapterRegistryService).release(id);
+        if (this.adapters.get(id) === pending) this.adapters.delete(id);
+        this.adapterStates.delete(id);
+        this.adapterUsedAt.delete(id);
+      })
+      .finally(() => {
+        if (this.adapterClosings.get(id) === close) this.adapterClosings.delete(id);
+        this.changed();
+      });
+    this.adapterClosings.set(id, close);
+    return close;
+  }
+}
+
 export async function resolveAdapter(this: GatewayAdapterOwner, id: string): Promise<GatewayAgentAdapter> {
   await this.adapterClosings.get(id);
   const config = this.options.settings.agents.find((agent) => agent.id === id);
@@ -69,7 +114,8 @@ async function createBinding(
   const id = `${session.id}:${agentId}`,
     existing = this.store.get<GatewayBinding>("bindings", id);
   if (existing?.status === "ready") return existing;
-  const config = this.options.settings.agents.find((agent) => agent.id === agentId)!;
+  const config = this.options.settings.agents.find((agent) => agent.id === agentId);
+  if (config === undefined) throw new Error(`Agent ${agentId} 未登记。请使用 /agent list 查看可用 Agent。`);
   const record: GatewayBinding = existing ?? {
     id,
     sessionId: session.id,

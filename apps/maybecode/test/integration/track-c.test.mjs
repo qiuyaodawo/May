@@ -29,8 +29,8 @@ test("live MaybeCode drains follow-ups, answers aside, and restores the session 
     const first = "Respond with the word apple and use no tools.";
     const second = "Respond with the word banana and use no tools.";
     const run = await app.submit({ input });
-    app.enqueueFollowUp(first);
-    app.enqueueFollowUp(second);
+    app.followUps.enqueueFollowUp(first);
+    app.followUps.enqueueFollowUp(second);
     await run.result;
     await until(
       t,
@@ -57,7 +57,7 @@ test("live MaybeCode drains follow-ups, answers aside, and restores the session 
     const resumed = await openConfiguredMaybeCode({ ...options, sessionId });
     try {
       assert.equal(resumed.agentMode, "plan");
-      assert.match(resumed.application.instructions.effective, /You are in plan mode/u);
+      assert.match(resumed.instructions.effective, /You are in plan mode/u);
       await executeMaybeCodeSlashCommand("/plan exit", resumed);
       assert.equal(resumed.agentMode, "build");
     } finally {

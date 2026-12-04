@@ -1,5 +1,5 @@
 import { resolve, join } from "node:path";
-import { loadMayConfig, type MayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig, type MayConfig } from "@sortedyuan/config";
 import { omitUndefined } from "@sortedyuan/may/core";
 import { KeyringMcpCredentialStore, McpOAuthManager } from "@sortedyuan/mcp";
 import type { MaybeCodeMcpCommand } from "./args.js";
@@ -12,6 +12,10 @@ export interface MaybeCodeMcpAuthDependencies {
   readonly loadConfig?: (path?: string) => Promise<MayConfig>;
   readonly onAuthorizationUrl?: (url: URL) => void | Promise<void>;
   readonly signal?: AbortSignal;
+}
+
+export function maybeCodeMcpLoginHint(serverId: string): string {
+  return `run maybecode mcp login ${serverId}`;
 }
 
 /** Authentication is available before agent/model startup, even for required endpoints. */
@@ -30,7 +34,9 @@ export async function runMaybeCodeMcpCommand(
   }
   const oauth =
     dependencies.oauth ??
-    new McpOAuthManager(new KeyringMcpCredentialStore(join(getDefaultMaybeCodeDataDirectory(), "mcp-credentials")));
+    new McpOAuthManager(new KeyringMcpCredentialStore(join(getDefaultMaybeCodeDataDirectory(), "mcp-credentials")), {
+      loginHint: maybeCodeMcpLoginHint,
+    });
   switch (command.action) {
     case "login":
       await oauth.login(

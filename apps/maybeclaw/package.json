@@ -21,9 +21,10 @@
     "maybeclaw": "./dist/bin.js"
   },
   "scripts": {
-    "build": "tsc -b && node ../../scripts/write-config-schema.mjs maybeclaw",
+    "build": "tsc -b && node ../../scripts/build-web-assets.mjs --target web-ui --target maybeclaw && node ../../scripts/write-config-schema.mjs maybeclaw",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../scripts/run-node-tests.mjs test/*.test.mjs test/feishu/*.test.mjs test/telegram/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../scripts/run-node-tests.mjs test/*.test.mjs test/feishu/*.test.mjs test/telegram/*.test.mjs",
     "test:browser": "pnpm run build && node ../../scripts/run-node-tests.mjs test/browser/*.test.mjs",
     "test:integration": "pnpm run build && node ../../scripts/run-node-tests.mjs test/integration/*.test.mjs"
   },
@@ -31,6 +32,7 @@
     "@larksuiteoapi/node-sdk": "1.73.3",
     "@node-rs/argon2": "2.2.1",
     "@sortedyuan/coding-tools": "workspace:*",
+    "@sortedyuan/config": "workspace:*",
     "@sortedyuan/coordination": "workspace:*",
     "@sortedyuan/gateway": "workspace:*",
     "@sortedyuan/may": "workspace:*",
@@ -40,8 +42,7 @@
     "@sortedyuan/ui-client": "workspace:*",
     "@sortedyuan/web-ui": "workspace:*",
     "open": "11.0.4",
-    "shell-quote": "^1.10.0",
-    "vscode-jsonrpc": "^9.0.2"
+    "shell-quote": "^1.10.0"
   },
   "devDependencies": {
     "@sortedyuan/test-support": "workspace:*",

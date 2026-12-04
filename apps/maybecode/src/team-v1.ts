@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { open, readFile, stat } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { defineAgent } from "@sortedyuan/may";
 import { createReadTool, createGlobTool, createGrepTool } from "@sortedyuan/coding-tools";
 import { TeamExecutionEnvironments } from "./team-execution.js";
 import { createLspTools } from "@sortedyuan/lsp-tools";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import {
   CoordinationRuntime,
   createApplicationAgent,
@@ -19,14 +19,14 @@ import {
 import { FileCoordinationStore } from "@sortedyuan/coordination/file-store";
 import { resolveRunBudget } from "@sortedyuan/may/core";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { hasErrorCode, withFileAccess } from "@sortedyuan/may/storage";
-import writeFileAtomic from "write-file-atomic";
+import { hasErrorCode, withFileAccess, writeFileDurable } from "@sortedyuan/may/storage";
 import type { MaybeCodeTeamCommand } from "./args.js";
 import { getDefaultMaybeCodeDataDirectory, resolveMaybeCodeRecording } from "./configured-resolvers.js";
 import { readMaybeCodeSettings } from "./settings.js";
 import { MaybeCodeUsageError } from "./errors.js";
 import { createMaybeCodeModel, selectMaybeCodeModel, type SelectedMaybeCodeModel } from "./model.js";
 import { createListTool, type RunMaybeCodeTeamDependencies } from "./team-common.js";
+import { clampTeamOutput, TeamRunnerSupport } from "./team-runner-support.js";
 
 const VERSION = "maybecode-team-v1";
 const RESERVATION_TOKENS = 32_768;
@@ -96,18 +96,7 @@ export async function runLegacyMaybeCodeTeamCommand(
     maxToolCalls: 24,
     maxDurationMs: 180_000,
   });
-  const outputLimit = Math.min(
-    4096,
-    selected.limits?.maxOutputTokens ?? 4096,
-    ...[selected.options.maxTokens, selected.options.maxOutputTokens].filter(
-      (value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0,
-    ),
-  );
-  const selection: SelectedMaybeCodeModel = {
-    ...selected,
-    options: { ...selected.options, maxTokens: outputLimit, maxOutputTokens: outputLimit },
-    limits: { ...selected.limits, maxOutputTokens: outputLimit },
-  };
+  const selection = clampTeamOutput(selected);
   const ledger = await FileSharedBudget.open(join(directory, "budget"), id, {
     maxModelCalls: manifest.maxModelCalls,
     maxTotalTokens: manifest.maxTotalTokens,
@@ -115,47 +104,21 @@ export async function runLegacyMaybeCodeTeamCommand(
   let artifacts: Awaited<ReturnType<typeof FileArtifactStore.open>> | undefined;
   let workspaces: Awaited<ReturnType<typeof TaskWorkspaceManager.open>> | undefined;
   let runtime: CoordinationRuntime | undefined;
-  let relay: Promise<void> | undefined;
-  let cancellationTimer: ReturnType<typeof setInterval> | undefined;
-  let cancelling: Promise<void> | undefined;
-  const backgroundTasks = new Set<Promise<void>>();
-  const backgroundErrors: unknown[] = [];
-  let failBackground!: (error: unknown) => void;
-  const backgroundFailed = new Promise<unknown>((resolve) => {
-    failBackground = resolve;
-  });
-  const trackBackground = (operation: Promise<void>): void => {
-    const task = operation.then(
-      () => {
-        backgroundTasks.delete(task);
-      },
-      (error) => {
-        backgroundTasks.delete(task);
-        backgroundErrors.push(error);
-        failBackground(error);
-        cancel();
-      },
-    );
-    backgroundTasks.add(task);
-  };
-  const cancel = () => {
-    if (runtime && !cancelling) {
-      cancelling = runtime.cancel(`cancel-${id}`);
-      trackBackground(cancelling);
-    }
-  };
+  const runner = new TeamRunnerSupport(id, directory, dependencies.signal);
   try {
-    artifacts = await FileArtifactStore.open(join(directory, "artifacts"), id, {
+    const artifactStore = await FileArtifactStore.open(join(directory, "artifacts"), id, {
       policyVersion: VERSION,
       authorizeRead: () => true,
       maxArtifacts: 32,
       maxArtifactBytes: 262_144,
       maxTotalBytes: 2_097_152,
     });
-    workspaces = await TaskWorkspaceManager.open({
+    artifacts = artifactStore;
+    const workspaceManager = await TaskWorkspaceManager.open({
       sourceDirectory: manifest.workspace,
       directory: join(directory, "workspaces"),
     });
+    workspaces = workspaceManager;
     // No transparent retry wrapper: every physical provider call is metered once.
     const model = ledger.wrapModel((dependencies.createModel ?? createMaybeCodeModel)(selection), {
       reservation: { totalTokens: RESERVATION_TOKENS },
@@ -181,7 +144,7 @@ export async function runLegacyMaybeCodeTeamCommand(
                 createGrepTool({ cwd: workspace, execution: environment }),
                 createListTool(workspace),
                 ...(lsp ? createLspTools(lsp).filter((tool) => tool.workspaceEffect === "read") : []),
-                ...artifacts!.forTask(execution.task.id).tools(),
+                ...artifactStore.forTask(execution.task.id).tools(),
                 ...tools,
               ],
               toolScope: { workspaceId: workspace },
@@ -204,7 +167,7 @@ export async function runLegacyMaybeCodeTeamCommand(
         });
       };
       const publish = async (execution: TaskExecution, output: { readonly text: string }) => {
-        await artifacts!
+        await artifactStore
           .forTask(execution.task.id)
           .publish(`${execution.task.dispatchId}-${execution.task.turn ?? 0}-final`, {
             name: `${execution.task.id.slice(0, 100)}-result.md`,
@@ -215,7 +178,7 @@ export async function runLegacyMaybeCodeTeamCommand(
       return {
         version: VERSION,
         async execute(execution, context) {
-          const isolated = await workspaces!.prepare(execution.task.id);
+          const isolated = await workspaceManager.prepare(execution.task.id);
           const result = await (await adapter(execution, isolated.directory)).execute(execution, context);
           if (!("yielded" in result)) await publish(execution, result);
           return result;
@@ -243,53 +206,12 @@ export async function runLegacyMaybeCodeTeamCommand(
     write(
       `Team ${id}\nModel profile: ${manifest.model}\nMode: read-only, isolated workspaces; shell/MCP/source writes disabled.\nRecords: ${directory}\n`,
     );
-    const statuses = new Map<string, string>();
-    relay = (async () => {
-      for await (const event of runtime!.events) {
-        if (event.type === "state.changed") {
-          for (const task of event.snapshot.tasks) {
-            if (statuses.get(task.id) !== task.status) {
-              statuses.set(task.id, task.status);
-              write(`[${task.id}] ${task.status}\n`);
-            }
-          }
-          await writeStatus(directory, event.snapshot);
-        } else if (
-          event.type === "agent.event" &&
-          event.event.type === "run.event" &&
-          event.event.event.type === "tool.started"
-        ) {
-          write(`[${event.taskId}] tool ${event.event.event.call.name}\n`);
-        } else if (event.type === "runtime.failed") write("Team runtime failed; inspect its local recovery records.\n");
-      }
-    })();
-    trackBackground(relay);
-    const checkCancellation = async () => {
-      const path = join(directory, "cancel.request.json");
-      try {
-        await withFileAccess(path, "shared", () => stat(path));
-        cancel();
-      } catch (error) {
-        if (!hasErrorCode(error, "ENOENT")) {
-          cancel();
-          throw error;
-        }
-      }
-    };
-    dependencies.signal?.addEventListener("abort", cancel, { once: true });
-    await checkCancellation();
-    if (dependencies.signal?.aborted) cancel();
-    cancellationTimer = setInterval(() => {
-      trackBackground(checkCancellation());
-    }, 300);
-    await cancelling;
-    const result = await Promise.race([
-      runtime.wait(),
-      backgroundFailed.then((error) => {
-        throw error;
-      }),
-    ]);
-    await cancelling;
+    runner.attach(runtime, write, {
+      failureMessage: "Team runtime failed; inspect its local recovery records.\n",
+      writeStatus: (snapshot) => writeStatus(directory, snapshot),
+    });
+    await runner.watchRuntimeCancellation();
+    const result = await runner.wait(runtime);
     await writeStatus(directory, result);
     const summary = result.tasks.find((task) => task.id === "summary");
     const complete = result.tasks.every((task) => task.status === "completed");
@@ -304,18 +226,8 @@ export async function runLegacyMaybeCodeTeamCommand(
       );
     return complete ? 0 : 1;
   } finally {
-    if (cancellationTimer) clearInterval(cancellationTimer);
-    dependencies.signal?.removeEventListener("abort", cancel);
     try {
-      const results = await Promise.allSettled([...(runtime ? [runtime.close()] : []), ...(relay ? [relay] : [])]);
-      while (backgroundTasks.size) await Promise.all(backgroundTasks);
-      const failures = [
-        ...new Set([
-          ...backgroundErrors,
-          ...results.flatMap((result) => (result.status === "rejected" ? [result.reason] : [])),
-        ]),
-      ];
-      if (failures.length) throw new AggregateError(failures, "Team background operations failed");
+      await runner.close(runtime);
     } finally {
       await Promise.all([workspaces?.close(), artifacts?.close(), ledger.close(), executionEnvironments.close()]);
     }
@@ -383,10 +295,9 @@ async function writeDurable(path: string, value: unknown): Promise<void> {
 async function writeStatus(directory: string, snapshot: CoordinationSnapshot): Promise<void> {
   const path = join(directory, "status.txt");
   await withFileAccess(path, "exclusive", () =>
-    writeFileAtomic(
+    writeFileDurable(
       path,
       `Revision ${snapshot.revision}\n${snapshot.tasks.map((task) => `${task.id}: ${task.status}`).join("\n")}\n`,
-      { mode: 0o600 },
     ),
   );
 }

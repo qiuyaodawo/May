@@ -6,9 +6,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { FileCoordinationStore } from "@sortedyuan/coordination/file-store";
-import { limits } from "../../../packages/coordination/dist/validation.js";
 import { runMaybeCodeTeamCommand } from "../dist/team.js";
 import { selectMaybeCodeModel } from "../dist/model.js";
 import { parseTeamPlan } from "../dist/team-plan.js";
@@ -91,7 +90,20 @@ async function fixture(t, version, { writeManifest = true } = {}) {
         id,
         revision: 1,
         policyVersion,
-        limits: limits(),
+        limits: {
+          maxConcurrent: 1,
+          maxTasks: 1,
+          maxOutputBytes: 1024,
+          maxInputBytes: 1024,
+          maxDepth: 1,
+          maxTaskTurns: 1,
+          maxMessages: 1,
+          maxMessageBytes: 1024,
+          maxHandoffs: 1,
+          maxHandoffBytes: 1024,
+          maxAttempts: 1,
+          maxGraphChanges: 1,
+        },
         commands: {},
         tasks: [
           {

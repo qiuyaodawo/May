@@ -11,10 +11,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { MaybeCodeWorkspace } from "../../dist/workspace.js";
 
 const artifacts = join(testOutputRoot, "maybecode", "lazy-git-request");
@@ -69,7 +69,7 @@ test("real read-only and denied requests leave an unmanaged workspace uninitiali
       check.tool.name === "read" || (!denyWrites && check.tool.name !== "shell") ? "allow" : "deny",
   });
   try {
-    assert.equal((await app.getWorkspaceGit()).commit, undefined);
+    assert.equal((await app.git.getWorkspaceGit()).commit, undefined);
     assert.equal(existsSync(join(f.workspace, ".git")), false);
     const run = await app.submit({
       input: "Read source.txt using read and reply with its exact contents. Do not modify any file.",
@@ -100,7 +100,7 @@ test("real read-only and denied requests leave an unmanaged workspace uninitiali
   });
   try {
     assert.equal(resumed.sessionId, app.sessionId);
-    await resumed.getWorkspaceGit();
+    await resumed.git.getWorkspaceGit();
     assert.equal(existsSync(join(f.workspace, ".git")), false);
     assert.equal(existsSync(join(f.directory, "records")), false);
   } finally {
@@ -135,8 +135,8 @@ test("filesystem-root startup and status polling preserve Git and checkpoint fil
         },
       },
     });
-    await app.getWorkspaceGit();
-    await app.getWorkspaceGit();
+    await app.git.getWorkspaceGit();
+    await app.git.getWorkspaceGit();
     assert.equal(app.workspace, workspace);
     assert.equal(existsSync(dataRoot), false);
     t.diagnostic(`Root startup and two status reads: ${Math.round(performance.now() - started)} ms`);
@@ -161,18 +161,18 @@ test("real delegated and Goal writes use lazy request checkpoints with autoCommi
       })
     ).result;
     assert.equal(await readFile(join(f.workspace, "child.txt"), "utf8"), "CHILD\n");
-    assert.ok(app.application.listDelegationRequests().length > 0);
+    assert.ok(app.delegation.listRequests().length > 0);
     const manager = await ProjectGitWorkspace.open({ ...f.options.git, workspace: f.workspace });
     assert.equal((await manager.checkpoints(app.sessionId)).filter((value) => value.runId).length, 1);
-    await app.startGoal(
+    await app.goals.startGoal(
       "Use write to create goal.txt containing exactly GOAL followed by a newline, then report completion with update_goal. Do not use shell.",
     );
     const deadline = Date.now() + 120_000;
-    while (["active", "running"].includes(app.application.getGoal()?.status)) {
+    while (["active", "running"].includes(app.goals.getGoal()?.status)) {
       if (Date.now() >= deadline) throw new Error("Goal did not finish before the test deadline");
       await delay(50);
     }
-    assert.equal(app.application.getGoal().status, "completed");
+    assert.equal(app.goals.getGoal().status, "completed");
     assert.equal(await readFile(join(f.workspace, "goal.txt"), "utf8"), "GOAL\n");
     assert.equal((await manager.status()).commit, undefined);
     const lease = await manager.beginRound({ sessionId: "after-goal" });

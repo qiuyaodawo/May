@@ -11,18 +11,26 @@ export function createMaybeCodeWebHost(
   options: Pick<ApplicationUiOptions, "events" | "closeApplication"> & { terminal?: boolean } = {},
 ) {
   const commands = new MaybeCodeWebCommands(app, () => host.changed());
+  const listPermissionRules = app.listPermissionRules?.bind(app);
+  const revokePermissionRule = app.revokePermissionRule?.bind(app);
+  const createPermissionRuleFrom = app.createPermissionRuleFrom?.bind(app);
+  const { git } = app;
+  const workspace = git?.getWorkspaceGit?.bind(git);
+  const forkPoints = git?.getForkPoints?.bind(git);
+  const checkpoints = git?.getCheckpoints?.bind(git);
+  const worktrees = git?.getWorktrees?.bind(git);
   const host = new ApplicationUiHost(app, {
     ...options,
     permissionActor: () => `local:${userInfo().username}`,
-    ...(app.application.persistentRulesEnabled && app.listPermissionRules && app.revokePermissionRule
+    ...(app.persistentRulesEnabled && listPermissionRules && revokePermissionRule
       ? {
           permissionRules: {
-            list: () => app.listPermissionRules!(),
-            revoke: (id: string) => app.revokePermissionRule!(id),
-            ...(app.createPermissionRuleFrom
+            list: listPermissionRules,
+            revoke: revokePermissionRule,
+            ...(createPermissionRuleFrom
               ? {
                   create: (id: string, decision: "allow" | "deny") =>
-                    app.createPermissionRuleFrom!(id, { decision, createdBy: `local:${userInfo().username}` }),
+                    createPermissionRuleFrom(id, { decision, createdBy: `local:${userInfo().username}` }),
                 }
               : {}),
           },
@@ -39,19 +47,18 @@ export function createMaybeCodeWebHost(
       "model.switch",
       "effort.set",
       "permission.set",
-      ...(app.getModelCapabilities && app.modelCapabilitiesAvailable !== false ? ["model.capabilities.refresh"] : []),
-      ...(app.forkSession ? ["session.fork"] : []),
-      ...(app.getChanges ? ["changes.view"] : []),
-      ...(app.getWorktrees ? ["worktree.open", "worktree.delete"] : []),
-      ...(app.previewRestore && app.restoreFiles ? ["changes.restore.preview", "changes.restore.apply"] : []),
+      ...(app.models.getModelCapabilities && app.models.modelCapabilitiesAvailable !== false
+        ? ["model.capabilities.refresh"]
+        : []),
+      ...(git?.forkSession ? ["session.fork"] : []),
+      ...(git?.getChanges ? ["changes.view"] : []),
+      ...(git?.getWorktrees ? ["worktree.open", "worktree.delete"] : []),
+      ...(git?.previewRestore && git.restoreFiles ? ["changes.restore.preview", "changes.restore.apply"] : []),
     ],
-    ...(app.getWorkspaceGit ? { workspace: () => app.getWorkspaceGit!() } : {}),
-    ...(app.getForkPoints ? { forkPoints: (sessionId: string) => app.getForkPoints!(sessionId) } : {}),
-    ...(app.getCheckpoints ? { checkpoints: (sessionId: string) => app.getCheckpoints!(sessionId) } : {}),
-    ...(app.getWorktrees ? { worktrees: () => app.getWorktrees!() } : {}),
+    ...omitUndefined({ workspace, forkPoints, checkpoints, worktrees }),
     contextUsage: async () => {
       try {
-        const inspection = await app.application.inspectContext();
+        const inspection = await app.inspectContext();
         if (!inspection) return undefined;
         const maxTokens = inspection.contextWindowTokens ?? inspection.inputBudgetTokens;
         const percent =
@@ -80,18 +87,18 @@ export function createMaybeCodeWebHost(
       return undefined;
     },
     choices: async () => {
-      const models = await app.listModels();
-      const effort = await app.getReasoningEffort();
+      const models = await app.models.listModels();
+      const firstModel = models[0];
+      const effort = await app.models.getReasoningEffort();
       const resetEffort =
-        models.find((model) => model.name === app.application.modelInfo?.profile)?.reasoningEffort ??
-        effort.defaultEffort;
+        models.find((model) => model.name === app.models.current?.profile)?.reasoningEffort ?? effort.defaultEffort;
       return [
-        ...(models.length
+        ...(firstModel
           ? [
               {
                 command: "model.switch",
                 label: "模型配置",
-                value: app.application.modelInfo?.profile ?? models[0]!.name,
+                value: app.models.current?.profile ?? firstModel.name,
                 options: models.map((m) => ({
                   value: m.name,
                   label: `${m.name}${m.searchStatus ? ` · ${m.searchStatus}` : ""}`,
@@ -133,17 +140,17 @@ export function createMaybeCodeWebHost(
         id: "model",
         title: "模型",
         fields: [
-          { label: "当前模型", value: app.application.modelInfo?.model ?? "未知" },
-          { label: "Provider", value: app.application.modelInfo?.provider ?? "未知" },
-          { label: "搜索", value: app.application.modelInfo?.searchStatus ?? "未知" },
+          { label: "当前模型", value: app.models.current?.model ?? "未知" },
+          { label: "Provider", value: app.models.current?.provider ?? "未知" },
+          { label: "搜索", value: app.models.current?.searchStatus ?? "未知" },
         ],
       },
-      ...(app.getModelCapabilities && app.modelCapabilitiesAvailable !== false
+      ...(app.models.getModelCapabilities && app.models.modelCapabilitiesAvailable !== false
         ? [
             {
               id: "model-capabilities",
               title: "模型能力",
-              fields: capabilityFields(await app.getModelCapabilities()),
+              fields: capabilityFields(await app.models.getModelCapabilities()),
               actions: [{ label: "刷新能力信息", command: "model.capabilities.refresh", args: {} }],
             },
           ]
@@ -158,7 +165,7 @@ export function createMaybeCodeWebHost(
           { label: "处理方式", value: "使用 /recovery 查看证据并记录核查结果。" },
         ],
       },
-      { id: "goal", title: "目标", fields: [{ label: "状态", value: formatGoal(app.application.getGoal()) }] },
+      { id: "goal", title: "目标", fields: [{ label: "状态", value: formatGoal(app.goals.getGoal()) }] },
       ...(options.terminal
         ? [
             {
@@ -193,14 +200,15 @@ function capabilityFields(
   return [
     ...Object.entries(capabilities.fields ?? {})
       .slice(0, 40)
+      .filter((entry): entry is [string, NonNullable<(typeof entry)[1]>] => entry[1] !== undefined)
       .map(([key, field]) => ({
         label: names[key] ?? key,
         value:
-          field!.status === "unknown"
+          field.status === "unknown"
             ? "能力未知"
-            : field!.status === "unsupported"
-              ? `不支持 · ${field!.source}`
-              : `${JSON.stringify(field!.value)} · ${field!.source}`,
+            : field.status === "unsupported"
+              ? `不支持 · ${field.source}`
+              : `${JSON.stringify(field.value)} · ${field.source}`,
       })),
     ...(capabilities.version === undefined ? [] : [{ label: "能力版本", value: capabilities.version }]),
     ...(capabilities.diagnostics?.map((item) => ({
@@ -214,8 +222,8 @@ function capabilityFields(
 function subagentPanel(app: MaybeCodeController): {
   readonly fields: readonly { readonly label: string; readonly value: string }[];
 } {
-  const state = app.application.getDelegationState();
-  const requests = app.application.listDelegationRequests();
+  const state = app.delegation.getState();
+  const requests = app.delegation.listRequests();
   if (state === undefined && requests.length === 0) {
     return { fields: [{ label: "状态", value: "本次会话还没有子 Agent 请求。" }] };
   }

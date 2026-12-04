@@ -43,7 +43,7 @@ export async function consumeEvents(
       if (event.type === "run.event") {
         if (event.event.type === "run.started") {
           view.setStatus("Running");
-          const unread = app.application.agent
+          const unread = app
             .listSteeringInputs()
             .filter((input) => input.status === "delivered" && !displayedSteering.has(input.inputId));
           if (unread.length > 0) {
@@ -73,7 +73,7 @@ export async function consumeEvents(
           }
         }
         if (event.event.type === "input.received") {
-          for (const input of app.application.agent.listSteeringInputs()) {
+          for (const input of app.listSteeringInputs()) {
             if (input.status === "delivered" && input.runId === event.event.runId) displayedSteering.add(input.inputId);
           }
         }
@@ -106,7 +106,7 @@ export async function consumeEvents(
       if (event.type === "delegation.started" || event.type === "delegation.finished") {
         if (event.type === "delegation.started") delegationStatus.clear();
         const label = event.type === "delegation.started" ? "Sub-agent request" : "Sub-agent request finished";
-        if (app.delegationNotifications === true)
+        if (app.delegation.notifications === true)
           store.appendNotice("info", `${label}\n${formatDelegationTree(event.state)}`);
         view.setStatus(event.type === "delegation.started" ? "Delegating" : "Ready");
       } else if (event.type === "delegation.updated") {
@@ -114,7 +114,7 @@ export async function consumeEvents(
         for (const task of delegationOrder(event.state.tasks)) {
           const previous = delegationStatus.get(task.id);
           delegationStatus.set(task.id, task.status);
-          if (app.delegationNotifications !== true || previous === task.status) continue;
+          if (app.delegation.notifications !== true || previous === task.status) continue;
           store.appendNotice(
             ["failed", "cancelled", "recovery-required"].includes(task.status) ? "warning" : "info",
             renderDelegationTask(task),
@@ -132,7 +132,7 @@ export async function consumeEvents(
         trackApproval(
           presentMcpInteraction(
             event.request,
-            app,
+            app.mcp,
             (prompt, signal) => view.requestMcpInput(prompt, signal),
             signal,
           ).catch(() => {

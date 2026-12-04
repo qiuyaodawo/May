@@ -20,7 +20,7 @@ const events = (async () => {
       console.log("PENDING");
   }
 })();
-await app.startGoal(
+await app.goals.startGoal(
   "Read the first 3 lines of README.md and report its first heading through update_goal completed. Do not use shell or modify files.",
   { maxTotalTokens: 20000 },
 );

@@ -1,11 +1,18 @@
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { AgentDefinition, defineAgent } from "@sortedyuan/may";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { omitUndefined } from "@sortedyuan/may/core";
-import { createReadTool, resolveExistingWorkspacePath, resolveWritableWorkspacePath } from "@sortedyuan/coding-tools";
+import {
+  createReadTool,
+  isProtectedRulesPath,
+  permissionMutationPaths,
+  resolveExistingWorkspacePath,
+  resolveWritableWorkspacePath,
+  searchTargetsProtectedRules,
+} from "@sortedyuan/coding-tools";
 import type { PermissionPolicy, PermissionRuleStore } from "@sortedyuan/may/permissions";
 import {
   createBuiltinProviderAdapterRegistry,
@@ -15,7 +22,7 @@ import {
 } from "@sortedyuan/providers";
 import { observabilityService } from "@sortedyuan/observability/plugin";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { loadPluginModules, type AnyPlugin } from "@sortedyuan/may/plugin";
+import { composeDefaultPlugins, loadPluginModules, pluginsProvide, type AnyPlugin } from "@sortedyuan/may/plugin";
 import { createMayAgentAdapter, loadAgentAdapter } from "@sortedyuan/gateway/adapters";
 import { createModelPlugin } from "@sortedyuan/may/services/models";
 import { createPermissionPlugin } from "@sortedyuan/may/services/permissions";
@@ -38,19 +45,14 @@ export async function loadGatewayAdapter(options: MayAdapterOptions): Promise<Ga
     if (!options.definition) {
       const config = await loadMayConfig({ path: options.configPath });
       const plugins = options.plugins ?? (await loadPluginModules(options.agent.plugins ?? [], config.path));
-      if (
-        !plugins.some((plugin) =>
-          plugin.provides?.some(
-            (service) => service.id === services.model.id && service.scope === services.model.scope,
-          ),
-        )
-      )
+      if (!pluginsProvide(plugins, services.model))
         selectProviderModel(config, options.agent.model ? { model: options.agent.model } : {});
       return createMayAdapter({ ...options, plugins });
     }
     return createMayAdapter(options);
   }
-  return loadAgentAdapter({ ...options.agent, module: options.agent.module! }, { ...options });
+  if (options.agent.module === undefined) throw new Error("Agent adapter module is required");
+  return loadAgentAdapter({ ...options.agent, module: options.agent.module }, { ...options });
 }
 
 export function createMayAdapter(options: MayAdapterOptions): GatewayAgentAdapter {
@@ -86,21 +88,10 @@ export function createMayAdapter(options: MayAdapterOptions): GatewayAgentAdapte
             },
           }),
         ];
-        const ids = new Set(selected.map((plugin) => plugin.id));
-        const provided = new Set(
-          selected.flatMap((plugin) => plugin.provides?.map((service) => `${service.scope}:${service.id}`) ?? []),
-        );
         return defineAgent({
           requestRecording: options.agent.requestRecording ?? "required",
           providerBodyRecording: options.agent.providerBodyRecording,
-          plugins: [
-            ...defaults.filter(
-              (plugin) =>
-                !ids.has(plugin.id) &&
-                !plugin.provides?.some((service) => provided.has(`${service.scope}:${service.id}`)),
-            ),
-            ...selected,
-          ],
+          plugins: composeDefaultPlugins(defaults, selected),
           ...omitUndefined({
             permissionRuleStore: options.permissionRuleStore,
             instructions: options.agent.instructions,
@@ -110,19 +101,13 @@ export function createMayAdapter(options: MayAdapterOptions): GatewayAgentAdapte
       }),
   });
   if (options.modelCapabilities !== undefined) return { ...adapter, modelCapabilities: options.modelCapabilities };
-  if (
-    options.definition !== undefined ||
-    options.plugins?.some((plugin) =>
-      plugin.provides?.some((service) => service.id === services.model.id && service.scope === services.model.scope),
-    )
-  )
-    return adapter;
+  if (options.definition !== undefined || pluginsProvide(options.plugins ?? [], services.model)) return adapter;
   return {
     ...adapter,
     modelCapabilities: async (refresh = false) => {
       const config = await loadMayConfig({ path: options.configPath });
       const selected = options.plugins ?? (await loadPluginModules(options.agent.plugins ?? [], config.path));
-      if (selected.some((plugin) => plugin.provides?.some((service) => service.id === services.model.id))) {
+      if (pluginsProvide(selected, services.model)) {
         throw new Error("自定义 Model 插件需要自行提供模型能力查询。");
       }
       return resolver.resolve(selectProviderModel(config, options.agent.model ? { model: options.agent.model } : {}), {
@@ -146,21 +131,27 @@ export function createGatewayPermissionPolicy(
         ? "allow"
         : "ask");
     if (decision === "deny" || options.permissionRuleStore === undefined) return decision;
+    const root = options.agent.readDirectory ?? process.cwd();
+    if (["delete", "move", "apply_patch"].includes(check.tool.name)) {
+      const rules = join(await realpath(options.directory), "permission-rules.json");
+      const targets = permissionMutationPaths(check.tool.name, check.input);
+      for (const path of targets) {
+        const target = await resolveWritableWorkspacePath(root, path);
+        if (isProtectedRulesPath(target.absolute, rules)) return "deny";
+      }
+    }
     if (["read", "write", "edit", "grep", "glob"].includes(check.tool.name)) {
       const inputPath =
         check.input && typeof check.input === "object" && "path" in check.input && typeof check.input.path === "string"
           ? check.input.path
           : undefined;
       if (inputPath !== undefined || check.tool.name === "grep" || check.tool.name === "glob") {
-        const root = options.agent.readDirectory ?? process.cwd();
         const target = await resolveWritableWorkspacePath(root, inputPath ?? ".");
         const protectedPath = join(await realpath(options.directory), "permission-rules.json");
-        const targetLower = target.absolute.replace(/\\/gu, "/").toLowerCase();
-        const protectedLower = protectedPath.replace(/\\/gu, "/").toLowerCase();
         if (
           check.tool.name === "grep" || check.tool.name === "glob"
-            ? gatewaySearchTargetsProtectedRules(check.tool.name, check.input, targetLower, protectedLower)
-            : targetLower === protectedLower || targetLower.startsWith(`${protectedLower}.`)
+            ? searchTargetsProtectedRules(check.tool.name, check.input, target.absolute, protectedPath)
+            : isProtectedRulesPath(target.absolute, protectedPath)
         )
           return "deny";
       }
@@ -211,44 +202,4 @@ export function createGatewayPermissionPolicy(
       },
     };
   };
-}
-
-function gatewaySearchTargetsProtectedRules(
-  toolName: "grep" | "glob",
-  input: unknown,
-  targetLower: string,
-  protectedLower: string,
-): boolean {
-  if (targetLower === protectedLower || targetLower.startsWith(`${protectedLower}.`)) return true;
-  const protectedDir = dirname(protectedLower).replace(/\\/gu, "/");
-  if (targetLower === protectedDir) return true;
-  const prefix = targetLower.endsWith("/") ? targetLower : `${targetLower}/`;
-  if (!protectedLower.startsWith(prefix)) return false;
-  const segments = protectedLower.slice(prefix.length).split("/");
-  const hiddenSegment = segments.find((segment) => segment.startsWith("."));
-  if (hiddenSegment === undefined) return true;
-  const record = input && typeof input === "object" ? (input as Record<string, unknown>) : undefined;
-  if (toolName === "grep") {
-    const globFilter = typeof record?.glob === "string" ? record.glob.replace(/\\/gu, "/").toLowerCase() : undefined;
-    return globFilter !== undefined && (globFilter.includes(hiddenSegment) || globFilter.includes("permission-rules"));
-  }
-  if (record?.includeHidden !== true) return false;
-  const pattern =
-    typeof record.pattern === "string"
-      ? record.pattern
-          .replace(/\\/gu, "/")
-          .toLowerCase()
-          .replace(/^(?:\.\/)+/gu, "")
-      : "";
-  const firstSegment = pattern.split("/")[0] ?? "";
-  if (
-    pattern.includes("/") &&
-    firstSegment !== "" &&
-    firstSegment !== "." &&
-    firstSegment !== ".." &&
-    !/[*?[{!]/u.test(firstSegment) &&
-    firstSegment !== hiddenSegment
-  )
-    return false;
-  return true;
 }

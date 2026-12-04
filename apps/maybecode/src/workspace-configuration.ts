@@ -1,11 +1,11 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { AgentWorkspace } from "@sortedyuan/may";
-import { jsonEqual } from "@sortedyuan/may/core";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { jsonEqual, omitUndefined } from "@sortedyuan/may/core";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { MaybeCodeApplication } from "./application.js";
-import type { MaybeCodeApplicationOptions } from "./application-open.js";
+import type { MaybeCodeApplicationOptions } from "./application-options.js";
 import type { MaybeCodeCompactionSelection } from "./controller.js";
-import type { MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
+import type { MaybeCodeProductEvent, MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
 import { parsePermissionMode } from "./policy.js";
 import {
   assertHistoricalModel,
@@ -13,13 +13,8 @@ import {
   readHistoricalModel,
   withModelConfiguration,
 } from "./model-transition.js";
-import type { MaybeCodeWorkspaceOptions } from "./workspace.js";
-import type {
-  ActiveWorkspaceOptions,
-  BaseWorkspace,
-  MaybeCodeProductEvent,
-  WorkspaceState,
-} from "./workspace-state.js";
+import type { MaybeCodeWorkspaceOptions } from "./workspace-options.js";
+import type { ActiveWorkspaceOptions, BaseWorkspace, WorkspaceState } from "./workspace-state.js";
 
 export async function openWorkspaceConfiguration(
   options: MaybeCodeWorkspaceOptions,
@@ -97,17 +92,15 @@ export async function openWorkspaceConfiguration(
         modelRuntimeOptions:
           state.options.modelRuntimeOptions ?? configuredModelOptions(state.options, state.options.modelInfo?.profile),
       };
-      if (selection.fork) {
+      const fork = selection.fork;
+      if (fork) {
         if (!state.options.store.inspect)
           throw new Error("Historical model selection requires read-only Session inspection");
-        const history = await state.options.store.inspect(selection.fork.sessionId);
+        const history = await state.options.store.inspect(fork.sessionId);
         const event = [...history]
           .reverse()
           .find(
-            (item) =>
-              item.seq <= selection.fork!.positionSeq &&
-              item.type === "state.updated" &&
-              item.key === "maybecode.model",
+            (item) => item.seq <= fork.positionSeq && item.type === "state.updated" && item.key === "maybecode.model",
           );
         if (event?.type === "state.updated") {
           const saved = readHistoricalModel(event.value);
@@ -133,13 +126,15 @@ export async function openWorkspaceConfiguration(
           }
         }
       }
+      const configuredApplication = applicationOptions(nextOptions, state);
       const app = await MaybeCodeApplication.open({
-        ...applicationOptions(nextOptions, state),
-        ...(gitWorkspace ? { gitWorkspace } : {}),
-        ...(selection.fork ? { fork: selection.fork } : {}),
-        ...(selection.metadata ? { sessionMetadata: selection.metadata } : {}),
-        ...(selection.sessionId ? { sessionId: selection.sessionId } : {}),
-        resume: selection.resume,
+        ...configuredApplication,
+        ...omitUndefined({ gitWorkspace }),
+        session: {
+          ...configuredApplication.session,
+          ...omitUndefined({ fork, sessionMetadata: selection.metadata, sessionId: selection.sessionId }),
+          resume: selection.resume,
+        },
       });
       state.options = nextOptions;
       currentApplication = app;
@@ -193,7 +188,52 @@ function applicationOptions(options: ActiveWorkspaceOptions, state: WorkspaceSta
     git: _git,
     configureWorkspace: _configureWorkspace,
     releaseWorkspace: _releaseWorkspace,
-    ...application
+    workspace,
+    dataDirectory,
+    gitWorkspace,
+    onGitCheckpoint,
+    store,
+    fork,
+    sessionMetadata,
+    permissionPolicy,
+    permissionRuleStore,
+    permissionScopeId,
+    permissionModeSource: _permissionModeSource,
+    requestRecording,
+    providerBodyRecording,
+    tracer,
+    traceAttributes,
+    contextFactory,
+    contextBudget,
+    compactionStrategy,
+    autoCompactionStrategies,
+    autoCompactionMode,
+    contextSummarizer,
+    plugins,
+    skills,
+    skillDirectories,
+    goals,
+    subagents,
+    ...runtime
   } = options;
-  return { ...application, permissionModeSource: () => state.options.permissionMode ?? "default" };
+  return {
+    workspace,
+    ...omitUndefined({ dataDirectory, gitWorkspace, onGitCheckpoint }),
+    session: { store, ...omitUndefined({ fork, sessionMetadata }) },
+    runtime,
+    permissions: {
+      ...omitUndefined({ permissionPolicy, permissionRuleStore, permissionScopeId }),
+      permissionModeSource: () => state.options.permissionMode ?? "default",
+    },
+    tracing: omitUndefined({ requestRecording, providerBodyRecording, tracer, traceAttributes }),
+    context: omitUndefined({
+      contextFactory,
+      contextBudget,
+      compactionStrategy,
+      autoCompactionStrategies,
+      autoCompactionMode,
+      contextSummarizer,
+    }),
+    plugins: omitUndefined({ items: plugins, skills, skillDirectories, goals, subagents }),
+  };
 }

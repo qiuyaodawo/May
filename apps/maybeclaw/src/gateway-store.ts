@@ -37,19 +37,23 @@ export class GatewayStore {
     try {
       const path = join(resolved, "gateway.sqlite");
       if (!existsSync(path)) closeSync(openSync(path, "wx", 0o600));
-      database = new DatabaseSync(path);
-      database.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;");
-      const applicationId = Number(database.prepare("PRAGMA application_id").get()!.application_id);
-      const version = Number(database.prepare("PRAGMA user_version").get()!.user_version);
+      const connection = new DatabaseSync(path);
+      database = connection;
+      connection.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;");
+      const identity = connection.prepare("PRAGMA application_id").get();
+      const schema = connection.prepare("PRAGMA user_version").get();
+      if (!identity || !schema) throw new Error("Unable to read Gateway database metadata");
+      const applicationId = Number(identity.application_id);
+      const version = Number(schema.user_version);
       if (applicationId !== 0 && applicationId !== APPLICATION_ID)
         throw new Error("Database belongs to another application");
       if (version > SCHEMA_VERSION) throw new Error("Gateway database requires a newer MaybeClaw version");
       if (version !== 0 && applicationId !== APPLICATION_ID) throw new Error("Invalid Gateway database identity");
-      database.exec("PRAGMA journal_mode = WAL;");
-      const store = new GatewayStore(resolved, database, lock);
+      connection.exec("PRAGMA journal_mode = WAL;");
+      const store = new GatewayStore(resolved, connection, lock);
       if (version === 0)
         store.transaction(() => {
-          database!.exec(`CREATE TABLE records (
+          connection.exec(`CREATE TABLE records (
           collection TEXT NOT NULL,
           record_id TEXT NOT NULL,
           payload TEXT NOT NULL CHECK(json_valid(payload)),

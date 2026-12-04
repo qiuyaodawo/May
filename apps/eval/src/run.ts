@@ -1,7 +1,7 @@
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import writeFileAtomic from "write-file-atomic";
+import { writeFileDurable } from "@sortedyuan/may/storage";
 import {
   EvalRegistry,
   EvalRunner,
@@ -39,9 +39,9 @@ export async function runCli(
     output(CLI_USAGE);
     return 0;
   }
-  const values = command.options;
-  if (command.command === "validate" || command.command === "run") {
-    const suite = await loadSuite(values.suite!);
+  const { command: name, options: values } = command;
+  if (name === "validate" || name === "run") {
+    const suite = await loadSuite(values.suite);
     const store = new FileEvalStore({ directory: resolve(values.output ?? ".eval-results") });
     const runner = new EvalRunner({
       registry: suite.registry,
@@ -49,7 +49,7 @@ export async function runCli(
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     runner.validate(suite.experiment);
-    if (command.command === "validate") {
+    if (name === "validate") {
       output(`Validated ${suite.experiment.id}`);
       return 0;
     }
@@ -66,9 +66,9 @@ export async function runCli(
     );
     return successfulReport(report) ? 0 : 1;
   }
-  if (command.command === "resume") {
-    const suite = await loadSuite(values.suite!);
-    const { store, experimentId, directory } = experimentStore(values.experiment!);
+  if (name === "resume") {
+    const suite = await loadSuite(values.suite);
+    const { store, experimentId, directory } = experimentStore(values.experiment);
     const plan = await store.readPlan(experimentId);
     if (fingerprint(serializableExperiment(suite.experiment)) !== fingerprint(plan.experiment)) {
       throw new Error("Suite configuration differs from the accepted experiment plan");
@@ -83,8 +83,8 @@ export async function runCli(
     output(JSON.stringify({ experimentId, directory, variants: report.variants }));
     return successfulReport(report) ? 0 : 1;
   }
-  if (command.command === "report") {
-    const { store, experimentId, directory } = experimentStore(values.experiment!);
+  if (name === "report") {
+    const { store, experimentId, directory } = experimentStore(values.experiment);
     const report = await exportReport(
       store,
       experimentId,
@@ -93,12 +93,12 @@ export async function runCli(
     output(renderEvalReportMarkdown(report));
     return 0;
   }
-  if (command.command === "grade") {
-    const { store, experimentId, directory } = experimentStore(values.experiment!);
-    const result = (await readJsonFile(values.result!)) as EvaluationResult;
+  if (name === "grade") {
+    const { store, experimentId, directory } = experimentStore(values.experiment);
+    const result = (await readJsonFile(values.result)) as EvaluationResult;
     const suite = values.suite === undefined ? undefined : await loadSuite(values.suite);
     const runner = new EvalRunner({ registry: new EvalRegistry(), store });
-    const state = await runner.grade(experimentId, values.trial!, values.evaluator!, result, suite?.experiment);
+    const state = await runner.grade(experimentId, values.trial, values.evaluator, result, suite?.experiment);
     await exportReport(store, experimentId, directory);
     output(
       JSON.stringify({
@@ -110,8 +110,8 @@ export async function runCli(
     );
     return state.taskVerdict === "passed" && !state.awaitingReview ? 0 : 1;
   }
-  const baselineLocation = experimentStore(values.baseline!);
-  const candidateLocation = experimentStore(values.candidate!);
+  const baselineLocation = experimentStore(values.baseline);
+  const candidateLocation = experimentStore(values.candidate);
   const baseline = await readReport(baselineLocation.store, baselineLocation.experimentId);
   const candidate = await readReport(candidateLocation.store, candidateLocation.experimentId);
   const thresholds = values.thresholds === undefined ? {} : await readThresholds(values.thresholds);
@@ -121,9 +121,10 @@ export async function runCli(
   });
   const release = await candidateLocation.store.acquire(candidateLocation.experimentId);
   try {
-    await writeFileAtomic(
+    await writeFileDurable(
       join(candidateLocation.directory, "comparison.json"),
       `${JSON.stringify(comparison, null, 2)}\n`,
+      { preserveMode: true, mode: 0o666 },
     );
   } finally {
     await release();
@@ -159,8 +160,14 @@ async function exportReport(store: FileEvalStore, experimentId: string, director
   try {
     const report = await readReport(store, experimentId);
     await mkdir(directory, { recursive: true });
-    await writeFileAtomic(join(directory, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-    await writeFileAtomic(join(directory, "report.md"), `${renderEvalReportMarkdown(report)}\n`);
+    await writeFileDurable(join(directory, "report.json"), `${JSON.stringify(report, null, 2)}\n`, {
+      preserveMode: true,
+      mode: 0o666,
+    });
+    await writeFileDurable(join(directory, "report.md"), `${renderEvalReportMarkdown(report)}\n`, {
+      preserveMode: true,
+      mode: 0o666,
+    });
     return report;
   } finally {
     await release();

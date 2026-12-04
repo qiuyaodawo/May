@@ -1,5 +1,5 @@
 import type { TranscriptStore } from "@sortedyuan/tui/transcript";
-import type { SessionSummary } from "@sortedyuan/may/session/catalog";
+import type { SessionSummary } from "@sortedyuan/may/session";
 import type { MaybeCodeController, MaybeCodeModelProfile, MaybeCodeReasoningEffortState } from "../controller.js";
 import {
   formatMaybeCodeMcpStatus,
@@ -108,21 +108,26 @@ async function presentCommandResult(
     case "fork.selection.requested": {
       const selection = await view.requestForkSelection(result.points, app.sessionId);
       if (selection) {
-        if (!app.forkSession) throw new Error("Session 分支能力不可用。");
-        const id = await app.forkSession(selection.pointId, selection.mode);
+        if (!app.git?.forkSession) throw new Error("Session 分支能力不可用。");
+        const id = await app.git.forkSession(selection.pointId, selection.mode);
         store.appendNotice("info", `Session 分支已创建：${id}`);
-        if (app.getWorkspaceGit) view.setWorkspaceGit(await app.getWorkspaceGit());
+        if (app.git.getWorkspaceGit) view.setWorkspaceGit(await app.git.getWorkspaceGit());
       }
       break;
     }
-    case "changes.selection.requested":
+    case "changes.selection.requested": {
+      const { runId } = result.diff;
+      const git = app.git;
+      const previewRestore = git?.previewRestore?.bind(git);
+      const restoreFiles = git?.restoreFiles?.bind(git);
       await view.requestChanges(result.diff, {
-        ...(result.diff.runId && app.previewRestore
-          ? { onRestore: async (path: string) => (await app.previewRestore!(result.diff.runId!, [path])).diff }
+        ...(runId && previewRestore
+          ? { onRestore: async (path: string) => (await previewRestore(runId, [path])).diff }
           : {}),
-        ...(app.restoreFiles ? { onApply: (previewId: string) => app.restoreFiles!(previewId) } : {}),
+        ...(restoreFiles ? { onApply: restoreFiles } : {}),
       });
       break;
+    }
     case "worktrees.display":
       store.appendNotice(
         "info",
@@ -177,7 +182,7 @@ async function runEffortDialog(
   const effort = await view.requestReasoningEffortSelection(state);
   if (effort === undefined) return;
   try {
-    const changed = await app.setReasoningEffort(effort === "default" ? undefined : effort);
+    const changed = await app.models.setReasoningEffort(effort === "default" ? undefined : effort);
     view.setModel(modelLabel(app, changed));
     store.appendNotice("info", reasoningEffortChanged(changed));
   } catch (error) {
@@ -193,19 +198,19 @@ async function runModelDialog(
 ): Promise<void> {
   let models = initialModels;
   while (true) {
-    const action = await view.requestModelAction(models, app.application.modelInfo?.profile);
+    const action = await view.requestModelAction(models, app.models.current?.profile);
     if (action === undefined) return;
     try {
       if (action.type === "switch") {
-        await app.switchModel(action.profile);
+        await app.models.switchModel(action.profile);
         await refreshModelLabel(view, app);
         return;
       }
-      await app.setDefaultModel(action.profile);
-      models = await app.listModels();
+      await app.models.setDefaultModel(action.profile);
+      models = await app.models.listModels();
     } catch (error) {
       store.appendNotice("error", errorMessage(error));
-      models = await app.listModels();
+      models = await app.models.listModels();
     }
   }
 }

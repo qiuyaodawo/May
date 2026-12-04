@@ -1,9 +1,8 @@
 import { mkdir, open, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { loadMayConfig, type MayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig, type MayConfig } from "@sortedyuan/config";
 import { resolveRunBudget, type RunBudget } from "@sortedyuan/may/core";
-import { withFileAccess } from "@sortedyuan/may/storage";
-import writeFileAtomic from "write-file-atomic";
+import { withFileAccess, writeFileDurable } from "@sortedyuan/may/storage";
 import type { MaybeCodeTeamCommand } from "./args.js";
 import { readMaybeCodeSettings, type MaybeCodeSettings } from "./settings.js";
 import { selectMaybeCodeModel, type SelectedMaybeCodeModel } from "./model.js";
@@ -58,11 +57,8 @@ export async function createTeamManifest(
   const config = await (dependencies.loadConfig ?? loadMayConfig)(
     command.configPath ? { path: command.configPath } : {},
   );
-  const fallback =
-    command.model ??
-    (Object.values(plan.roles).every((role) => role.model !== undefined)
-      ? Object.values(plan.roles)[0]!.model
-      : undefined);
+  const roles = Object.values(plan.roles);
+  const fallback = command.model ?? (roles.every((role) => role.model !== undefined) ? roles[0]?.model : undefined);
   const defaultModel = selectMaybeCodeModel(config, fallback ? { model: fallback } : {});
   const roleModels: Record<string, Manifest["roleModels"][string]> = {};
   for (const [name, role] of Object.entries(plan.roles)) {
@@ -155,7 +151,7 @@ function validateManifest(value: Manifest, id: string): void {
 export async function writeJson(path: string, value: unknown, exclusive = false): Promise<void> {
   const contents = `${JSON.stringify(value, null, 2)}\n`;
   await withFileAccess(path, "exclusive", async () => {
-    if (!exclusive) return writeFileAtomic(path, contents, { mode: 0o600 });
+    if (!exclusive) return writeFileDurable(path, contents);
     const file = await open(path, "wx", 0o600);
     try {
       await file.writeFile(contents);

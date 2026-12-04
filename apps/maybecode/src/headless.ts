@@ -1,5 +1,5 @@
 import { omitUndefined, serializeError, type MayEvent } from "@sortedyuan/may/core";
-import { MayConfigError } from "@sortedyuan/may/config";
+import { MayConfigError } from "@sortedyuan/config";
 import type { OpenConfiguredMaybeCodeOptions } from "./configured-options.js";
 import type { MaybeCodeController } from "./controller.js";
 import { MaybeCodeConfigError, MaybeCodeUsageError } from "./errors.js";

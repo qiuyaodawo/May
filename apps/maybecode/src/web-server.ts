@@ -8,15 +8,20 @@ export async function startMaybeCodeWebServer(
   host: ApplicationUiHost,
   options: { token: string; port?: number; browserLogin?: boolean; exit?: () => void },
 ) {
-  const rawExtension = await readFile(
-    new URL("./web-extension.js", import.meta.resolve("@sortedyuan/maybecode")),
+  const extensionModule = await readFile(
+    new URL("./browser/web-extension.js", import.meta.resolve("@sortedyuan/maybecode")),
     "utf8",
   );
-  const extensionModule = rawExtension
-    .replaceAll('from "@sortedyuan/web-ui"', 'from "/webui/index.js"')
-    .replaceAll("from '@sortedyuan/web-ui'", 'from "/webui/index.js"');
   const assets = new Map(
-    await webUiAssets("MaybeCode", "session", omitUndefined({ extensionModule, browserLogin: options.browserLogin })),
+    await webUiAssets(
+      "MaybeCode",
+      "session",
+      omitUndefined({
+        extensionModule,
+        browserLogin: options.browserLogin,
+        brand: { name: "MaybeCode" },
+      }),
+    ),
   );
   return startUiServer({ host, assets, ...options, close: () => host.close() });
 }

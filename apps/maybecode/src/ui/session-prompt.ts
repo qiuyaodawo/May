@@ -13,9 +13,9 @@ import {
   type PointerEvent,
   type EditorOptions,
 } from "@sortedyuan/tui";
-import type { SessionSummary } from "@sortedyuan/may/session/catalog";
+import type { SessionSummary } from "@sortedyuan/may/session";
 import { createMaybeCodeKeymap, type MaybeCodeKeymapOptions } from "../keymap.js";
-import type { SessionDialogAction } from "./terminal-view.js";
+import type { SessionDialogAction } from "./dialog-actions.js";
 import { promptShortcut } from "./terminal-prompts.js";
 
 type SessionMode = "browse" | "search" | "rename" | "delete";

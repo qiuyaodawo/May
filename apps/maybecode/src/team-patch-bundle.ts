@@ -72,7 +72,8 @@ export function bundleFrom(snapshot: WorkspacePatchSnapshot): TeamPatchBundle {
     const alias = process.platform === "win32" || process.platform === "darwin" ? path.toLowerCase() : path;
     if (aliases.has(alias) && aliases.get(alias) !== path) throw new Error("Patch contains filesystem path aliases");
     aliases.set(alias, path);
-    if (candidates.length === 1) files.push(candidates[0]!);
+    const [first] = candidates;
+    if (first && candidates.length === 1) files.push(first);
     else conflicts.push({ path, candidates });
   }
   const body = { ...payload, files, conflicts };
@@ -153,7 +154,7 @@ function fileDiff(file: TeamPatchFile): string {
     ["+", next, file.afterText],
   ] as const) {
     for (const line of entries) rendered.push(`${prefix}${line}`);
-    if (entries.length && !text!.endsWith("\n")) rendered.push("\\ No newline at end of file");
+    if (entries.length && text !== undefined && !text.endsWith("\n")) rendered.push("\\ No newline at end of file");
   }
   return rendered.join("\n");
 }

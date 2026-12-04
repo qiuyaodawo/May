@@ -1,7 +1,6 @@
 import type { AgentApplicationEvent } from "@sortedyuan/may";
 import type { ChannelDeliveryReceipt, ChannelInput } from "./channel-store.js";
 import { inboxId, validateChannelInput } from "./channel-store.js";
-import type { GatewayReceipt } from "./gateway.js";
 import type { GatewayStore } from "./gateway-store.js";
 import {
   actorKey,
@@ -10,6 +9,7 @@ import {
   type GatewayDelivery,
   type GatewayEntry,
   type GatewayMessage,
+  type GatewayReceipt,
   type GatewaySession,
 } from "./gateway-types.js";
 
@@ -117,7 +117,8 @@ export class GatewayRepository implements GatewayChannelRepository {
     input: ChannelInput,
     recordChange: (input: ChannelInput, state: PendingInput["state"], sessionId?: string) => void,
   ): void {
-    if (!input.messageId || (input.eventType !== "edit" && input.eventType !== "delete"))
+    const { messageId } = input;
+    if (!messageId || (input.eventType !== "edit" && input.eventType !== "delete"))
       throw new Error("平台消息变更需要原消息 ID。");
     validateChannelInput(input);
     this.store.transaction(() => {
@@ -144,11 +145,7 @@ export class GatewayRepository implements GatewayChannelRepository {
               : {}),
           } satisfies PendingInput);
         }
-        recordChange(
-          input,
-          original.state,
-          original.sessionId ?? this.platformMessage(input, input.messageId!)?.sessionId,
-        );
+        recordChange(input, original.state, original.sessionId ?? this.platformMessage(input, messageId)?.sessionId);
       }
       const id = inboxId(input);
       this.store.put("inbox", id, { id, input, fingerprint: digest(input), state: "done" } satisfies PendingInput);
@@ -303,8 +300,8 @@ export class GatewayRepository implements GatewayChannelRepository {
         const entry = "entry" in current ? current.entry : "input" in current ? current.input : undefined;
         if (entry) {
           const message =
-            "messageId" in current && selection === "current"
-              ? this.store.get<GatewayMessage>("messages", current.messageId!)
+            "messageId" in current && current.messageId !== undefined && selection === "current"
+              ? this.store.get<GatewayMessage>("messages", current.messageId)
               : undefined;
           this.registerPlatformMessage(entry, receipt.messageId, {
             sessionId: current.sessionId,

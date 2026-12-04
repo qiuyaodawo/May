@@ -15,7 +15,7 @@ import {
 import type { MaybeCodeApplication } from "./application.js";
 import type { MaybeCodeEvent, MaybeCodeRun } from "./events.js";
 import type { BaseWorkspace } from "./workspace-state.js";
-import type { MaybeCodeWorkspaceOptions } from "./workspace.js";
+import type { MaybeCodeWorkspaceOptions } from "./workspace-options.js";
 
 export interface MaybeCodeWorkspaceMcpHost {
   readonly workspace: () => string;
@@ -79,8 +79,10 @@ export class MaybeCodeWorkspaceMcp {
     // Deliberately bypass the Session transition queue: submitPrepared/Run may
     // be waiting for this answer while holding that queue.
     if (this.host.closed()) return false;
+    const interactions = this.mcp?.interactions;
+    if (interactions === undefined) return false;
     const request = this.getMcpInteractions().find((entry) => entry.id === id);
-    return request === undefined ? false : this.mcp!.interactions!.respond(id, request.owner, response);
+    return request !== undefined && interactions.respond(id, request.owner, response);
   }
 
   private mcpOwner() {
@@ -251,7 +253,8 @@ export class MaybeCodeWorkspaceMcp {
     return this.mcpOperation(async (signal) => {
       const owner = this.mcpOwner();
       const key = JSON.stringify([owner.workspaceId, owner.sessionId, serverId, uri]);
-      if (this.mcpWatches.has(key)) return this.mcpWatches.get(key)!;
+      const existing = this.mcpWatches.get(key);
+      if (existing !== undefined) return existing;
       const watch = await this.mcpMethod("subscribeResource")(serverId, uri, { signal, owner: this.mcpOwner() });
       this.mcpWatches.set(key, watch);
       this.trackMcpRelay(

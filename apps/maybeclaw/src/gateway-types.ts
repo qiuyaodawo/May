@@ -10,6 +10,59 @@ import type {
 } from "@sortedyuan/gateway/adapters";
 export type { GatewayAgentAdapter, GatewayAdapterContext, GatewayCapabilities, GatewayTaskStatus };
 
+export type ApprovalReconcileStatus = "allowed" | "denied" | "expired" | "cancelled";
+
+export interface GatewayInput {
+  requestId: string;
+  sessionId?: string;
+  entry?: GatewayEntry;
+  messageId?: string;
+  replyTo?: string;
+  content?: ContentPart[];
+  steeringInputId?: string;
+}
+
+export interface GatewayReceipt {
+  text: string;
+  sessionId?: string;
+  taskIds?: string[];
+}
+
+export interface GatewayStatus {
+  state: "stopping" | "degraded" | "running";
+  error: string | undefined;
+  agents: {
+    id: string;
+    name: string;
+    enabled: boolean;
+    status: "reconfiguring" | "disabled" | "releasing" | "loading" | "loaded" | "unavailable" | "unloaded";
+  }[];
+  active: number;
+}
+
+export interface GatewayOperations {
+  observe(listener: () => void): () => void;
+  changed(): void;
+  status(): GatewayStatus;
+  canAccess(session: GatewaySession, actor: GatewayActor): boolean;
+  isAdmin(session: GatewaySession, actor: GatewayActor): boolean;
+  sessions(actor: GatewayActor): GatewaySession[];
+  session(id: string, actor: GatewayActor): GatewaySession;
+  messages(id: string, actor: GatewayActor): GatewayMessage[];
+  createSession(
+    actor: GatewayActor,
+    name: string,
+    agents: string[],
+    allowed?: string[],
+    entry?: GatewayEntry,
+  ): GatewaySession;
+  manageSession(session: GatewaySession, actor: GatewayActor, action: string, confirmed?: boolean): Promise<void>;
+  handle(text: string, actor: GatewayActor, input: GatewayInput): Promise<GatewayReceipt>;
+  stop(session: GatewaySession, actor: GatewayActor, agentId?: string, taskId?: string): Promise<void>;
+  resolveApproval(id: string, actor: GatewayActor, decision: ApprovalDecision): Promise<void>;
+  reconcileApproval(id: string, actor: GatewayActor, status: ApprovalReconcileStatus): GatewayApproval;
+}
+
 export type GatewayActor =
   | { kind: "operator"; id: string }
   | {

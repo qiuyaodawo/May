@@ -112,7 +112,8 @@ export interface MaybeCodeKeymapOptions {
 export function createMaybeCodeKeymap(options: MaybeCodeKeymapOptions = {}): Keymap {
   const leader = options.leader ?? "ctrl+g";
   const sequence = parseKeySequence(leader);
-  if (sequence.length !== 1 || (!sequence[0]!.ctrl && !sequence[0]!.alt && !sequence[0]!.meta)) {
+  const [stroke] = sequence;
+  if (sequence.length !== 1 || !stroke || (!stroke.ctrl && !stroke.alt && !stroke.meta)) {
     throw new Error("MaybeCode leader must be one modified key, for example ctrl+g");
   }
   const leaderKey = formatKeySequence(sequence);

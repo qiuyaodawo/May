@@ -129,7 +129,8 @@ export function parseMaybeCodeArgs(args: readonly string[]): MaybeCodeCommand {
   let permissionMode: MaybeCodePermissionMode | undefined;
 
   for (let index = 0; index < args.length; index++) {
-    const argument = args[index]!;
+    const argument = args[index];
+    if (argument === undefined) throw new MaybeCodeUsageError("Expected an argument");
     if (argument === "--help" || argument === "-h") return { type: "help" };
     if (argument === "--yolo" || argument === "--no-yolo") {
       if (permissionMode !== undefined) throw new MaybeCodeUsageError("Specify only one of --yolo or --no-yolo, once");
@@ -211,7 +212,8 @@ function parseTeamCommand(args: readonly string[]): MaybeCodeTeamCommand | Maybe
   if (args.includes("--help") || args.includes("-h")) return { type: "help" };
   const [action, value] = args;
   if (
-    !["run", "resume", "status", "cancel", "verify", "retry", "reconcile", "diff", "apply"].includes(action ?? "") ||
+    action === undefined ||
+    !["run", "resume", "status", "cancel", "verify", "retry", "reconcile", "diff", "apply"].includes(action) ||
     !value?.trim() ||
     value.startsWith("--")
   ) {
@@ -222,7 +224,8 @@ function parseTeamCommand(args: readonly string[]): MaybeCodeTeamCommand | Maybe
   const numbers: Record<string, number> = {};
   let allowChecks: boolean | undefined;
   for (let index = 2; index < args.length; index++) {
-    const option = args[index]!;
+    const option = args[index];
+    if (option === undefined) throw new MaybeCodeUsageError("Expected a team option");
     if (option === "--allow-checks" && action === "run") {
       if (allowChecks) throw new MaybeCodeUsageError("--allow-checks may only be specified once");
       allowChecks = true;
@@ -232,7 +235,7 @@ function parseTeamCommand(args: readonly string[]): MaybeCodeTeamCommand | Maybe
       "--workspace": ["workspace", ["run"]],
       "--config": ["configPath", ["run"]],
       "--model": ["model", ["run"]],
-      "--data-directory": ["dataDirectory", [action!]],
+      "--data-directory": ["dataDirectory", [action]],
       "--preset": ["preset", ["run"]],
       "--plan": ["planPath", ["run"]],
       "--mode": ["mode", ["run"]],
@@ -244,7 +247,7 @@ function parseTeamCommand(args: readonly string[]): MaybeCodeTeamCommand | Maybe
       "--confirm": ["confirm", ["retry", "reconcile", "apply"]],
     };
     const [key, actions] = options[option] ?? [];
-    if (key && actions?.includes(action!)) {
+    if (key && actions?.includes(action)) {
       strings[key] = setOption(option, strings[key], readValue(args, ++index, option));
       continue;
     }
@@ -308,7 +311,8 @@ function parseMcpCommand(args: readonly string[]): MaybeCodeMcpCommand | MaybeCo
   let workspace: string | undefined;
   const scopes: string[] = [];
   for (let i = 2; i < args.length; i++) {
-    const name = args[i]!;
+    const name = args[i];
+    if (name === undefined) throw new MaybeCodeUsageError("Expected an MCP option");
     if (name === "--config") configPath = setOption(name, configPath, readValue(args, ++i, name));
     else if (name === "--workspace") workspace = setOption(name, workspace, readValue(args, ++i, name));
     else if (name === "--scope" && action === "login") scopes.push(readValue(args, ++i, name));

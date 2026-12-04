@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseMayConfig } from "@sortedyuan/may/config";
+import { parseMayConfig } from "@sortedyuan/config";
 import { loadPluginModules, PluginHost } from "@sortedyuan/may/plugin";
 import { gatewaySettings } from "../dist/gateway-settings.js";
 

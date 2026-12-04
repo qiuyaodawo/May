@@ -5,9 +5,9 @@ import {
   type GitCheckpoint,
   type GitRoundLease,
   type ProjectGitWorkspace,
-} from "@sortedyuan/may/application/git-workspace";
+} from "@sortedyuan/git-workspace";
 import type { AgentRun } from "@sortedyuan/may";
-import type { GoalRun, GoalRunOutcome } from "@sortedyuan/may/goals";
+import type { GoalRun, GoalRunOutcome } from "@sortedyuan/goals";
 import type { SessionEvent } from "@sortedyuan/may/session";
 import { defineService } from "@sortedyuan/may/plugin";
 
@@ -31,16 +31,17 @@ export class GitRequestController {
   }
 
   readonly beforeToolExecute = async (execution: ToolExecution): Promise<void> => {
-    if (execution.tool.workspaceEffect === "read" || !this.workspace || this.workspace.readOnly) return;
+    const { workspace } = this;
+    if (execution.tool.workspaceEffect === "read" || !workspace || workspace.readOnly) return;
     const request = this.active;
     if (!request) throw new FatalToolExecutionError("A workspace tool requires an active Git request");
     execution.context.signal.throwIfAborted();
     request.preparation ??= (async () => {
-      if (!this.workspace!.autoCommit && !this.workspace!.repository) {
-        await this.workspace!.summary();
+      if (!workspace.autoCommit && !workspace.repository) {
+        await workspace.summary();
         return undefined;
       }
-      return this.workspace!.beginRound({ sessionId: request.sessionId, runId: request.runId });
+      return workspace.beginRound({ sessionId: request.sessionId, runId: request.runId });
     })();
     try {
       await request.preparation;
@@ -94,7 +95,7 @@ export async function startGitRequest<Run extends AgentRun>(
           outcome: value.finishReason === "yielded" ? "failed" : "completed",
           ...identity,
         });
-        const checkpoint = await bindPosition(git!, saved, position);
+        const checkpoint = await bindPosition(git, saved, position);
         changed(checkpoint);
         return value;
       } catch (error) {
@@ -110,7 +111,7 @@ export async function startGitRequest<Run extends AgentRun>(
         if (lease)
           changed(
             await bindPosition(
-              git!,
+              git,
               await lease.complete({
                 outcome: error instanceof RunCancelledError ? "cancelled" : "failed",
                 ...(await checkpointIdentity(run.id, mainRunIds)),
@@ -173,7 +174,7 @@ export async function startGitGoalRequest<Run extends AgentRun>(
               throw error;
             }
           }
-          changed(await bindPosition(git!, saved, position));
+          changed(await bindPosition(git, saved, position));
         } else if (outcome === "completed" && value?.finishReason === "yielded") await hostCompleted(value.runId);
       } catch (error) {
         if (error instanceof GitCheckpointError) changed(error.checkpoint);
@@ -197,18 +198,21 @@ async function checkpointIdentity(
   read: ((firstRunId: string) => Promise<readonly string[]>) | undefined,
 ): Promise<{ runId: string; runIds: readonly string[] }> {
   const runIds = read ? await read(firstRunId) : [firstRunId];
-  if (!runIds.length || runIds[0] !== firstRunId || new Set(runIds).size !== runIds.length) {
+  const runId = runIds.at(-1);
+  if (runId === undefined || runIds[0] !== firstRunId || new Set(runIds).size !== runIds.length) {
     throw new Error("The request's main Run identities are invalid");
   }
-  return { runId: runIds[runIds.length - 1]!, runIds };
+  return { runId, runIds };
 }
 
 async function bindPosition(
-  git: ProjectGitWorkspace,
+  git: ProjectGitWorkspace | undefined,
   checkpoint: GitCheckpoint,
   position: ((runId: string) => Promise<number | undefined>) | undefined,
 ): Promise<GitCheckpoint> {
   if (!position || !checkpoint.runId) return checkpoint;
   const historyPosition = await position(checkpoint.runId);
-  return historyPosition === undefined ? checkpoint : git.bindCheckpoint(checkpoint.id, historyPosition);
+  if (historyPosition === undefined) return checkpoint;
+  if (git === undefined) throw new Error("Git workspace is unavailable for checkpoint binding");
+  return git.bindCheckpoint(checkpoint.id, historyPosition);
 }

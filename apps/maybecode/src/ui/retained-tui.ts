@@ -52,7 +52,7 @@ export async function runRetainedTerminalUI(
     for (const event of history)
       if (event.type === "tool.completed" && event.content) await images.prepare(event.content);
     store.loadHistory(history);
-    if (app.application.modelInfo?.searchStatus) store.appendNotice("info", app.application.modelInfo.searchStatus);
+    if (app.models.current?.searchStatus) store.appendNotice("info", app.models.current.searchStatus);
     for (const event of history) {
       if (event.type === "input.submitted" && event.inputId) displayedSteering.add(event.inputId);
       if (event.type === "input.steering.delivered")
@@ -152,9 +152,9 @@ export async function runRetainedTerminalUI(
   await refreshModelLabel(view, app);
   await refreshContextUsage();
   const refreshWorkspace = async () => {
-    if (!app.getWorkspaceGit || closing) return;
+    if (!app.git?.getWorkspaceGit || closing) return;
     try {
-      view.setWorkspaceGit(await app.getWorkspaceGit());
+      view.setWorkspaceGit(await app.git.getWorkspaceGit());
     } catch (error) {
       view.setWorkspaceGit({ path: app.workspace, status: "error", autoCommit: false, error: errorMessage(error) });
     }
@@ -162,7 +162,7 @@ export async function runRetainedTerminalUI(
   await refreshWorkspace();
   let refreshingWorkspace = false;
   let workspaceTask: Promise<void> | undefined;
-  const workspaceTimer = app.getWorkspaceGit
+  const workspaceTimer = app.git?.getWorkspaceGit
     ? setInterval(() => {
         if (refreshingWorkspace || closing) return;
         refreshingWorkspace = true;

@@ -103,7 +103,7 @@ test("opens configured MaybeCode with injected model creation", async (t) => {
   );
 
   assert.equal(selected.model, "deepseek-chat");
-  assert.deepEqual(app.application.modelInfo, {
+  assert.deepEqual(app.models.current, {
     profile: "chat",
     provider: "deepseek",
     adapter: "deepseek-chat",
@@ -117,9 +117,9 @@ test("opens configured MaybeCode with injected model creation", async (t) => {
     /\n\n# Project instructions\n\nSource: [^\n]+\n\nproject rules\n\n# Tool use\n\n/u,
   );
   assert.ok(request.messages[0].content[0].text.includes(`Source: ${await realpath(join(directory, "AGENTS.md"))}`));
-  assert.equal(app.application.instructions.system.source.type, "file");
-  assert.equal(app.application.instructions.runtime.source.type, "runtime");
-  assert.equal(app.application.instructions.project.source.type, "file");
+  assert.equal(app.instructions.system.source.type, "file");
+  assert.equal(app.instructions.runtime.source.type, "runtime");
+  assert.equal(app.instructions.project.source.type, "file");
   assert.deepEqual(contextOptions.metadata, { workspace: await realpath(directory) });
   assert.deepEqual(contextOptions.budget, {
     contextWindowTokens: 64000,

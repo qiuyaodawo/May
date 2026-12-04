@@ -1,4 +1,4 @@
-import type { SessionSummary } from "@sortedyuan/may/session/catalog";
+import type { SessionSummary } from "@sortedyuan/may/session";
 import type { MaybeCodeController } from "./controller.js";
 import {
   MAYBECODE_COMPACTION_STRATEGIES,
@@ -47,10 +47,10 @@ export function createMaybeCodeSlashCommandSuggester(
         }));
     }
     if (definition?.name === "/delegations") {
-      const match = /^notifications\s+(\S*)$/u.exec(argumentPrefix);
-      if (match)
+      const prefix = /^notifications\s+(\S*)$/u.exec(argumentPrefix)?.[1];
+      if (prefix !== undefined)
         return ["on", "off", "status"]
-          .filter((value) => value.startsWith(match[1]!))
+          .filter((value) => value.startsWith(prefix))
           .map((value) => ({ value: `${command} notifications ${value}`, label: value }));
       return ["show", "notifications", "tools", "resolve"]
         .filter((value) => value.startsWith(argumentPrefix))
@@ -67,13 +67,13 @@ export function createMaybeCodeSlashCommandSuggester(
         .map((verb) => ({ value: `${command} ${verb}`, label: verb }));
     }
     if (definition?.name === "/skills") {
-      const match = /^(show|use)\s+(\S*)$/u.exec(argumentPrefix);
-      if (match)
-        return controller.application
+      const [, action, skillPrefix] = /^(show|use)\s+(\S*)$/u.exec(argumentPrefix) ?? [];
+      if (action !== undefined && skillPrefix !== undefined)
+        return controller.skills
           .listSkills()
-          .filter((skill) => skill.name.startsWith(match[2]!))
+          .filter((skill) => skill.name.startsWith(skillPrefix))
           .map((skill) => ({
-            value: `${command} ${match[1]} ${skill.name}`,
+            value: `${command} ${action} ${skill.name}`,
             label: skill.name,
             description: skill.description,
           }));
@@ -115,13 +115,12 @@ export function createMaybeCodeSlashCommandSuggester(
     }
 
     if (definition?.name === "/model") {
-      const optionInput = /^(\S+)\s+(\S*)$/u.exec(argumentPrefix);
-      if (optionInput !== null) {
-        const optionPrefix = optionInput[2]!;
+      const [, profile, optionPrefix] = /^(\S+)\s+(\S*)$/u.exec(argumentPrefix) ?? [];
+      if (profile !== undefined && optionPrefix !== undefined) {
         return "--default".startsWith(optionPrefix)
           ? [
               {
-                value: `${command} ${optionInput[1]} --default`,
+                value: `${command} ${profile} --default`,
                 label: "--default",
                 description: "Switch to this profile and make it the default",
               },
@@ -130,13 +129,13 @@ export function createMaybeCodeSlashCommandSuggester(
       }
       if (/\s/u.test(argumentPrefix)) return [];
       const normalized = argumentPrefix.toLowerCase();
-      return (await controller.listModels())
+      return (await controller.models.listModels())
         .filter((model) => model.name.toLowerCase().startsWith(normalized))
         .map((model) => ({
           value: `${command} ${model.name}`,
           label: model.name,
           description:
-            model.name === controller.application.modelInfo?.profile
+            model.name === controller.models.current?.profile
               ? `Current · ${model.provider}/${model.model}`
               : `${model.provider}/${model.model} · ${model.adapter}`,
         }));
@@ -144,7 +143,7 @@ export function createMaybeCodeSlashCommandSuggester(
 
     if (definition?.name === "/effort") {
       if (/\s/u.test(argumentPrefix)) return [];
-      const state = await controller.getReasoningEffort();
+      const state = await controller.models.getReasoningEffort();
       if (state.status !== "known") return [];
       const normalized = argumentPrefix.toLowerCase();
       return reasoningEffortChoices(state)

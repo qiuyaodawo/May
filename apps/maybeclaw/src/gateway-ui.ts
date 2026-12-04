@@ -23,6 +23,15 @@ export class GatewayUiHost implements UiHost {
   readonly hostId = randomUUID();
   private revision = 0;
   private readonly listeners = new Set<() => void>();
+  private readonly durableProjections = new Map<
+    string,
+    {
+      readonly lastEventId: string | undefined;
+      readonly eventCount: number;
+      readonly projection: UiProjection;
+      readonly times: ReadonlyMap<string, number>;
+    }
+  >();
   private readonly unsubscribe: () => void;
   constructor(
     readonly gateway: GatewayController,
@@ -40,6 +49,7 @@ export class GatewayUiHost implements UiHost {
   close(): void {
     this.unsubscribe();
     this.listeners.clear();
+    this.durableProjections.clear();
   }
 
   async snapshot(selectedId?: string, all = false): Promise<UiSnapshot> {
@@ -47,7 +57,7 @@ export class GatewayUiHost implements UiHost {
     const persistentRules = this.gateway.configuration(controlActor).persistentRules;
     const tasks = session ? this.gateway.tasks(controlActor, session.id) : [];
     const approvals = session ? this.gateway.approvals(controlActor, session.id) : [];
-    const blocks = session ? this.blocks(session) : [];
+    const blocks = session ? this.blocks(session, approvals) : [];
     const page = historyPage(this.hostId, selectedId ?? "", blocks);
     const resources = this.resourceList();
     const commands = [
@@ -207,9 +217,11 @@ export class GatewayUiHost implements UiHost {
       }))
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
   }
-  private blocks(session: GatewaySession): UiBlock[] {
-    const times = new Map<string, number>();
-    const messages: UiBlock[] = this.gateway.messages(session.id, controlActor).map((message) => ({
+  private blocks(session: GatewaySession, approvals: ReturnType<GatewayController["approvals"]>): UiBlock[] {
+    const durable = this.durableProjection(session.id);
+    const times = new Map(durable.times);
+    const records = this.gateway.messages(session.id, controlActor);
+    const messages: UiBlock[] = records.map((message) => ({
       id: message.id,
       kind: message.kind,
       text: message.text,
@@ -217,17 +229,10 @@ export class GatewayUiHost implements UiHost {
       title: `${message.agentId ?? (message.actor?.kind === "operator" ? "服务管理员" : message.actor?.kind === "platform" ? actorKey(message.actor) : "MaybeClaw")}${message.taskId ? ` · ${message.taskId.slice(0, 8)}` : ""}`,
       ...(message.taskId ? { runId: message.taskId } : {}),
     }));
-    for (const message of this.gateway.messages(session.id, controlActor)) times.set(message.id, message.createdAt);
-    const projection = new UiProjection(Infinity);
-    for (const item of this.gateway.events(session.id, controlActor)) {
-      projection.event(item.event);
-      if (item.event.type === "run.event" && "call" in item.event.event) {
-        const id = `tool:${item.event.event.runId}:${item.event.event.call.id}`;
-        if (!times.has(id)) times.set(id, item.at);
-      }
-    }
-    messages.push(...[...projection.blocks.values()].filter((block) => block.kind === "tool"));
-    for (const approval of this.gateway.approvals(controlActor, session.id))
+    for (const message of records) times.set(message.id, message.createdAt);
+    messages.push(...[...durable.projection.blocks.values()].filter((block) => block.kind === "tool"));
+    for (const approval of approvals) {
+      times.set(`approval:${approval.id}`, approval.createdAt);
       messages.push({
         id: `approval:${approval.id}`,
         kind: "notice",
@@ -240,17 +245,38 @@ export class GatewayUiHost implements UiHost {
             : (approval.status as "pending" | "allowed" | "denied" | "cancelled"),
         },
       });
-    for (const approval of this.gateway.approvals(controlActor, session.id))
-      times.set(`approval:${approval.id}`, approval.createdAt);
+    }
     return messages.sort((a, b) => (times.get(a.id) ?? 0) - (times.get(b.id) ?? 0));
+  }
+  private durableProjection(sessionId: string) {
+    const events = this.gateway.events(sessionId, controlActor);
+    const lastEventId = events.at(-1)?.id;
+    const cached = this.durableProjections.get(sessionId);
+    if (cached && cached.lastEventId === lastEventId && cached.eventCount === events.length) return cached;
+    const projection = new UiProjection(Infinity);
+    const times = new Map<string, number>();
+    for (const item of events) {
+      projection.event(item.event);
+      if (item.event.type === "run.event" && "call" in item.event.event) {
+        const id = `tool:${item.event.event.runId}:${item.event.event.call.id}`;
+        if (!times.has(id)) times.set(id, item.at);
+      }
+    }
+    const durable = { lastEventId, eventCount: events.length, projection, times };
+    this.durableProjections.delete(sessionId);
+    this.durableProjections.set(sessionId, durable);
+    if (this.durableProjections.size > 8) {
+      const oldest = this.durableProjections.keys().next();
+      if (!oldest.done) this.durableProjections.delete(oldest.value);
+    }
+    return durable;
   }
   async media(selectedId: string, id: string) {
     for (const message of this.gateway.messages(selectedId, controlActor))
       for (const part of message.content ?? []) {
         if (part.type === "image" && imageAttachment(part.source).id === id) return readEmbeddedImage(part.source);
       }
-    const projection = new UiProjection(Infinity);
-    for (const item of this.gateway.events(selectedId, controlActor)) projection.event(item.event);
+    const { projection } = this.durableProjection(selectedId);
     const source = projection.mediaSources.get(id);
     if (!source) throw new UiError(404, "图片不属于当前会话。");
     return readEmbeddedImage(source);

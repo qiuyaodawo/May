@@ -6,13 +6,13 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { MaybeCodeApplication } from "../../dist/application.js";
-import { applicationServices } from "../../../../packages/may/dist/application/index.js";
-import { loadMayConfig } from "../../../../packages/may/dist/config/index.js";
-import { RunCancelledError, runtimeHooks } from "../../../../packages/may/dist/core/index.js";
-import { definePlugin } from "../../../../packages/may/dist/plugin/index.js";
-import { createBuiltinProviderModel, selectProviderModel } from "../../../../packages/providers/dist/index.js";
-import { InMemorySessionStore } from "../../../../packages/may/dist/session/index.js";
-import { SkillRegistry } from "../../../../packages/may/dist/skills/index.js";
+import { applicationServices } from "@sortedyuan/may/application";
+import { loadMayConfig } from "@sortedyuan/config";
+import { RunCancelledError, runtimeHooks } from "@sortedyuan/may/core";
+import { definePlugin } from "@sortedyuan/may/plugin";
+import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
+import { InMemorySessionStore } from "@sortedyuan/may/session";
+import { SkillRegistry } from "@sortedyuan/may/skills";
 
 async function workspaceFor(t) {
   const parent = join(testOutputRoot, "maybecode", "instructions");
@@ -38,25 +38,27 @@ test("startup ancestor rules reach the actual request and refresh after input", 
   const requests = [];
   application = await MaybeCodeApplication.open({
     workspace,
-    model: await configuredModel(),
-    store: new InMemorySessionStore(),
-    goals: false,
-    subagents: false,
-    skills: false,
-    plugins: [
-      definePlugin({
-        id: "verification.startup-rules",
-        version: "1.0.0",
-        requiresHooks: [runtimeHooks.modelBefore],
-        setup(context) {
-          context.on(runtimeHooks.modelBefore, (request) => {
-            requests.push(request);
-            application.cancel("Startup rule verification before provider dispatch");
-            return request;
-          });
-        },
-      }),
-    ],
+    session: { store: new InMemorySessionStore() },
+    runtime: { model: await configuredModel() },
+    plugins: {
+      goals: false,
+      subagents: false,
+      skills: false,
+      items: [
+        definePlugin({
+          id: "verification.startup-rules",
+          version: "1.0.0",
+          requiresHooks: [runtimeHooks.modelBefore],
+          setup(context) {
+            context.on(runtimeHooks.modelBefore, (request) => {
+              requests.push(request);
+              application.cancel("Startup rule verification before provider dispatch");
+              return request;
+            });
+          },
+        }),
+      ],
+    },
   });
   t.after(() => application.close());
   assert.equal(application.workspace, workspace);
@@ -102,27 +104,29 @@ test(
     const requests = [];
     application = await MaybeCodeApplication.open({
       workspace,
-      model: await configuredModel(),
-      store: new InMemorySessionStore(),
-      goals: false,
-      subagents: false,
-      autoCompactionMode: "history-reference",
-      skills: await SkillRegistry.discover([skillsDirectory]),
-      permissionModeSource: () => permissionMode,
-      plugins: [
-        definePlugin({
-          id: "verification.prompt-context",
-          version: "1.0.0",
-          requiresHooks: [runtimeHooks.modelBefore],
-          setup(context) {
-            context.on(runtimeHooks.modelBefore, (request) => {
-              requests.push(request);
-              application.cancel("Instruction verification before provider dispatch");
-              return request;
-            });
-          },
-        }),
-      ],
+      session: { store: new InMemorySessionStore() },
+      runtime: { model: await configuredModel() },
+      context: { autoCompactionMode: "history-reference" },
+      permissions: { permissionModeSource: () => permissionMode },
+      plugins: {
+        goals: false,
+        subagents: false,
+        skills: await SkillRegistry.discover([skillsDirectory]),
+        items: [
+          definePlugin({
+            id: "verification.prompt-context",
+            version: "1.0.0",
+            requiresHooks: [runtimeHooks.modelBefore],
+            setup(context) {
+              context.on(runtimeHooks.modelBefore, (request) => {
+                requests.push(request);
+                application.cancel("Instruction verification before provider dispatch");
+                return request;
+              });
+            },
+          }),
+        ],
+      },
     });
     t.after(() => application.close());
     await writeFile(join(workspace, "AGENTS.md"), "Read the current project guidance.");
@@ -177,25 +181,27 @@ test(
     const instructions = [];
     application = await MaybeCodeApplication.open({
       workspace,
-      model: await configuredModel(),
-      store: new InMemorySessionStore(),
-      goals: false,
-      skills: false,
-      permissionPolicy: () => "allow",
-      subagents: { dataDirectory: join(workspace, "delegation") },
-      plugins: [
-        definePlugin({
-          id: "verification.prompt-observation",
-          version: "1.0.0",
-          requiresHooks: [runtimeHooks.modelBefore],
-          setup(context) {
-            context.on(runtimeHooks.modelBefore, (request) => {
-              instructions.push(request.messages[0].content[0].text);
-              return request;
-            });
-          },
-        }),
-      ],
+      session: { store: new InMemorySessionStore() },
+      runtime: { model: await configuredModel() },
+      permissions: { permissionPolicy: () => "allow" },
+      plugins: {
+        goals: false,
+        skills: false,
+        subagents: { dataDirectory: join(workspace, "delegation") },
+        items: [
+          definePlugin({
+            id: "verification.prompt-observation",
+            version: "1.0.0",
+            requiresHooks: [runtimeHooks.modelBefore],
+            setup(context) {
+              context.on(runtimeHooks.modelBefore, (request) => {
+                instructions.push(request.messages[0].content[0].text);
+                return request;
+              });
+            },
+          }),
+        ],
+      },
     });
     t.after(() => application.close());
     assert.doesNotMatch(application.instructions.effective, /# Delegation context/u);
@@ -241,34 +247,36 @@ test(
     const instructions = [];
     application = await MaybeCodeApplication.open({
       workspace,
-      model,
-      store,
-      goals: false,
-      skills: false,
-      subagents: false,
-      permissionModeSource: () => permissionMode,
-      plugins: [
-        definePlugin({
-          id: "verification.steering-guidance",
-          version: "1.0.0",
-          requiresHooks: [runtimeHooks.modelBefore, runtimeHooks.toolAfter],
-          setup(context) {
-            context.on(runtimeHooks.modelBefore, (request) => {
-              instructions.push(request.messages[0].content[0].text);
-              return request;
-            });
-            context.on(runtimeHooks.toolAfter, async (outcome) => {
-              if (steered || outcome.call.name !== "read") return;
-              steered = true;
-              await writeFile(
-                join(workspace, "AGENTS.md"),
-                "Report the verified heading exactly, with no additional text.",
-              );
-              await application.steer({ input: "Return the first README.md heading exactly as written." });
-            });
-          },
-        }),
-      ],
+      session: { store },
+      runtime: { model },
+      permissions: { permissionModeSource: () => permissionMode },
+      plugins: {
+        goals: false,
+        skills: false,
+        subagents: false,
+        items: [
+          definePlugin({
+            id: "verification.steering-guidance",
+            version: "1.0.0",
+            requiresHooks: [runtimeHooks.modelBefore, runtimeHooks.toolAfter],
+            setup(context) {
+              context.on(runtimeHooks.modelBefore, (request) => {
+                instructions.push(request.messages[0].content[0].text);
+                return request;
+              });
+              context.on(runtimeHooks.toolAfter, async (outcome) => {
+                if (steered || outcome.call.name !== "read") return;
+                steered = true;
+                await writeFile(
+                  join(workspace, "AGENTS.md"),
+                  "Report the verified heading exactly, with no additional text.",
+                );
+                await application.steer({ input: "Return the first README.md heading exactly as written." });
+              });
+            },
+          }),
+        ],
+      },
     });
     t.after(() => application.close());
     const run = await application.submit({ input: "Use read to read README.md and report its first heading." });
@@ -293,26 +301,19 @@ test(
     await application.close();
     application = await MaybeCodeApplication.open({
       workspace,
-      model,
-      store,
-      sessionId,
-      resume: true,
-      goals: false,
-      skills: false,
-      subagents: false,
-      permissionModeSource: () => permissionMode,
+      session: { store, sessionId, resume: true },
+      runtime: { model },
+      plugins: { goals: false, skills: false, subagents: false },
+      permissions: { permissionModeSource: () => permissionMode },
     });
     assert.match(application.instructions.effective, /Session origin: resumed session/u);
     assert.equal((await application.inspectContext()).measurementMethod, "estimated");
     await application.close();
     const branch = await MaybeCodeApplication.open({
       workspace,
-      model,
-      store,
-      fork: { sessionId, positionSeq: positions.at(-1).positionSeq },
-      goals: false,
-      skills: false,
-      subagents: false,
+      session: { store, fork: { sessionId, positionSeq: positions.at(-1).positionSeq } },
+      runtime: { model },
+      plugins: { goals: false, skills: false, subagents: false },
     });
     t.after(() => branch.close());
     assert.match(branch.instructions.effective, /Session origin: historical branch/u);

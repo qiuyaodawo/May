@@ -73,7 +73,7 @@ export function createAgentsPage({ client, state, dialogs, data }: GatewayBrowse
             await client.command("agent.check", { id: String(config.id) });
             if (state.disposed) return;
             const result = modal("Agent 能力");
-            note(result, client.state.output!.text);
+            note(result, client.state.output?.text ?? "");
           }),
         );
         card.append(actions);

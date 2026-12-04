@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseSkill } from "@sortedyuan/may/skills";
-import type { SlashCommandDefinition } from "@sortedyuan/tui/slash-commands";
+import type { SlashCommandDefinition } from "@sortedyuan/ui-client/slash-commands";
 import { isAgentMode, type MaybeCodeAgentMode } from "./agent-mode.js";
 import { commandFilePath, fileInfo, readCommandFile } from "./command-files.js";
 

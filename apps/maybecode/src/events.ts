@@ -1,15 +1,15 @@
 import type { AgentApplicationEvent } from "@sortedyuan/may";
-import type { MaybeCodeModelInfo } from "./controller.js";
+import type { MaybeCodeModelInfo } from "./application-options.js";
 import type { ToolChangePreview } from "@sortedyuan/coding-tools/change-preview";
 import type { McpClientEvent, McpInteractionEvent } from "@sortedyuan/mcp";
-import type { MaybeCodeDelegationEvent } from "@sortedyuan/coordination/delegation/types";
-export type { MaybeCodeRun } from "@sortedyuan/coordination/delegation/types";
+import type { DelegationEvent } from "@sortedyuan/coordination/delegation/types";
+export type { DelegationRun as MaybeCodeRun } from "@sortedyuan/coordination/delegation/types";
 
 /** @experimental */
 export type MaybeCodeSessionEvent =
-  | { type: "workspace.git.changed"; checkpoint: import("@sortedyuan/may/application/git-workspace").GitCheckpoint }
-  | import("@sortedyuan/may/goals").GoalEvent
-  | MaybeCodeDelegationEvent
+  | { type: "workspace.git.changed"; checkpoint: import("@sortedyuan/git-workspace").GitCheckpoint }
+  | import("@sortedyuan/goals").GoalEvent
+  | DelegationEvent
   | AgentApplicationEvent
   | {
       type: "change.preview";
@@ -40,3 +40,18 @@ export type MaybeCodeEvent =
       type: "model.default.changed";
       profile: string;
     };
+
+export type MaybeCodeProductEvent = Extract<
+  MaybeCodeEvent,
+  | { type: "model.changed" }
+  | { type: "permission-mode.changed" }
+  | { type: "model.default.changed" }
+  | { type: "mcp.resource.updated" }
+  | { type: "mcp.resource.watch-closed" }
+  | { type: "mcp.server.connected" }
+  | { type: "mcp.interaction.requested" }
+  | { type: "mcp.interaction.settled" }
+  | { type: "mcp.server.catalog-updated" }
+  | { type: "mcp.server.failed" }
+  | { type: "mcp.server.disconnected" }
+>;

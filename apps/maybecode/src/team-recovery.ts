@@ -9,7 +9,7 @@ import {
   type SharedBudgetSnapshot,
 } from "@sortedyuan/coordination";
 import { FileCoordinationStore } from "@sortedyuan/coordination/file-store";
-import type { Usage } from "@sortedyuan/may/core";
+import { omitUndefined, type Usage } from "@sortedyuan/may/core";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
 import { TeamVerificationStore } from "./team-verification.js";
@@ -53,35 +53,54 @@ export async function readTeamResolution(path: string): Promise<TeamResolution> 
   const input = value as Record<string, unknown>;
   if (
     input.format !== 1 ||
-    !["task", "budget", "check"].includes(input.kind as string) ||
+    (input.kind !== "task" && input.kind !== "budget" && input.kind !== "check") ||
     typeof input.finding !== "string" ||
     !input.finding.trim() ||
     input.finding.length > (input.kind === "budget" ? 256 : 8192) ||
     /[\u0000-\u001f]/u.test(input.finding)
   )
     throw new Error("Resolution requires format 1, a supported kind, and bounded verified finding");
-  const keys =
-    input.kind === "budget" ? ["callId", "usage"] : [input.kind === "task" ? "taskId" : "commandId", "outcome"];
-  if (Object.keys(input).some((key) => !["format", "kind", "finding", ...keys].includes(key)))
+  const identity = input.kind === "budget" ? "callId" : input.kind === "task" ? "taskId" : "commandId";
+  const detail = input.kind === "budget" ? "usage" : "outcome";
+  if (Object.keys(input).some((key) => !["format", "kind", "finding", identity, detail].includes(key)))
     throw new Error("Unknown resolution field");
-  const id = input[keys[0]!];
+  const id = input[identity];
   if (typeof id !== "string" || !id.length || id.length > 256 || /[\u0000-\u001f]/u.test(id))
     throw new Error("Invalid resolution identity");
   if (input.kind === "budget") {
     const usage = input.usage as Record<string, unknown>;
+    const nonnegative = (value: unknown): value is number =>
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+    const optionalTokens = (value: unknown): value is number | undefined => value === undefined || nonnegative(value);
     if (
       !usage ||
       typeof usage !== "object" ||
       Array.isArray(usage) ||
       Object.keys(usage).some((key) => !["inputTokens", "outputTokens", "totalTokens"].includes(key)) ||
       !Object.keys(usage).length ||
-      Object.values(usage).some((n) => !Number.isSafeInteger(n) || (n as number) < 0) ||
+      !optionalTokens(usage.inputTokens) ||
+      !optionalTokens(usage.outputTokens) ||
+      !optionalTokens(usage.totalTokens) ||
       (usage.totalTokens === undefined && (usage.inputTokens === undefined || usage.outputTokens === undefined))
     )
       throw new Error("Supply verified non-negative token usage; do not estimate unknown usage as zero");
-  } else if (!["failed", "cancelled"].includes(input.outcome as string))
+    return {
+      format: 1,
+      kind: "budget",
+      callId: id,
+      finding: input.finding,
+      usage: omitUndefined({
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        totalTokens: usage.totalTokens,
+      }),
+    };
+  }
+  if (input.outcome !== "failed" && input.outcome !== "cancelled")
     throw new Error("Reconciliation cannot manufacture a successful answer/check");
-  return input as unknown as TeamResolution;
+  return input.kind === "task"
+    ? { format: 1, kind: "task", taskId: id, outcome: input.outcome, finding: input.finding }
+    : { format: 1, kind: "check", commandId: id, outcome: input.outcome, finding: input.finding };
 }
 
 /** Review confirmation binds data and identities, not a bare yes/no or model approval. */

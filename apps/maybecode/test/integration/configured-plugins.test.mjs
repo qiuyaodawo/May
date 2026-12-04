@@ -58,7 +58,7 @@ test(
     const firstSession = application.sessionId;
     await application.newSession();
     assert.notEqual(application.sessionId, firstSession);
-    assert.equal((await application.getMcpStatus())[0].state, "connected");
+    assert.equal((await application.mcp.getMcpStatus())[0].state, "connected");
     await application.close();
     await observing;
     assert.ok(
@@ -129,16 +129,16 @@ test(
     })();
     assert.equal(pools.length, 1);
     assert.deepEqual(
-      (await application.getMcpStatus()).map((server) => server.serverId),
+      (await application.mcp.getMcpStatus()).map((server) => server.serverId),
       ["filesystem"],
     );
-    assert.equal((await application.getMcpStatus())[0].state, "connected");
-    assert.deepEqual(application.getMcpCatalog(), pools[0].catalog());
-    assert.ok(application.getMcpCatalog()[0].tools.some((tool) => tool.name === "read"));
-    const revision = application.getMcpCatalog()[0].revision;
-    await application.refreshMcp("filesystem");
-    assert.equal(application.getMcpCatalog()[0].revision, revision);
-    await application.reconnectMcp("filesystem");
+    assert.equal((await application.mcp.getMcpStatus())[0].state, "connected");
+    assert.deepEqual(application.mcp.getMcpCatalog(), pools[0].catalog());
+    assert.ok(application.mcp.getMcpCatalog()[0].tools.some((tool) => tool.name === "read"));
+    const revision = application.mcp.getMcpCatalog()[0].revision;
+    await application.mcp.refreshMcp("filesystem");
+    assert.equal(application.mcp.getMcpCatalog()[0].revision, revision);
+    await application.mcp.reconnectMcp("filesystem");
     const result = await (
       await application.submit({
         input: "Use mcp__filesystem__read to read README.md, then quote only its first Markdown heading.",
@@ -150,15 +150,15 @@ test(
     assert.notEqual(application.sessionId, previous);
     assert.equal(pools.length, 2);
     assert.equal(pools[0].status()[0].state, "disconnected");
-    assert.equal((await application.getMcpStatus())[0].state, "connected");
-    assert.deepEqual(application.getMcpCatalog(), pools[1].catalog());
-    await application.refreshMcp("filesystem");
+    assert.equal((await application.mcp.getMcpStatus())[0].state, "connected");
+    assert.deepEqual(application.mcp.getMcpCatalog(), pools[1].catalog());
+    await application.mcp.refreshMcp("filesystem");
     await application.resumeSession(previous);
     assert.equal(application.sessionId, previous);
     assert.equal(pools.length, 3);
     assert.equal(pools[1].status()[0].state, "disconnected");
-    assert.deepEqual(application.getMcpCatalog(), pools[2].catalog());
-    await application.refreshMcp("filesystem");
+    assert.deepEqual(application.mcp.getMcpCatalog(), pools[2].catalog());
+    await application.mcp.refreshMcp("filesystem");
     await Promise.all([application.close(), application.close()]);
     await observing;
     assert.ok(pools.every((pool) => pool.status()[0].state === "disconnected"));
@@ -233,7 +233,7 @@ test(
       })
     ).result;
     assert.match(JSON.stringify(result.message), /May/u);
-    const state = application.application.getDelegationState();
+    const state = application.delegation.getState();
     const child = state.tasks.find((task) => task.id === "mcp-read-doc");
     assert.ok(child);
     assert.equal(child.status, "completed");

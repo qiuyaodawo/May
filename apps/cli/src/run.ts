@@ -1,4 +1,4 @@
-import { loadMayConfig, type LoadMayConfigOptions, type MayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig, type LoadMayConfigOptions, type MayConfig } from "@sortedyuan/config";
 import { InMemoryContext, May, omitUndefined, type Model } from "@sortedyuan/may/core";
 import type { ProviderAdapterRegistry } from "@sortedyuan/providers";
 import { CLI_USAGE, parseCliArgs } from "./args.js";

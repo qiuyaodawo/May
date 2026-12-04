@@ -36,18 +36,18 @@ export async function executeMaybeCodeSlashCommand(
       return executeWorkflowCommand(definition, input, arguments_, controller);
     case "/fork": {
       if (arguments_.length) return { type: "usage", usage: "/fork" };
-      if (!controller.getForkPoints || !controller.forkSession)
+      if (!controller.git?.getForkPoints || !controller.git.forkSession)
         throw new Error("Session forks are unavailable in this host");
       if (controller.isRunning)
         throw new Error("Wait for the current request to finish before creating a Session fork");
-      return { type: "fork.selection.requested", points: await controller.getForkPoints() };
+      return { type: "fork.selection.requested", points: await controller.git.getForkPoints() };
     }
     case "/changes": {
-      if (!controller.getChanges) throw new MaybeCodeUsageError("当前宿主无法查看文件变化。");
+      if (!controller.git?.getChanges) throw new MaybeCodeUsageError("当前宿主无法查看文件变化。");
       const [scope = "workspace", value] = arguments_;
       if (
         arguments_.length > 2 ||
-        !["run", "session", "workspace", "commit"].includes(scope) ||
+        (scope !== "run" && scope !== "session" && scope !== "workspace" && scope !== "commit") ||
         (["run", "commit"].includes(scope) && !value) ||
         (["session", "workspace"].includes(scope) && value)
       ) {
@@ -55,26 +55,27 @@ export async function executeMaybeCodeSlashCommand(
       }
       return {
         type: "changes.selection.requested",
-        diff: await controller.getChanges({
-          scope: scope === "commit" ? "workspace" : (scope as "run" | "session" | "workspace"),
-          ...(scope === "run" ? { runId: value! } : scope === "commit" ? { commit: value! } : {}),
+        diff: await controller.git.getChanges({
+          scope: scope === "commit" ? "workspace" : scope,
+          ...(scope === "run" && value ? { runId: value } : scope === "commit" && value ? { commit: value } : {}),
         }),
       };
     }
     case "/worktrees": {
-      if (!controller.getWorktrees) throw new Error("Worktree management is unavailable in this host");
+      if (!controller.git?.getWorktrees) throw new Error("Worktree management is unavailable in this host");
       if (arguments_.length) {
-        if (arguments_.length !== 2 || !["open", "delete"].includes(arguments_[0]!))
+        const [action, id] = arguments_;
+        if (arguments_.length !== 2 || id === undefined || (action !== "open" && action !== "delete"))
           return { type: "usage", usage: "/worktrees [open|delete <id>]" };
-        if (arguments_[0] === "open") {
-          if (!controller.openWorktree) throw new Error("Opening a worktree is unavailable in this host");
-          await controller.openWorktree(arguments_[1]!);
+        if (action === "open") {
+          if (!controller.git.openWorktree) throw new Error("Opening a worktree is unavailable in this host");
+          await controller.git.openWorktree(id);
           return { type: "session.resumed", sessionId: controller.sessionId };
         }
-        if (!controller.deleteWorktree) throw new Error("Deleting a worktree is unavailable in this host");
-        await controller.deleteWorktree(arguments_[1]!);
+        if (!controller.git.deleteWorktree) throw new Error("Deleting a worktree is unavailable in this host");
+        await controller.git.deleteWorktree(id);
       }
-      return { type: "worktrees.display", worktrees: await controller.getWorktrees() };
+      return { type: "worktrees.display", worktrees: await controller.git.getWorktrees() };
     }
     case "/steer": {
       const text = input.trimStart().slice("/steer".length).trimStart();
@@ -99,13 +100,9 @@ export async function executeMaybeCodeSlashCommand(
       return { type: "display", text: controller.permissionMode === "yolo" ? "YOLO enabled" : "YOLO disabled" };
     }
     case "/permissions": {
-      if (
-        !controller.application.persistentRulesEnabled ||
-        !controller.listPermissionRules ||
-        !controller.revokePermissionRule
-      )
+      if (!controller.persistentRulesEnabled || !controller.listPermissionRules || !controller.revokePermissionRule)
         throw new Error("此宿主没有启用规则管理。");
-      const action = arguments_[0] ?? "list";
+      const [action = "list", id] = arguments_;
       if (action === "list" && arguments_.length <= 1) {
         const rules = await controller.listPermissionRules();
         return {
@@ -121,13 +118,13 @@ export async function executeMaybeCodeSlashCommand(
                   .join("\n\n"),
         };
       }
-      if (action === "revoke" && arguments_.length === 2) {
-        if (!(await controller.revokePermissionRule(arguments_[1]!))) throw new Error("规则不存在。");
+      if (action === "revoke" && arguments_.length === 2 && id !== undefined) {
+        if (!(await controller.revokePermissionRule(id))) throw new Error("规则不存在。");
         return { type: "display", text: "已撤销权限规则。" };
       }
-      if ((action === "allow" || action === "deny") && arguments_.length === 2) {
+      if ((action === "allow" || action === "deny") && arguments_.length === 2 && id !== undefined) {
         if (!controller.createPermissionRuleFrom) throw new Error("此宿主没有启用规则创建。");
-        const rule = await controller.createPermissionRuleFrom(arguments_[1]!, {
+        const rule = await controller.createPermissionRuleFrom(id, {
           decision: action,
           createdBy: `local:${userInfo().username}`,
         });
@@ -144,8 +141,8 @@ export async function executeMaybeCodeSlashCommand(
       return noArguments(arguments_, definition) ?? { type: "web.requested" };
     case "/skills": {
       if (arguments_.length === 0) {
-        const skills = controller.application.listSkills();
-        const diagnostics = controller.application.agent.skills?.registry.diagnostics ?? [];
+        const skills = controller.skills.listSkills();
+        const diagnostics = controller.skills.diagnostics;
         const text =
           skills.length === 0
             ? "No skills discovered."
@@ -165,22 +162,22 @@ export async function executeMaybeCodeSlashCommand(
         };
       }
       const [verb, name, ...task] = arguments_;
-      if (name === undefined || !["show", "use"].includes(verb!)) return usage(definition);
+      if (name === undefined || (verb !== "show" && verb !== "use")) return usage(definition);
       if (verb === "show") {
         if (task.length > 0) return usage(definition);
-        if (!controller.readSkill) throw new Error("Skills are unsupported by this controller");
-        const document = await controller.readSkill(name);
+        if (!controller.skills.readSkill) throw new Error("Skills are unsupported by this controller");
+        const document = await controller.skills.readSkill(name);
         return {
           type: "display",
           text: `${document.name}\n${document.directory}\nRevision: ${document.revision}\n\n${document.body}`,
         };
       }
       if (task.length > 0) {
-        if (!controller.submitSkill) throw new Error("Skill submission is unsupported by this controller");
-        return { type: "skill.run-started", run: await controller.submitSkill(name, task.join(" ")) };
+        if (!controller.skills.submitSkill) throw new Error("Skill submission is unsupported by this controller");
+        return { type: "skill.run-started", run: await controller.skills.submitSkill(name, task.join(" ")) };
       }
-      if (!controller.activateSkill) throw new Error("Skill activation is unsupported by this controller");
-      await controller.activateSkill(name);
+      if (!controller.skills.activateSkill) throw new Error("Skill activation is unsupported by this controller");
+      await controller.skills.activateSkill(name);
       return { type: "display", text: `Activated ${name} for this session. Submit a task to use it.` };
     }
     case "/recovery": {
@@ -199,9 +196,10 @@ export async function executeMaybeCodeSlashCommand(
                   .join("\n\n") + "\nVerify external effects, then use /recovery resolve <id> <verified finding>.",
         };
       }
-      if (arguments_[0] !== "resolve" || arguments_.length < 3) return usage(definition);
+      const [action, id, ...finding] = arguments_;
+      if (action !== "resolve" || id === undefined || finding.length === 0) return usage(definition);
       if (!controller.resolveRecovery) throw new Error("Recovery resolution is unsupported");
-      await controller.resolveRecovery(arguments_[1]!, arguments_.slice(2).join(" "));
+      await controller.resolveRecovery(id, finding.join(" "));
       return { type: "display", text: "Recovery finding recorded. No tools were replayed." };
     }
     case "/delegations":
@@ -219,7 +217,7 @@ export async function executeMaybeCodeSlashCommand(
       return (
         noArguments(arguments_, definition) ?? {
           type: "instructions",
-          instructions: controller.application.instructions,
+          instructions: controller.instructions,
         }
       );
     case "/retry": {
@@ -233,7 +231,7 @@ export async function executeMaybeCodeSlashCommand(
       return { type: "status", inspection: await controller.inspectContext() };
     }
     case "/mcp":
-      return executeMcpCommand(input, controller);
+      return executeMcpCommand(input, controller.mcp);
     case "/context": {
       const invalid = noArguments(arguments_, definition);
       if (invalid !== undefined) return invalid;
@@ -269,15 +267,16 @@ export async function executeMaybeCodeSlashCommand(
       return { type: "session.resumed", sessionId };
     }
     case "/lsp": {
-      const manager = controller.application.lsp;
+      const manager = controller.lsp;
       if (!manager)
         return {
           type: "display",
           text: "Configure apps.maybecode.lsp.servers to enable LSP. Presets: typescript (typescript-language-server --stdio), python (pyright-langserver --stdio), rust (rust-analyzer), go (gopls).",
         };
       if (arguments_.length) {
-        if (arguments_.length !== 2 || arguments_[0] !== "restart") return usage(definition);
-        await manager.restart(arguments_[1]!);
+        const [action, id] = arguments_;
+        if (arguments_.length !== 2 || action !== "restart" || id === undefined) return usage(definition);
+        await manager.restart(id);
       }
       return {
         type: "display",
@@ -294,7 +293,7 @@ export async function executeMaybeCodeSlashCommand(
       if (arguments_.length === 0) {
         return {
           type: "model.selection.requested",
-          models: await controller.listModels(),
+          models: await controller.models.listModels(),
         };
       }
       const query = arguments_[0];
@@ -303,10 +302,12 @@ export async function executeMaybeCodeSlashCommand(
         return usage(definition);
       }
       const normalized = query.toLowerCase();
-      const selected = (await controller.listModels()).find((model) => model.name.toLowerCase().startsWith(normalized));
+      const selected = (await controller.models.listModels()).find((model) =>
+        model.name.toLowerCase().startsWith(normalized),
+      );
       if (selected === undefined) return { type: "model.not-found", query };
-      const model = await controller.switchModel(selected.name);
-      if (setDefault) await controller.setDefaultModel(selected.name);
+      const model = await controller.models.switchModel(selected.name);
+      if (setDefault) await controller.models.setDefaultModel(selected.name);
       return {
         type: "model.switched",
         profile: selected.name,
@@ -314,7 +315,7 @@ export async function executeMaybeCodeSlashCommand(
       };
     }
     case "/effort": {
-      const state = await controller.getReasoningEffort();
+      const state = await controller.models.getReasoningEffort();
       if (arguments_.length === 0) {
         return { type: "effort.selection.requested", state };
       }
@@ -330,7 +331,7 @@ export async function executeMaybeCodeSlashCommand(
       if (selected === undefined) return { type: "effort.not-found", query };
       return {
         type: "effort.changed",
-        state: await controller.setReasoningEffort(selected === "default" ? undefined : selected),
+        state: await controller.models.setReasoningEffort(selected === "default" ? undefined : selected),
       };
     }
   }

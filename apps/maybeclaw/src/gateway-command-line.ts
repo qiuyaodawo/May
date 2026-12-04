@@ -30,6 +30,11 @@ export interface Command {
   noOpen?: boolean;
 }
 
+export function requireGatewayArgument(value: string | undefined, description: string): string {
+  if (value === undefined) throw new Error(`${description} is required`);
+  return value;
+}
+
 export async function uiCommand(command: Command, hostId: string): Promise<UiCommand> {
   const base: UiCommand = {
     version: 1,
@@ -46,7 +51,7 @@ export async function uiCommand(command: Command, hostId: string): Promise<UiCom
         targetId: null,
         name: "session.create",
         args: {
-          name: command.value!,
+          name: requireGatewayArgument(command.value, "Session name"),
           agents: JSON.stringify(command.agents),
           allowed: JSON.stringify(command.allowed),
           ...(command.kind
@@ -64,11 +69,11 @@ export async function uiCommand(command: Command, hostId: string): Promise<UiCom
       };
     return {
       ...base,
-      targetId: command.value!,
+      targetId: requireGatewayArgument(command.value, "Session ID"),
       name: command.action === "select" ? "session.default" : `session.${command.action}`,
       args:
         command.action === "rename"
-          ? { name: command.name! }
+          ? { name: requireGatewayArgument(command.name, "Session name") }
           : command.action === "admins"
             ? { admins: JSON.stringify(command.identities) }
             : command.action === "delete"
@@ -81,14 +86,17 @@ export async function uiCommand(command: Command, hostId: string): Promise<UiCom
       return {
         ...base,
         name: "agent.save",
-        args: { id: command.value!, config: await readFile(resolve(command.definition!), "utf8") },
+        args: {
+          id: requireGatewayArgument(command.value, "Agent ID"),
+          config: await readFile(resolve(requireGatewayArgument(command.definition, "Agent definition")), "utf8"),
+        },
       };
     if (command.action === "check" || command.action === "delete")
       return {
         ...base,
         name: `agent.${command.action}`,
         args: {
-          id: command.value!,
+          id: requireGatewayArgument(command.value, "Agent ID"),
           ...(command.action === "delete" ? { confirm: String(command.confirm === true) } : {}),
         },
       };
@@ -96,7 +104,7 @@ export async function uiCommand(command: Command, hostId: string): Promise<UiCom
       return {
         ...base,
         name: `agent.${command.action}`,
-        args: { agents: JSON.stringify([command.value!, ...command.agents]) },
+        args: { agents: JSON.stringify([requireGatewayArgument(command.value, "Agent ID"), ...command.agents]) },
       };
     return { ...base, args: { text: `/agent create ${command.value}` } };
   }
@@ -181,7 +189,8 @@ export function parse(args: readonly string[]): Command {
     "--definition": "definition",
   } as const;
   for (let index = object === "serve" || object === "command" ? 1 : 2; index < args.length; index++) {
-    const flag = args[index]!;
+    const flag = args[index];
+    if (flag === undefined) throw new Error("Missing command argument");
     if (!flag.startsWith("--")) {
       if (result.value !== undefined) throw new Error("Quote the message or name as one argument");
       result.value = flag;

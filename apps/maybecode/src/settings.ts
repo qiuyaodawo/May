@@ -1,7 +1,7 @@
-import { createApplicationConfigValidator, MayConfigValidationError, type MayConfig } from "@sortedyuan/may/config";
+import { createApplicationConfigValidator, MayConfigValidationError, type MayConfig } from "@sortedyuan/config";
 import type { RunBudget } from "@sortedyuan/may/core";
 import type { PluginModuleSelection } from "@sortedyuan/may/plugin";
-import type { MaybeCodeSubagentSettings } from "@sortedyuan/coordination/delegation/configuration";
+import type { SubagentSettings } from "@sortedyuan/coordination/delegation/configuration";
 import section from "./config-schema.json" with { type: "json" };
 import type { CodingExecutionIsolation, FetchToolOptions } from "@sortedyuan/coding-tools";
 import type { LanguageServerDefinition, LanguageServerManagerOptions } from "@sortedyuan/lsp-tools";
@@ -116,7 +116,7 @@ export interface MaybeCodeSettings {
   readonly instructionsDirectory?: string;
   readonly skills?: false | { readonly directories?: readonly string[] };
   readonly runBudget?: RunBudget;
-  readonly subagents?: false | MaybeCodeSubagentSettings;
+  readonly subagents?: false | SubagentSettings;
   readonly autoCompaction?: { readonly mode?: "prune-summary" | "history-reference" | "provider-native" };
   readonly retry?: false | MaybeCodeRetrySettings;
   readonly observability?: false | MaybeCodeObservabilitySettings;

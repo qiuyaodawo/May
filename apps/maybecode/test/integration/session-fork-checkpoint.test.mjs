@@ -5,10 +5,10 @@ import test from "node:test";
 import { liveModelProfile } from "../fixtures/live-model.mjs";
 import { artifacts, execute } from "../fixtures/goal-git.mjs";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { FileSessionCatalog } from "@sortedyuan/may/session/catalog";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { FileSessionCatalog } from "@sortedyuan/may/session";
+import { loadMayConfig } from "@sortedyuan/config";
 import { createBuiltinProviderModel, selectProviderModel } from "@sortedyuan/providers";
-import { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import { MaybeCodeWorkspace } from "../../dist/workspace.js";
 
 test(
@@ -67,9 +67,9 @@ test(
       assert.ok(target.startsWith(`${resolve(artifacts)}${sep}`));
       await rm(target, { recursive: true, force: true });
     });
-    assert.equal((await app.getWorkspaceGit()).branch, "main");
-    assert.equal((await app.getWorkspaceGit()).commit, undefined);
-    await app.activateSkill("git-fork-guide");
+    assert.equal((await app.git.getWorkspaceGit()).branch, "main");
+    assert.equal((await app.git.getWorkspaceGit()).commit, undefined);
+    await app.skills.activateSkill("git-fork-guide");
     const first = await app.submit({
       input:
         "Change value.txt to exactly FIRST_VERSION followed by a newline. Then create extra.txt containing exactly FIRST_EXTRA followed by a newline.",
@@ -77,7 +77,7 @@ test(
     await first.result;
     assert.equal(await git("rev-list", "--count", "HEAD"), "2");
     assert.equal(await readFile(join(workspace, "value.txt"), "utf8"), "FIRST_VERSION\n");
-    const firstPoint = (await app.getForkPoints()).find((point) => point.runId === first.id);
+    const firstPoint = (await app.git.getForkPoints()).find((point) => point.runId === first.id);
     assert.equal(firstPoint.available, true);
     assert.equal(firstPoint.worktreeAvailable, true);
     const records = await ProjectGitWorkspace.open({ ...options.git, workspace });
@@ -85,7 +85,7 @@ test(
       (await records.checkpointByRun(app.sessionId, first.id)).historyPosition,
       Number(firstPoint.id.slice(app.sessionId.length + 1)),
     );
-    const firstDiff = await app.getChanges({ scope: "run", runId: first.id });
+    const firstDiff = await app.git.getChanges({ scope: "run", runId: first.id });
     assert.deepEqual(new Set(firstDiff.files.map((file) => file.path)), new Set(["value.txt", "extra.txt"]));
     const second = await app.submit({
       input: "Change value.txt to exactly LATER_VERSION followed by a newline. Delete extra.txt.",
@@ -93,7 +93,7 @@ test(
     await second.result;
     assert.equal(await git("rev-list", "--count", "HEAD"), "3");
     const originalId = app.sessionId;
-    const currentId = await app.forkSession(firstPoint.id, "current");
+    const currentId = await app.git.forkSession(firstPoint.id, "current");
     assert.notEqual(currentId, originalId);
     assert.equal(await readFile(join(workspace, "value.txt"), "utf8"), "LATER_VERSION\n");
     assert.equal(app.workspace, workspace);
@@ -105,20 +105,20 @@ test(
       ),
       false,
     );
-    assert.match(app.application.instructions.effective, /Workspace files may have changed since that point/u);
-    const inherited = (await app.getForkPoints(currentId)).find((point) => point.runId === first.id);
+    assert.match(app.instructions.effective, /Workspace files may have changed since that point/u);
+    const inherited = (await app.git.getForkPoints(currentId)).find((point) => point.runId === first.id);
     assert.equal(inherited.commit, firstPoint.commit);
     assert.equal(inherited.worktreeAvailable, true);
-    const worktreeId = await app.forkSession(inherited.id, "worktree");
+    const worktreeId = await app.git.forkSession(inherited.id, "worktree");
     assert.notEqual(worktreeId, currentId);
     const worktreeWorkspace = app.workspace;
     assert.notEqual(worktreeWorkspace, workspace);
     assert.equal(await readFile(join(worktreeWorkspace, "value.txt"), "utf8"), "FIRST_VERSION\n");
     assert.equal(await readFile(join(worktreeWorkspace, "extra.txt"), "utf8"), "FIRST_EXTRA\n");
-    assert.equal((await app.getWorkspaceGit()).commit, firstPoint.commit);
+    assert.equal((await app.git.getWorkspaceGit()).commit, firstPoint.commit);
     assert.equal(app.application.listSkills().find((skill) => skill.name === "git-fork-guide").active, true);
     assert.equal(
-      (await app.readSkill("git-fork-guide")).directory,
+      (await app.skills.readSkill("git-fork-guide")).directory,
       join(worktreeWorkspace, ".may", "skills", "git-fork-guide"),
     );
     const skillRequest = await app.submit({
@@ -136,16 +136,16 @@ test(
     await app.close();
     app = await MaybeCodeWorkspace.open({ ...options, sessionId: worktreeId });
     assert.equal(app.workspace, worktreeWorkspace);
-    assert.equal((await app.getWorkspaceGit()).branch.startsWith("may/session-"), true);
+    assert.equal((await app.git.getWorkspaceGit()).branch.startsWith("may/session-"), true);
     assert.equal(
-      (await app.getForkPoints()).some((point) => point.sessionId === originalId),
+      (await app.git.getForkPoints()).some((point) => point.sessionId === originalId),
       true,
     );
     await app.resumeSession(originalId);
     assert.equal(app.workspace, workspace);
     assert.equal(await readFile(join(workspace, "value.txt"), "utf8"), "LATER_VERSION\n");
     await app.resumeSession(currentId);
-    assert.match(app.application.instructions.effective, /Workspace files may have changed since that point/u);
+    assert.match(app.instructions.effective, /Workspace files may have changed since that point/u);
   },
 );
 
@@ -216,30 +216,30 @@ test(
     });
     const first = await app.submit({ input: "Remember EARLY_PROFILE_MARKER. Reply exactly EARLY_PROFILE_MARKER." });
     await first.result;
-    await app.switchModel(profiles[1]);
+    await app.models.switchModel(profiles[1]);
     const second = await app.submit({ input: "Remember LATER_PROFILE_MARKER. Reply exactly LATER_PROFILE_MARKER." });
     const secondResult = await second.result;
     const originalId = app.sessionId;
-    const points = await app.getForkPoints(originalId);
+    const points = await app.git.getForkPoints(originalId);
     const firstPoint = points.find((point) => point.runId === first.id);
     const secondPoint = points.find((point) => point.runId === second.id);
-    await app.switchModel(profiles[0]);
+    await app.models.switchModel(profiles[0]);
     breakCatalog = true;
-    await assert.rejects(app.forkSession(secondPoint.id, "current"), /could not be recorded in the catalog/u);
+    await assert.rejects(app.git.forkSession(secondPoint.id, "current"), /could not be recorded in the catalog/u);
     assert.equal(app.sessionId, originalId);
-    assert.equal(app.application.modelInfo.profile, profiles[0]);
+    assert.equal(app.models.current.profile, profiles[0]);
     assert.ok(resolve(catalogOperations).startsWith(`${resolve(directory)}${sep}`));
     await rm(catalogOperations);
     await rename(`${catalogOperations}.saved`, catalogOperations);
     await app.newSession();
     assert.equal(
-      app.application.modelInfo.profile,
+      app.models.current.profile,
       profiles[0],
       "Failed fork creation must retain the current model configuration",
     );
     await app.resumeSession(originalId);
-    const lateFork = await app.forkSession(secondPoint.id, "current");
-    assert.equal(app.application.modelInfo.profile, profiles[1]);
+    const lateFork = await app.git.forkSession(secondPoint.id, "current");
+    assert.equal(app.models.current.profile, profiles[1]);
     const copied = [...(await app.history())]
       .reverse()
       .find((event) => event.type === "assistant.completed" && event.runId === second.id);
@@ -253,9 +253,9 @@ test(
     });
     assert.match(JSON.stringify((await recalled.result).message), /LATER_PROFILE_MARKER/u);
     await app.resumeSession(originalId);
-    const earlyFork = await app.forkSession(firstPoint.id, "current");
+    const earlyFork = await app.git.forkSession(firstPoint.id, "current");
     assert.notEqual(earlyFork, lateFork);
-    assert.equal(app.application.modelInfo.profile, profiles[0]);
+    assert.equal(app.models.current.profile, profiles[0]);
     assert.equal(
       (await app.history()).some((event) => event.type === "assistant.completed" && event.runId === second.id),
       false,
@@ -270,7 +270,7 @@ test(
         },
       },
     };
-    await assert.rejects(app.forkSession(secondPoint.id, "current"), /original provider, model and adapter/u);
+    await assert.rejects(app.git.forkSession(secondPoint.id, "current"), /original provider, model and adapter/u);
     assert.equal(app.sessionId, earlyFork);
   },
 );

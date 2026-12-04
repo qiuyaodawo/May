@@ -22,7 +22,8 @@ const parameters = {
 };
 export async function hashAdministratorPassword(password: unknown): Promise<string> {
   const settings = authSettings({ password });
-  return hash(settings.password!, parameters);
+  if (settings.password === undefined) throw new Error("请配置 apps.maybeclaw.server.auth.password。");
+  return hash(settings.password, parameters);
 }
 interface Login {
   expiresAt: number;

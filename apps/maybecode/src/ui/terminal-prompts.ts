@@ -16,7 +16,7 @@ import {
 } from "@sortedyuan/tui";
 import type { MaybeCodeModelProfile, MaybeCodeReasoningEffortState } from "../controller.js";
 import { createMaybeCodeKeymap, type MaybeCodeKeymapOptions } from "../keymap.js";
-import type { ModelDialogAction } from "./terminal-view.js";
+import type { ModelDialogAction } from "./dialog-actions.js";
 
 export interface PendingApproval {
   readonly request: ApprovalRequest;

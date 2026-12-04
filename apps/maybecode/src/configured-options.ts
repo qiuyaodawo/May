@@ -1,4 +1,4 @@
-import type { LoadMayConfigOptions, MayConfig } from "@sortedyuan/may/config";
+import type { LoadMayConfigOptions, MayConfig } from "@sortedyuan/config";
 import type {
   ContextBudget,
   ContextCompactionStrategy,
@@ -6,20 +6,39 @@ import type {
   ContextSummarizer,
 } from "@sortedyuan/may/context";
 import type { Model, RunBudget } from "@sortedyuan/may/core";
-import type { McpClientPool, OpenMcpClientPoolOptions } from "@sortedyuan/mcp";
+import type {
+  McpClientPool,
+  McpOAuthManager,
+  McpServerOptions,
+  McpTaskJournal,
+  OpenMcpClientPoolOptions,
+} from "@sortedyuan/mcp";
 import type { ModelCapabilityResolver, ProviderAdapterRegistry, RetryingModelOptions } from "@sortedyuan/providers";
-import type { MaybeCodeMcpOptions, MaybeCodeObservabilityOptions } from "./configured-resolvers.js";
 import type { MaybeCodeModelSelector, SelectedMaybeCodeModel } from "./model.js";
 import type { MaybeCodeAutoCompactionMode } from "./controller.js";
-import type { MaybeCodeModelConfiguration } from "./workspace.js";
-import type { ProjectGitWorkspaceOptions } from "@sortedyuan/may/application/git-workspace";
+import type { MaybeCodeModelConfiguration } from "./workspace-options.js";
+import type { ProjectGitWorkspaceOptions } from "@sortedyuan/git-workspace";
 import type { SkillRegistry } from "@sortedyuan/may/skills";
 import type { AnyPlugin } from "@sortedyuan/may/plugin";
 import type { MaybeCodePermissionMode } from "./policy.js";
-import type {
-  MaybeCodeSubagentConfiguration,
-  MaybeCodeSubagentRole,
-} from "@sortedyuan/coordination/delegation/configuration";
+import type { SubagentConfiguration, SubagentRole } from "@sortedyuan/coordination/delegation/configuration";
+
+/** @experimental */
+export interface MaybeCodeMcpOptions {
+  readonly servers: readonly McpServerOptions[];
+  readonly oauth?: McpOAuthManager;
+  readonly taskJournal?: McpTaskJournal;
+}
+
+/** @experimental */
+export interface MaybeCodeObservabilityOptions {
+  readonly file?: string;
+  readonly samplingRatio?: number;
+  readonly retentionDays?: number;
+  readonly maxQueueSize?: number;
+  readonly maxExportBatchSize?: number;
+  readonly scheduledDelayMs?: number;
+}
 
 /** @experimental */
 export interface OpenConfiguredMaybeCodeOptions extends MaybeCodeModelSelector {
@@ -61,11 +80,11 @@ export interface OpenConfiguredMaybeCodeOptions extends MaybeCodeModelSelector {
 /** @experimental */
 export interface MaybeCodeSubagentConfigurationOptions {
   /** 角色、限制与额度；缺省时注册 worker 角色。 */
-  readonly configuration?: MaybeCodeSubagentConfiguration;
+  readonly configuration?: SubagentConfiguration;
   /** 每次请求的协调记录根目录。 */
   readonly dataDirectory?: string;
   /** 声明了自己 profile 的角色使用的模型配置工厂。 */
-  readonly createModel?: (role: MaybeCodeSubagentRole) => MaybeCodeModelConfiguration;
+  readonly createModel?: (role: SubagentRole) => MaybeCodeModelConfiguration;
 }
 
 /** @experimental */

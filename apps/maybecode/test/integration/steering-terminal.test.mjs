@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { until } from "@sortedyuan/test-support";
 import test from "node:test";
 import { NodeTerminalDriver } from "@sortedyuan/tui";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { openConfiguredMaybeCode } from "../../dist/index.js";
 import { runRetainedTerminalUI } from "../../dist/ui/retained-tui.js";
 import { liveModelProfile } from "../fixtures/live-model.mjs";

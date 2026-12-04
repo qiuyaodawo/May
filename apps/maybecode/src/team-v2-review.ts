@@ -29,7 +29,8 @@ export async function runTeamPatchCommand(options: {
   if (state.tasks.some((task) => !["completed", "failed", "cancelled"].includes(task.status)))
     throw new Error("Settle all active/unknown team work before reviewing or applying a patch");
   if (command.action === "diff") {
-    const taskIds = command.tasks!.split(",");
+    if (command.tasks === undefined) throw new Error("Team diff requires --tasks");
+    const taskIds = command.tasks.split(",");
     if (
       !taskIds.length ||
       new Set(taskIds).size !== taskIds.length ||
@@ -43,7 +44,9 @@ export async function runTeamPatchCommand(options: {
     );
     return 0;
   }
-  const patch = await readTeamPatch(directory, command.patch!);
+  const { patch: patchId, confirm } = command;
+  if (patchId === undefined || confirm === undefined) throw new Error("Team apply requires --patch and --confirm");
+  const patch = await readTeamPatch(directory, patchId);
   const uncheckedTasks = patch.taskSnapshots
     .map((task) => task.taskId)
     .filter((taskId) => !manifest.plan.checks.some((check) => check.taskId === taskId));
@@ -73,7 +76,7 @@ export async function runTeamPatchCommand(options: {
     directory,
     workspaces,
     patchId: patch.id,
-    confirmDigest: command.confirm!,
+    confirmDigest: confirm,
   });
   write(`${JSON.stringify(result, null, 2)}\n`);
   return result.status === "applied" ? 0 : 1;

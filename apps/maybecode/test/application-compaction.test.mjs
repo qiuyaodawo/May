@@ -6,7 +6,7 @@ import { assistantMessage, collectEvents } from "./fixtures/application.mjs";
 import { RunCancelledError } from "@sortedyuan/may/core";
 import { ModelContextCompactionStrategy } from "@sortedyuan/may/context";
 import { OpenAIResponsesModel } from "@sortedyuan/providers";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 
 test("persists the default prune-and-summary view across resume", async () => {

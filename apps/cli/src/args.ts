@@ -39,7 +39,8 @@ export function parseCliArgs(args: readonly string[]): CliCommand {
   const prompt: string[] = [];
 
   for (let index = 1; index < args.length; index++) {
-    const argument = args[index]!;
+    const argument = args[index];
+    if (argument === undefined) throw new CliUsageError("Expected a command argument");
     if (parseOptions && argument === "--") {
       parseOptions = false;
       continue;

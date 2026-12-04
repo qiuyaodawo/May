@@ -1,19 +1,9 @@
 import type { AgentWorkspace } from "@sortedyuan/may";
-import type { ProjectGitWorkspace } from "@sortedyuan/may/application/git-workspace";
+import type { ProjectGitWorkspace } from "@sortedyuan/git-workspace";
 import type { MaybeCodeApplication } from "./application.js";
 import type { MaybeCodeCompactionSelection } from "./controller.js";
-import type { MaybeCodeEvent, MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
-import type { MaybeCodeWorkspaceOptions } from "./workspace.js";
-
-export type MaybeCodeProductEvent = Exclude<
-  MaybeCodeEvent,
-  | MaybeCodeSessionEvent
-  | {
-      type: "session.changed";
-      sessionId: string;
-      resumed: boolean;
-    }
->;
+import type { MaybeCodeProductEvent, MaybeCodeRun, MaybeCodeSessionEvent } from "./events.js";
+import type { MaybeCodeWorkspaceOptions } from "./workspace-options.js";
 
 export type ActiveWorkspaceOptions = Omit<MaybeCodeWorkspaceOptions, "sessionId" | "autoResume">;
 

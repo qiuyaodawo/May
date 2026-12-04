@@ -16,27 +16,32 @@ const history = [
 
 async function open(t, overrides = {}) {
   const requests = [];
+  const { model, ...context } = overrides;
   const app = await MaybeCodeApplication.open({
-    requestRecording: "off",
     workspace: process.cwd(),
-    instructions: "Continue the task.",
-    skills: false,
-    tools: [],
-    store: new InMemorySessionStore(),
-    model: {
-      async *stream(request) {
-        requests.push(request);
-        yield { type: "response.completed", message: message("assistant", "done") };
+    tracing: { requestRecording: "off" },
+    session: { store: new InMemorySessionStore() },
+    plugins: { skills: false },
+    runtime: {
+      instructions: "Continue the task.",
+      tools: [],
+      model: model ?? {
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "response.completed", message: message("assistant", "done") };
+        },
       },
     },
-    contextFactory: {
-      create(options) {
-        return new InMemoryContextFactory().create({ ...options, messages: history });
+    context: {
+      contextFactory: {
+        create(options) {
+          return new InMemoryContextFactory().create({ ...options, messages: history });
+        },
       },
+      contextBudget: { contextWindowTokens: 2000, compactTriggerRatio: 0.5 },
+      contextSummarizer: { summarize: () => "Earlier work completed." },
+      ...context,
     },
-    contextBudget: { contextWindowTokens: 2000, compactTriggerRatio: 0.5 },
-    contextSummarizer: { summarize: () => "Earlier work completed." },
-    ...overrides,
   });
   t.after(() => app.close());
   return { app, requests };

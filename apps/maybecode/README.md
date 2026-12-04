@@ -124,9 +124,9 @@ recreated; MaybeCode refreshes its service references and event subscriptions.
 Conversation history, paused Goals, active Skills, durable notes and the current
 permission mode remain available. Shared MCP connections remain open.
 
-Headless hosts can call `controller.application.updateModel()` with a Model,
-`modelInfo`, and optional `modelRuntimeOptions` and `contextBudget`. A configured
-Model plugin retains ownership of model selection. `modelUpdateFailed` reports an
+Headless hosts can call `controller.models.switchModel(profile)` to select a configured profile
+and `controller.models.setReasoningEffort(effort)` to change its active reasoning effort.
+`modelUpdateFailed` reports an
 unsuccessful update; new input remains unavailable until an update succeeds.
 The workspace permits retrying either the previous or the requested profile.
 Closing waits for an in-progress update before releasing application resources.
@@ -343,8 +343,8 @@ An application-owned MCP plugin creates and closes its connection for each
 Session; configured shared MCP providers retain their workspace-owned connection
 across Session changes. Custom MCP providers replace configured MCP resources.
 
-Reusable implementations live in `@sortedyuan/may/goals/plugin`,
-`@sortedyuan/may/history-memory`, `@sortedyuan/coordination/delegation`, `@sortedyuan/mcp/plugin`, and
+Reusable implementations live in `@sortedyuan/goals/plugin`,
+`@sortedyuan/history-memory`, `@sortedyuan/coordination/delegation`, `@sortedyuan/mcp/plugin`, and
 `@sortedyuan/observability/plugin`. Model, Permission, Skills, and Runtime factories live
 in `@sortedyuan/may/services/models`, `@sortedyuan/may/services/permissions`,
 `@sortedyuan/may/services/skills`, and `@sortedyuan/may/services/runtime`.
@@ -431,7 +431,7 @@ const observation = (async () => {
 })();
 
 try {
-  console.log(controller.application.modelInfo);
+  console.log(controller.models.current);
   await (
     await controller.submit({ input: "Inspect this workspace." })
   ).result;
@@ -443,15 +443,12 @@ try {
 
 The controller covers submission, steering, cancellation, approvals, sessions,
 history, session rename/deletion, and context inspection/compaction.
-`controller.application` is the application of the active Session; read its
-state there, for example `application.getGoal()`, `application.modelInfo`,
-`application.instructions`, `application.listSkills()` and
-`application.getDelegationState()`. A Session change replaces it, so read it again
-after switching. `controller.transition(action)` runs a state change on the
-Session queue of the active application. The package exports only
-`runMaybeCode`, `openConfiguredMaybeCode`, `MaybeCodeController` with its event
-types, and `MaybeCodeUsageError`; a custom UI defines its own command system on
-top of the controller.
+The `git`, `mcp`, `models`, `goals`, `followUps`, `skills`, and `delegation`
+properties provide operations for the active Session. Read its current state through
+`controller.models.current`, `controller.goals.getGoal()`, `controller.instructions`,
+`controller.skills.listSkills()`, and `controller.delegation.getState()`.
+`controller.transition(action)` runs a state change on the active Session's queue.
+A custom UI can define commands on top of this controller.
 
 Ordinary input submitted during execution cancels the current operation, waits
 for its cancellation to finish, and starts the new input in the same Session.

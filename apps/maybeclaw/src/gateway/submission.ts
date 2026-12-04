@@ -1,17 +1,75 @@
 import { coordinationService } from "@sortedyuan/coordination/plugin";
-import type { GatewayInput, GatewayReceipt } from "../gateway.js";
+import type {
+  CoordinationAgent,
+  CoordinationPolicy,
+  CoordinationRuntime,
+  CoordinationStore,
+} from "@sortedyuan/coordination";
+import type { PluginHost } from "@sortedyuan/may/plugin";
+import type { GatewayRepository } from "../gateway-repository.js";
+import type { GatewayStore } from "../gateway-store.js";
 import {
   actorKey,
   digest,
   entryKey,
   type GatewayActor,
+  type GatewayAgentAdapter,
+  type GatewayApproval,
   type GatewayBinding,
+  type GatewayInput,
   type GatewayMessage,
+  type GatewayOperations,
+  type GatewayReceipt,
   type GatewaySession,
+  type GatewaySettings,
   type GatewayTask,
 } from "../gateway-types.js";
-import type { GatewayInputOwner } from "./input.js";
 import type { GraphRecord } from "./task-projection.js";
+
+export interface GatewayInputOwner extends Pick<
+  GatewayOperations,
+  | "sessions"
+  | "session"
+  | "createSession"
+  | "manageSession"
+  | "changed"
+  | "status"
+  | "messages"
+  | "resolveApproval"
+  | "reconcileApproval"
+  | "isAdmin"
+  | "stop"
+> {
+  readonly store: GatewayStore;
+  readonly repository: GatewayRepository;
+  readonly options: { settings: GatewaySettings };
+  readonly inputAdmissions: Map<string, Promise<void>>;
+  readonly admission: Map<string, { fingerprint: string; job: Promise<GatewayReceipt> }>;
+  readonly closing: boolean;
+  requireAdmin(session: GatewaySession, actor: GatewayActor): void;
+  authorizeAgent(id: string, actor: GatewayActor, entry?: GatewaySession["entry"], acceptedWork?: boolean): void;
+  requestApproval(
+    session: GatewaySession,
+    agentId: string,
+    actor: GatewayActor,
+    kind: GatewayApproval["kind"],
+    requestId: string,
+    text: string,
+    taskId?: string,
+  ): GatewayApproval;
+  binding(session: GatewaySession, agentId: string): Promise<GatewayBinding>;
+  resolveAdapter(id: string): Promise<GatewayAgentAdapter>;
+  record(
+    session: GatewaySession,
+    data: Omit<GatewayMessage, "id" | "sessionId" | "seq" | "createdAt">,
+    deliver?: boolean,
+  ): GatewayMessage;
+  pluginHost(): Promise<PluginHost>;
+  coordinationStore(): CoordinationStore;
+  coordinationAgents(session: GatewaySession, actor: GatewayActor, graphId: string): Record<string, CoordinationAgent>;
+  policy(session: GatewaySession, actor: GatewayActor): CoordinationPolicy;
+  launch(runtime: CoordinationRuntime, id: string): void;
+}
 
 const terminal = (status: string) => ["completed", "failed", "cancelled"].includes(status);
 
@@ -44,8 +102,9 @@ export async function submitInput(
       if (!this.isAdmin(session, actor) && actorKey(task.actor) !== actorKey(actor))
         throw new Error("目标 Agent 正在处理其他成员的工作。");
     if (steer && active.length) {
-      const id = agents[0]!,
-        adapter = await this.resolveAdapter(id),
+      const [id] = agents;
+      if (id === undefined) throw new Error("未选择 Agent。");
+      const adapter = await this.resolveAdapter(id),
         binding = this.store.get<GatewayBinding>("bindings", `${session.id}:${id}`);
       if (binding?.status !== "ready" || !binding.conversationId)
         throw new Error("Agent 对话尚未就绪，请等待创建或审批完成。");
@@ -67,7 +126,7 @@ export async function submitInput(
         status: "sending",
       };
       this.store.put("steering", steeringId, intent);
-      const result = await adapter.steer(binding.conversationId!, body, steeringId);
+      const result = await adapter.steer(binding.conversationId, body, steeringId);
       this.store.put("steering", steeringId, { ...intent, status: result.status });
       return { text: `补充信息状态：${result.status}`, sessionId: session.id };
     }

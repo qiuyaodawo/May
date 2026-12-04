@@ -28,7 +28,7 @@ export class AcpSession {
 
   get modes() {
     return {
-      currentModeId: this.app.application.agentMode,
+      currentModeId: this.app.agentMode,
       availableModes: [
         { id: "build", name: "Build", description: "Implement changes using approved tools" },
         { id: "plan", name: "Plan", description: "Inspect the workspace and write the session plan" },

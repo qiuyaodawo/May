@@ -1,4 +1,5 @@
 import type { UiClient } from "@sortedyuan/ui-client";
+import { createFormField, createModalDialog, createStatusPill, type StatusPillTone } from "@sortedyuan/web-ui";
 
 export interface GatewayBrowserState {
   disposed: boolean;
@@ -16,6 +17,21 @@ export interface GatewayBrowserContext {
   readonly data: (kind: string) => Promise<unknown>;
 }
 
+const STATUS_LABELS: Readonly<Record<string, readonly [string, StatusPillTone]>> = {
+  active: ["[活动]", "ok"],
+  running: ["[运行中]", "neutral"],
+  completed: ["[已完成]", "ok"],
+  failed: ["[失败]", "danger"],
+  cancelled: ["[已取消]", "neutral"],
+  pending: ["[待处理]", "warning"],
+  archived: ["[已归档]", "neutral"],
+  deleting: ["[正在删除]", "warning"],
+  unloaded: ["[未加载]", "neutral"],
+  unknown: ["[未知状态]", "warning"],
+  delivered: ["[已送达]", "ok"],
+  disabled: ["[已停用]", "neutral"],
+};
+
 export function createGatewayDialogs(client: UiClient, state: GatewayBrowserState, agents: () => Promise<void>) {
   const { activeDialogs, pendingActions, actionErrors } = state;
 
@@ -23,7 +39,9 @@ export function createGatewayDialogs(client: UiClient, state: GatewayBrowserStat
     const task = Promise.resolve()
       .then(action)
       .then(
-        () => {},
+        () => {
+          // Completed without error.
+        },
         (error) => {
           if (state.disposed) actionErrors.push(error);
           else onError(error);
@@ -39,95 +57,31 @@ export function createGatewayDialogs(client: UiClient, state: GatewayBrowserStat
   }
 
   function statusPill(status: string): HTMLElement {
-    const span = document.createElement("span");
-    span.className = "gateway-status-pill";
-    const labels: Record<string, string> = {
-      active: "[活动]",
-      running: "[运行中]",
-      completed: "[已完成]",
-      failed: "[失败]",
-      cancelled: "[已取消]",
-      pending: "[待处理]",
-      archived: "[已归档]",
-      deleting: "[正在删除]",
-      unloaded: "[未加载]",
-      unknown: "[未知状态]",
-      delivered: "[已送达]",
-      disabled: "[已停用]",
-    };
-    span.textContent = labels[status] ?? `[${status}]`;
-    return span;
+    const entry = STATUS_LABELS[status];
+    return createStatusPill(entry ? entry[0] : `[${status}]`, entry ? entry[1] : "neutral", "gateway-status-pill");
   }
 
   function modal(title: string) {
     if (state.disposed) {
       throw new Error("网关管理组件已释放。");
     }
-    const previousActive = document.activeElement as HTMLElement | null;
-    const dialog = document.createElement("dialog");
-    activeDialogs.add(dialog);
-    dialog.className = "connect-dialog gateway-dialog";
-    dialog.setAttribute("role", "dialog");
-    dialog.setAttribute("aria-modal", "true");
-
-    const titleId = "dialog-title-" + Math.random().toString(36).slice(2, 9);
-    dialog.setAttribute("aria-labelledby", titleId);
-
-    const form = document.createElement("form");
-    form.className = "gateway-dialog-form";
-    Object.assign(form.style, {
-      maxHeight: "82vh",
-      overflowY: "auto",
-      overflowX: "hidden",
-      width: "100%",
-      maxWidth: "min(40rem, calc(100vw - 32px))",
-      boxSizing: "border-box",
-    });
-
-    const heading = document.createElement("h2");
-    heading.id = titleId;
-    heading.textContent = title;
-
-    const error = document.createElement("p");
-    error.className = "dialog-error";
-    error.setAttribute("role", "alert");
-
-    const actions = document.createElement("div");
-    actions.className = "dialog-actions";
-    actions.append(button("关闭", () => dialog.close()));
-
-    form.append(heading, error, actions);
-    dialog.append(form);
-    document.body.append(dialog);
-
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        dialog.close();
-      }
-    });
-
-    dialog.addEventListener(
-      "close",
-      () => {
-        activeDialogs.delete(dialog);
-        dialog.remove();
-        if (previousActive && previousActive.isConnected) {
-          previousActive.focus();
-        }
+    const handle = createModalDialog({
+      title,
+      className: "gateway-dialog",
+      formClassName: "gateway-dialog-form",
+      onClose: () => {
+        activeDialogs.delete(handle.dialog);
       },
-      { once: true },
-    );
-
-    dialog.showModal();
+    });
+    activeDialogs.add(handle.dialog);
+    handle.actions.append(button("关闭", () => handle.close()));
+    handle.open();
     return {
-      form,
-      actions,
-      dialog,
-      insert: (node: Node) => form.insertBefore(node, error),
-      fail: (reason: unknown) => {
-        error.textContent = reason instanceof Error ? reason.message : String(reason);
-      },
+      form: handle.form,
+      actions: handle.actions,
+      dialog: handle.dialog,
+      insert: handle.insert,
+      fail: (reason: unknown) => handle.setError(reason, String(reason)),
     };
   }
 
@@ -149,34 +103,17 @@ export function createGatewayDialogs(client: UiClient, state: GatewayBrowserStat
   }
 
   function field(view: ReturnType<typeof modal>, label: string, value = "", multiline = false) {
-    const wrapper = document.createElement("label");
-    wrapper.className = "field-label";
-    wrapper.textContent = label;
-    const input = multiline ? document.createElement("textarea") : document.createElement("input");
-    input.value = value;
-    input.className = "token-input";
-    input.setAttribute("aria-label", label);
-    if (input instanceof HTMLTextAreaElement) input.rows = 5;
-    wrapper.append(input);
-    view.insert(wrapper);
-    return input;
+    const built = multiline
+      ? createFormField({ label, value, kind: "textarea", rows: 5 })
+      : createFormField({ label, value, kind: "input" });
+    view.insert(built.root);
+    return built.control;
   }
 
   function choice(view: ReturnType<typeof modal>, label: string, values: readonly [string, string][]) {
-    const wrapper = document.createElement("label");
-    wrapper.className = "field-label";
-    wrapper.textContent = label;
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", label);
-    for (const [val, text] of values) {
-      const option = document.createElement("option");
-      option.value = val;
-      option.textContent = text;
-      select.append(option);
-    }
-    wrapper.append(select);
-    view.insert(wrapper);
-    return select;
+    const built = createFormField({ label, kind: "select", options: values });
+    view.insert(built.root);
+    return built.control;
   }
 
   function note(view: ReturnType<typeof modal>, text: string) {

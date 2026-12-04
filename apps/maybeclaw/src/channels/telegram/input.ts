@@ -53,15 +53,18 @@ export interface TelegramUpdate {
 
 export function telegramMemberInput(update: TelegramUpdate, account: string): ChannelInput | undefined {
   const change = update.chat_member,
-    member = change?.new_chat_member;
+    member = change?.new_chat_member,
+    user = member?.user,
+    chat = change?.chat;
   if (
     !Number.isSafeInteger(update.update_id) ||
     update.update_id < 0 ||
     !change ||
-    !["group", "supergroup"].includes(change.chat?.type ?? "") ||
-    !Number.isSafeInteger(change.chat?.id) ||
-    !Number.isSafeInteger(member?.user?.id) ||
-    member?.user?.is_bot !== false
+    !chat ||
+    !["group", "supergroup"].includes(chat.type ?? "") ||
+    !Number.isSafeInteger(chat.id) ||
+    user?.is_bot !== false ||
+    !Number.isSafeInteger(user.id)
   )
     return undefined;
   const active = (value: TelegramMember | undefined): boolean | undefined => {
@@ -80,8 +83,8 @@ export function telegramMemberInput(update: TelegramUpdate, account: string): Ch
   return {
     account,
     eventId: String(update.update_id),
-    sender: String(member!.user!.id),
-    conversation: String(change.chat!.id),
+    sender: String(user.id),
+    conversation: String(chat.id),
     kind: "group",
     text: "",
     eventType: after ? "member-joined" : "member-left",
@@ -90,24 +93,27 @@ export function telegramMemberInput(update: TelegramUpdate, account: string): Ch
 }
 export function telegramInput(update: TelegramUpdate, account: string, botUsername?: string): ChannelInput | undefined {
   const message = update.edited_message ?? update.message;
+  const chat = message?.chat;
   if (
     !Number.isSafeInteger(update.update_id) ||
     update.update_id < 0 ||
     !message ||
-    !["private", "group", "supergroup"].includes(message.chat?.type ?? "")
+    !chat ||
+    !["private", "group", "supergroup"].includes(chat.type ?? "")
   )
     return undefined;
   if (
     message.from?.is_bot !== false ||
     message.sender_chat ||
     !Number.isSafeInteger(message.from.id) ||
-    !Number.isSafeInteger(message.chat?.id) ||
+    !Number.isSafeInteger(chat.id) ||
+    typeof message.message_id !== "number" ||
     !Number.isSafeInteger(message.message_id) ||
-    message.message_id! <= 0
+    message.message_id <= 0
   )
     return undefined;
-  const kind = message.chat!.type === "private" ? "private" : "group";
-  if (kind === "private" && message.from.id !== message.chat!.id) return undefined;
+  const kind = chat.type === "private" ? "private" : "group";
+  if (kind === "private" && message.from.id !== chat.id) return undefined;
   const original = message.text ?? message.caption ?? "";
   if (typeof original !== "string" || original.length > 16_384) return undefined;
   const botId = Number(account.replace(/^telegram:/, "")),
@@ -186,7 +192,7 @@ export function telegramInput(update: TelegramUpdate, account: string, botUserna
     account,
     eventId: String(update.update_id),
     sender: String(message.from.id),
-    conversation: String(message.chat!.id),
+    conversation: String(chat.id),
     text,
     kind,
     messageId: String(message.message_id),

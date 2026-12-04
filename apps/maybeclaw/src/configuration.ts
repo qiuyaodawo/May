@@ -1,4 +1,4 @@
-import { createApplicationConfigValidator, type MayConfig } from "@sortedyuan/may/config";
+import { createApplicationConfigValidator, type MayConfig } from "@sortedyuan/config";
 import type { GatewayAgentConfig } from "./gateway-types.js";
 import section from "./config-schema.json" with { type: "json" };
 

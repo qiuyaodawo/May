@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { loadMayConfig } from "@sortedyuan/may/config";
+import { loadMayConfig } from "@sortedyuan/config";
 import { userMessage } from "@sortedyuan/may/core";
 import { definePlugin, defineService } from "@sortedyuan/may/plugin";
 import { createModelPlugin } from "@sortedyuan/may/services/models";

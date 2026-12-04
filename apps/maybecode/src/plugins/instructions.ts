@@ -34,16 +34,17 @@ export function createMaybeCodeInstructionsPlugin(
           { ...registration, id: context.pluginId, order: -100 },
         ),
       );
-      state.runtimeInstructions = () =>
+      const runtimeInstructions = () =>
         maybeCodeRuntimeInstructions(
           environment,
           ToolRegistry.compose(catalog.snapshot(), context.optional(applicationServices.tools) ?? []),
         );
+      state.runtimeInstructions = runtimeInstructions;
       context.defer(() => {
         state.runtimeInstructions = undefined;
       });
       context.defer(
-        sources.add(() => "# Current environment\n\n" + state.runtimeInstructions!(), {
+        sources.add(() => "# Current environment\n\n" + runtimeInstructions(), {
           ...registration,
           id: `${context.pluginId}.environment`,
           order: -80,

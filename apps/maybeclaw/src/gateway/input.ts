@@ -9,7 +9,7 @@ import { gatewayInput } from "../gateway-input.js";
 import { gatewayEntry } from "../gateway-settings.js";
 import type { GatewayRepository } from "../gateway-repository.js";
 import type { GatewayStore } from "../gateway-store.js";
-import type { AgentGateway, GatewayInput, GatewayReceipt } from "../gateway.js";
+import type { GatewayInput, GatewayReceipt } from "../gateway-types.js";
 import {
   actorKey,
   digest,
@@ -23,52 +23,9 @@ import {
   type GatewaySettings,
   type GatewayTask,
 } from "../gateway-types.js";
-import { submitInput } from "./submission.js";
+import { submitInput, type GatewayInputOwner } from "./submission.js";
 
-export interface GatewayInputOwner extends Pick<
-  AgentGateway,
-  | "sessions"
-  | "session"
-  | "createSession"
-  | "manageSession"
-  | "changed"
-  | "status"
-  | "messages"
-  | "resolveApproval"
-  | "reconcileApproval"
-  | "isAdmin"
-  | "stop"
-> {
-  readonly store: GatewayStore;
-  readonly repository: GatewayRepository;
-  readonly options: { settings: GatewaySettings };
-  readonly inputAdmissions: Map<string, Promise<void>>;
-  readonly admission: Map<string, { fingerprint: string; job: Promise<GatewayReceipt> }>;
-  readonly closing: boolean;
-  requireAdmin(session: GatewaySession, actor: GatewayActor): void;
-  authorizeAgent(id: string, actor: GatewayActor, entry?: GatewaySession["entry"], acceptedWork?: boolean): void;
-  requestApproval(
-    session: GatewaySession,
-    agentId: string,
-    actor: GatewayActor,
-    kind: GatewayApproval["kind"],
-    requestId: string,
-    text: string,
-    taskId?: string,
-  ): GatewayApproval;
-  binding(session: GatewaySession, agentId: string): Promise<GatewayBinding>;
-  resolveAdapter(id: string): Promise<GatewayAgentAdapter>;
-  record(
-    session: GatewaySession,
-    data: Omit<GatewayMessage, "id" | "sessionId" | "seq" | "createdAt">,
-    deliver?: boolean,
-  ): GatewayMessage;
-  pluginHost(): Promise<PluginHost>;
-  coordinationStore(): CoordinationStore;
-  coordinationAgents(session: GatewaySession, actor: GatewayActor, graphId: string): Record<string, CoordinationAgent>;
-  policy(session: GatewaySession, actor: GatewayActor): CoordinationPolicy;
-  launch(runtime: CoordinationRuntime, id: string): void;
-}
+export type { GatewayInputOwner } from "./submission.js";
 
 const terminal = (status: string) => ["completed", "failed", "cancelled"].includes(status);
 
@@ -183,7 +140,7 @@ export async function processInput(
       while (words.length) {
         const flag = words.shift(),
           value = words.shift();
-        if (!value || !["--agent", "--allow-agent"].includes(flag!))
+        if (!value || (flag !== "--agent" && flag !== "--allow-agent"))
           throw new Error("用法：/session create <名称> --agent <Agent> [--allow-agent <Agent>]");
         (flag === "--agent" ? agents : allowed).push(value);
       }
@@ -216,9 +173,9 @@ export async function processInput(
         sessionId: session.id,
       };
     }
-    if (!parsed.literalSession && ["archive", "restore", "delete"].includes(target ?? "")) {
+    if (!parsed.literalSession && (target === "archive" || target === "restore" || target === "delete")) {
       const session = this.session(words.shift() ?? selected ?? "", actor);
-      await this.manageSession(session, actor, target!, words.includes("--confirm"));
+      await this.manageSession(session, actor, target, words.includes("--confirm"));
       return { text: `会话操作已完成：${target}`, sessionId: session.id };
     }
     selected = this.session(target ?? "", actor).id;
@@ -242,11 +199,12 @@ export async function processInput(
   if (!selected)
     throw new Error("请先创建并选择会话：/session create <名称> --agent <Agent>，然后 /session select <会话>。");
   const session = this.session(selected, actor);
-  let agentId = words[0]?.startsWith("@")
-    ? words.shift()!.slice(1)
-    : reply?.sessionId === session.id
-      ? reply.agentId
-      : undefined;
+  const first = words[0];
+  let agentId = reply?.sessionId === session.id ? reply.agentId : undefined;
+  if (first?.startsWith("@")) {
+    words.shift();
+    agentId = first.slice(1);
+  }
   const command = words[0];
   if (command === "/history") {
     const marker = words.indexOf("--before"),
@@ -255,10 +213,11 @@ export async function processInput(
     const messages = this.messages(session.id, actor)
       .filter((message) => message.seq < before)
       .slice(-20);
+    const oldest = messages[0];
     return {
       text:
         messages.map((message) => `${message.seq} · ${message.agentId ?? message.kind}\n${message.text}`).join("\n\n") +
-        (messages.length ? `\n/history --before ${messages[0]!.seq}` : "暂无历史。"),
+        (oldest ? `\n/history --before ${oldest.seq}` : "暂无历史。"),
       sessionId: session.id,
     };
   }
@@ -344,7 +303,8 @@ export async function processInput(
       const adapter = await this.resolveAdapter(id),
         binding = await this.binding(session, id);
       if (!adapter.command) throw new Error("该 Agent 没有声明命令能力。");
-      return { text: await adapter.command(binding.conversationId!, name, words.slice(4)), sessionId: session.id };
+      if (binding.conversationId === undefined) throw new Error("Agent 对话尚未就绪。");
+      return { text: await adapter.command(binding.conversationId, name, words.slice(4)), sessionId: session.id };
     }
     throw new Error("用法：/agent list|default|allow|create|command");
   }

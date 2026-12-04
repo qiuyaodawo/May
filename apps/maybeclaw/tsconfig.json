@@ -9,6 +9,7 @@
     "types": ["node"]
   },
   "references": [
+    { "path": "../../packages/config" },
     { "path": "../../packages/may" },
     { "path": "../../packages/gateway" },
     { "path": "../../packages/observability" },

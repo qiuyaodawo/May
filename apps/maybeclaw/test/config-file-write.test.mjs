@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { access, chmod, lstat, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { updateDefaultMayModel } from "@sortedyuan/may/config";
+import { updateDefaultMayModel } from "@sortedyuan/config";
 import { acquireFileLock, withFileAccess } from "@sortedyuan/may/storage";
 import { closeServer, createTestDirectory, trackServer } from "@sortedyuan/test-support";
 import {

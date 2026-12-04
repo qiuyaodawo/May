@@ -1,4 +1,4 @@
-import type { GoalBudget, GoalState } from "@sortedyuan/may/goals";
+import type { GoalBudget, GoalState } from "@sortedyuan/goals";
 import type { MaybeCodeController } from "./controller.js";
 
 export const GOAL_COMMAND_USAGE =
@@ -8,8 +8,8 @@ export function parseGoalStart(arguments_: readonly string[]): { objective: stri
   let index = 0;
   const budget: { maxRuns?: number; maxTotalTokens?: number; maxDurationMs?: number } = {};
   const fields = { "--max-runs": "maxRuns", "--tokens": "maxTotalTokens", "--duration-ms": "maxDurationMs" } as const;
-  while (index < arguments_.length && arguments_[index]!.startsWith("--")) {
-    const option = arguments_[index++]!;
+  for (let option = arguments_[index]; option?.startsWith("--"); option = arguments_[index]) {
+    index++;
     if (option === "--") break;
     if (!(option in fields)) throw new Error(`Unknown goal option: ${option}`);
     const field = fields[option as keyof typeof fields];
@@ -27,22 +27,22 @@ export function parseGoalStart(arguments_: readonly string[]): { objective: stri
 export async function executeGoalCommand(arguments_: readonly string[], app: MaybeCodeController): Promise<string> {
   const [verb = "status", ...rest] = arguments_;
   if (verb === "start") {
-    if (!app.startGoal) throw new Error("This controller cannot start goals");
+    if (!app.goals.startGoal) throw new Error("This controller cannot start goals");
     const { objective, budget } = parseGoalStart(rest);
-    return formatGoal(await app.startGoal(objective, budget));
+    return formatGoal(await app.goals.startGoal(objective, budget));
   }
   if (rest.length) throw new Error(GOAL_COMMAND_USAGE);
-  if (verb === "status") return formatGoal(app.application.getGoal());
+  if (verb === "status") return formatGoal(app.goals.getGoal());
   const method =
     verb === "pause"
-      ? app.pauseGoal
+      ? app.goals.pauseGoal
       : verb === "resume"
-        ? app.resumeGoal
+        ? app.goals.resumeGoal
         : verb === "cancel"
-          ? app.cancelGoal
+          ? app.goals.cancelGoal
           : undefined;
   if (!method) throw new Error(GOAL_COMMAND_USAGE);
-  return formatGoal(await method.call(app));
+  return formatGoal(await method.call(app.goals));
 }
 
 export function formatGoal(goal: GoalState | undefined): string {

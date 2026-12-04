@@ -3,8 +3,7 @@ import { spawn } from "node:child_process";
 import test from "node:test";
 import { realpath } from "node:fs/promises";
 import { createTestDirectory } from "@sortedyuan/test-support";
-import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
 import { MaybeCodeWorkspace } from "../dist/workspace.js";
 import { parseMaybeCodeArgs } from "../dist/args.js";
 import { startMaybeCodeWebUI } from "../dist/web-ui.js";
@@ -76,8 +75,7 @@ test(
     const workspace = await realpath(await createTestDirectory(t, "maybecode/ready-json"));
     const token = "ready-json-fixture-token-0123456789ab";
     const script = `
-    import { InMemorySessionStore } from "@sortedyuan/may/session";
-    import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+    import { InMemorySessionCatalog, InMemorySessionStore } from "@sortedyuan/may/session";
     import { MaybeCodeWorkspace } from "./dist/workspace.js";
     import { runMaybeCodeWebUI } from "./dist/web-ui.js";
     const app = await MaybeCodeWorkspace.open({

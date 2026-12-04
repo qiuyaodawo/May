@@ -9,7 +9,7 @@ import {
 import { coordinationService } from "@sortedyuan/coordination/plugin";
 import type { PluginHost } from "@sortedyuan/may/plugin";
 import type { ContentPart } from "@sortedyuan/may/core";
-import type { AgentGateway } from "../gateway.js";
+import type { GatewayOperations } from "../gateway-types.js";
 import type { GatewayRepository } from "../gateway-repository.js";
 import type { GatewayStore } from "../gateway-store.js";
 import {
@@ -24,7 +24,7 @@ import {
 } from "../gateway-types.js";
 import { completeTask, projectTask, type GraphRecord } from "./task-projection.js";
 
-export interface GatewayTaskOwner extends Pick<AgentGateway, "session" | "canAccess" | "changed"> {
+export interface GatewayTaskOwner extends Pick<GatewayOperations, "session" | "canAccess" | "changed"> {
   readonly store: GatewayStore;
   readonly repository: GatewayRepository;
   readonly options: { settings: GatewaySettings };
@@ -80,20 +80,23 @@ export async function dispatchTask(this: GatewayTaskOwner, taskId: string, actor
   const session = this.session(task.sessionId, actor);
   this.requireAdmin(session, actor);
   if (terminal(task.status)) return task;
-  if (this.graphs.has(task.graphId)) {
-    await this.graphs.get(task.graphId)!.start();
-    return this.store.get<GatewayTask>("tasks", taskId)!;
+  const active = this.graphs.get(task.graphId);
+  if (active) {
+    await active.start();
+  } else {
+    const graph = this.store.get<GraphRecord>("graphs", task.graphId);
+    if (!graph) throw new Error("任务的协作记录不存在。");
+    const runtime = await (await this.pluginHost()).get(coordinationService).resume({
+      id: graph.id,
+      store: this.coordinationStore(),
+      agents: this.coordinationAgents(session, graph.actor, graph.id),
+      policy: this.policy(session, graph.actor),
+    });
+    this.launch(runtime, graph.id);
   }
-  const graph = this.store.get<GraphRecord>("graphs", task.graphId);
-  if (!graph) throw new Error("任务的协作记录不存在。");
-  const runtime = await (await this.pluginHost()).get(coordinationService).resume({
-    id: graph.id,
-    store: this.coordinationStore(),
-    agents: this.coordinationAgents(session, graph.actor, graph.id),
-    policy: this.policy(session, graph.actor),
-  });
-  this.launch(runtime, graph.id);
-  return this.store.get<GatewayTask>("tasks", taskId)!;
+  const dispatched = this.store.get<GatewayTask>("tasks", taskId);
+  if (!dispatched) throw new Error("任务不存在。");
+  return dispatched;
 }
 
 export async function restore(this: GatewayTaskOwner): Promise<void> {

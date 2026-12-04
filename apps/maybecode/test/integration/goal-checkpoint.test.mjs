@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { goalGitFixture, waitForGoal } from "../fixtures/goal-git.mjs";
-import { createGoalsPlugin } from "@sortedyuan/may/goals/plugin";
-import { GoalController } from "@sortedyuan/may/goals";
-import { InMemoryContextFactory } from "@sortedyuan/may/context";
-import { MaybeCodeApplication } from "../../dist/application.js";
+import { createGoalsPlugin } from "@sortedyuan/goals/plugin";
 import { MaybeCodeWorkspace } from "../../dist/workspace.js";
 import { gitRequestService, startGitGoalRequest } from "../../dist/git-request.js";
 
@@ -24,11 +20,11 @@ test(
       await app.close();
       await fixture.cleanup();
     });
-    await app.startGoal(
+    await app.goals.startGoal(
       "Use write to create goal.txt containing exactly COMPLETED_GOAL followed by a newline, then call update_goal with status completed and evidence that the requested file was written. Do not use shell.",
     );
     await waitForGoal(app);
-    assert.equal(app.application.getGoal().status, "completed", JSON.stringify(app.application.getGoal()));
+    assert.equal(app.goals.getGoal().status, "completed", JSON.stringify(app.goals.getGoal()));
     assert.equal(await readFile(join(fixture.workspace, "goal.txt"), "utf8"), "COMPLETED_GOAL\n");
     assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "2");
     const history = await app.history();
@@ -40,17 +36,17 @@ test(
       ),
       true,
     );
-    const point = (await app.getForkPoints(app.sessionId)).find((point) => point.runId === final.runId);
+    const point = (await app.git.getForkPoints(app.sessionId)).find((point) => point.runId === final.runId);
     assert.equal(point.available, true);
     assert.equal(point.worktreeAvailable, true);
     assert.equal(
       (await fixture.gitWorkspace.checkpointByRun(app.sessionId, final.runId)).historyPosition,
       Number(point.id.slice(app.sessionId.length + 1)),
     );
-    const forkId = await app.forkSession(point.id, "current");
+    const forkId = await app.git.forkSession(point.id, "current");
     assert.notEqual(forkId, final.sessionId);
-    assert.equal(app.application.getGoal(), undefined);
-    assert.equal((await app.getForkPoints(forkId)).find((item) => item.runId === final.runId).available, true);
+    assert.equal(app.goals.getGoal(), undefined);
+    assert.equal((await app.git.getForkPoints(forkId)).find((item) => item.runId === final.runId).available, true);
   },
 );
 
@@ -113,18 +109,18 @@ test(
       await competitor.close();
       await fixture.cleanup();
     });
-    await app.startGoal(
+    await app.goals.startGoal(
       "Call get_goal at the beginning of every Run. When usage.runs is 1, use write to create goal.txt containing exactly NEEDS_VERIFICATION followed by a newline, then update_goal completed. During subsequent Runs, follow the verifier's correction in goal.progress and request completion again. Do not use shell.",
       { maxRuns: 3 },
     );
     await waitForGoal(app);
-    assert.equal(app.application.getGoal().status, "completed", JSON.stringify(app.application.getGoal()));
-    assert.equal(app.application.getGoal().completion.source, "verifier");
+    assert.equal(app.goals.getGoal().status, "completed", JSON.stringify(app.goals.getGoal()));
+    assert.equal(app.goals.getGoal().completion.source, "verifier");
     assert.equal(checks, 2);
     assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "3");
     const yielded = (await app.history()).filter((event) => event.type === "run.yielded");
     assert.equal(yielded.length, 2);
-    const points = await app.getForkPoints(app.sessionId);
+    const points = await app.git.getForkPoints(app.sessionId);
     assert.equal(points.find((point) => point.runId === yielded[0].runId).available, false);
     assert.equal(points.find((point) => point.runId === yielded[1].runId).available, true);
     assert.equal(points.find((point) => point.runId === yielded[1].runId).worktreeAvailable, true);
@@ -134,42 +130,26 @@ test(
 );
 
 test(
-  "public Goal adapter forwards continuation options and finalizes actual file checkpoints",
+  "the Goal plugin forwards continuation options and finalizes actual file checkpoints",
   {
     timeout: 120_000,
     skip: process.env.MAY_GIT_CHECKPOINT_TEST_COMMITS !== "1",
   },
   async (t) => {
-    const fixture = await goalGitFixture("public-goal-adapter-");
-    const goals = new GoalController();
-    const app = await MaybeCodeApplication.open({
-      ...fixture.options,
-      goals: false,
-      model: goals.wrapModel(fixture.options.model),
-      contextFactory: goals.wrapContextFactory(new InMemoryContextFactory()),
-      toolSource: () => goals.tools(),
-      gitWorkspace: fixture.gitWorkspace,
-    });
+    const fixture = await goalGitFixture("continued-goal-");
+    const app = await MaybeCodeWorkspace.open(fixture.options);
     t.after(async () => {
-      await goals.close();
       await app.close();
       await fixture.cleanup();
     });
-    await goals.attach(app.goalAgent(), {
-      async read() {
-        return existsSync(fixture.statePath) ? JSON.parse(await readFile(fixture.statePath, "utf8")) : undefined;
-      },
-      async write(state) {
-        await writeFile(fixture.statePath, JSON.stringify(state));
-      },
-    });
-    await goals.start(
+    await app.goals.startGoal(
       "Call get_goal at the beginning of each Run. When usage.runs is 1, use write to create first.txt containing exactly FIRST_GOAL_RUN followed by a newline, then reply READY without update_goal. When usage.runs is 2, create second.txt containing exactly FINAL_GOAL_RUN followed by a newline, then update_goal completed. Do not use shell.",
       { maxRuns: 2 },
     );
-    await goals.wait();
-    assert.equal(goals.getGoal().status, "completed", JSON.stringify(goals.getGoal()));
-    assert.equal(goals.getGoal().usage.runs, 2);
+    await waitForGoal(app);
+    const goal = app.goals.getGoal();
+    assert.equal(goal.status, "completed", JSON.stringify(goal));
+    assert.equal(goal.usage.runs, 2);
     assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "3");
     assert.equal(await readFile(join(fixture.workspace, "first.txt"), "utf8"), "FIRST_GOAL_RUN\n");
     assert.equal(await readFile(join(fixture.workspace, "second.txt"), "utf8"), "FINAL_GOAL_RUN\n");
@@ -177,7 +157,7 @@ test(
     assert.equal(history.filter((event) => event.type === "input.submitted").length, 1);
     const final = [...history].reverse().find((event) => event.type === "run.yielded");
     assert.ok(final, "Goal continuation must retain its shouldYield option");
-    const position = (await app.branchPositions()).find((position) => position.runId === final.runId);
+    const position = (await app.application.branchPositions()).find((position) => position.runId === final.runId);
     assert.equal(position.available, true);
     assert.equal(
       (await fixture.gitWorkspace.checkpointByRun(app.sessionId, final.runId)).historyPosition,
@@ -248,24 +228,24 @@ test(
       await competitor.close();
       await fixture.cleanup();
     });
-    await app.startGoal(
+    await app.goals.startGoal(
       "Use write to create retained.txt containing exactly RETAINED_GOAL followed by a newline, then update_goal completed. Do not create any other files. Do not use shell.",
     );
     await waitForGoal(app);
-    assert.equal(app.application.getGoal().status, "failed");
-    assert.match(app.application.getGoal().reason, /ENOENT/u);
+    assert.equal(app.goals.getGoal().status, "failed");
+    assert.match(app.goals.getGoal().reason, /ENOENT/u);
     assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "1");
     assert.match(await fixture.git("status", "--porcelain"), /retained\.txt/u);
     assert.equal(
-      (await app.getForkPoints(app.sessionId)).some((point) => point.available),
+      (await app.git.getForkPoints(app.sessionId)).some((point) => point.available),
       false,
     );
     const afterFailure = await competitor.submit({ input: "Reply exactly FAILURE_LEASE_RELEASED without tools." });
     assert.match(JSON.stringify((await afterFailure.result).message), /FAILURE_LEASE_RELEASED/u);
     assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "1");
-    await app.cancelGoal();
+    await app.goals.cancelGoal();
     verification = "wait-for-cancellation";
-    await app.startGoal(
+    await app.goals.startGoal(
       "Use write to create cancelled.txt containing exactly CANCELLED_GOAL followed by a newline, then update_goal completed. Do not create any other files. Do not use shell.",
     );
     await verificationStarted;
@@ -273,12 +253,12 @@ test(
       fixture.gitWorkspace.beginRound({ sessionId: competitor.sessionId }),
       /Git workspace is already in use/u,
     );
-    assert.equal((await app.pauseGoal()).status, "paused");
+    assert.equal((await app.goals.pauseGoal()).status, "paused");
     assert.equal(app.isRunning, false);
     assert.equal(await fixture.git("rev-list", "--count", "HEAD"), "2");
     assert.match(await fixture.git("status", "--porcelain"), /cancelled\.txt/u);
     assert.equal(
-      (await app.getForkPoints(app.sessionId)).some((point) => point.available),
+      (await app.git.getForkPoints(app.sessionId)).some((point) => point.available),
       false,
     );
     const afterCancellation = await competitor.submit({

@@ -10,7 +10,7 @@ import {
   loadCodingInstructions,
   type CodingInstructions,
 } from "@sortedyuan/coding-tools/instructions";
-import type { MayConfig } from "@sortedyuan/may/config";
+import type { MayConfig } from "@sortedyuan/config";
 
 import { MaybeCodeConfigError } from "./errors.js";
 import { readMaybeCodeSettings } from "./settings.js";
