@@ -12,9 +12,9 @@ import type {
   NoticeTranscriptItem,
   TranscriptItem,
   UserTranscriptItem,
-} from "./transcript-store.js";
+} from "./transcript-types.js";
 import { createCodingToolRendererRegistry, type ToolRendererRegistry } from "./tool-renderers.js";
-import type { TranscriptViewOptions } from "./transcript-view.js";
+import type { TranscriptViewOptions } from "./transcript-view-types.js";
 
 interface TranscriptItemViewOptions {
   readonly images?: TerminalImages;

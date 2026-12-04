@@ -58,9 +58,10 @@ export class FocusManager {
 
   private unregister(id: string): void {
     const index = this.entries.findIndex((entry) => entry.id === id);
-    if (index < 0) return;
+    const entry = index >= 0 ? this.entries[index] : undefined;
+    if (entry === undefined) return;
     const wasActive = this.activeId === id;
-    this.entries[index]!.target.setFocused(false);
+    entry.target.setFocused(false);
     this.entries.splice(index, 1);
     if (!wasActive) return;
     this.activeId = undefined;
@@ -72,7 +73,8 @@ export class FocusManager {
     if (this.entries.length === 0) return false;
     const currentIndex = this.entries.findIndex((entry) => entry.id === this.activeId);
     const index = currentIndex < 0 ? 0 : (currentIndex + offset + this.entries.length) % this.entries.length;
-    return this.focus(this.entries[index]!.id);
+    const next = this.entries[index];
+    return next === undefined ? false : this.focus(next.id);
   }
 
   private current(): FocusEntry | undefined {

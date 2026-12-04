@@ -1,22 +1,16 @@
 import { stripVTControlCharacters } from "node:util";
+import {
+  EXPLORATION_TOOL_NAMES,
+  isExplorationToolName,
+  isSafeExplorationToolStatus,
+  normalizeExplorationToolName,
+} from "@sortedyuan/ui-client";
 import { sanitizeTerminalText } from "../text.js";
 import type { TextDocumentLine } from "../text-selection.js";
 import { styleText, type TuiTheme } from "../theme.js";
-import type { ToolTranscriptItem, TranscriptItem } from "./transcript-store.js";
+import type { ToolTranscriptItem, TranscriptItem } from "./transcript-types.js";
 
-/**
- * Default read-only exploration tools eligible for semantic grouping when consecutive and safe.
- * @experimental
- */
-export const EXPLORATION_TOOL_NAMES: ReadonlySet<string> = new Set(["read", "glob", "grep", "fetch", "web_search"]);
-
-const NEVER_FOLD_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "question",
-  "ask_user",
-  "ask",
-  "user_input",
-  "mcp_question",
-]);
+export { EXPLORATION_TOOL_NAMES };
 
 /** @experimental */
 export interface ExplorationToolGroup {
@@ -53,13 +47,14 @@ export function isExplorationToolItem(
   } = {},
 ): item is ToolTranscriptItem {
   if (item.kind !== "tool") return false;
-  const toolName = item.call.name.trim().toLowerCase();
-  if (NEVER_FOLD_TOOL_NAMES.has(toolName)) return false;
-  const allowed = options.explorationTools ?? EXPLORATION_TOOL_NAMES;
-  if (!allowed.has(toolName)) return false;
-  if (item.status !== "completed" && item.status !== "running") return false;
+  if (!isExplorationToolName(item.call.name, options.explorationTools)) return false;
+  if (!isSafeExplorationToolStatus(item.status)) return false;
   if (item.error !== undefined && item.error !== "") return false;
-  if (item.status === "running" && options.pendingApprovalTools?.has(toolName) === true) return false;
+  if (item.status === "running" && options.pendingApprovalTools !== undefined) {
+    const rawName = item.call.name.trim().toLowerCase();
+    const normalizedName = normalizeExplorationToolName(rawName);
+    if (options.pendingApprovalTools.has(rawName) || options.pendingApprovalTools.has(normalizedName)) return false;
+  }
   return true;
 }
 

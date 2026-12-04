@@ -45,14 +45,15 @@
     "build": "tsc -b",
     "clean": "tsc -b --clean",
     "demo": "pnpm run build && node dist/demo.js",
-    "test": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/*.test.mjs test/keybindings/*.test.mjs",
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../../scripts/run-node-tests.mjs test/*.test.mjs test/keybindings/*.test.mjs",
     "test:sixel": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/terminal/*.test.mjs"
   },
   "dependencies": {
     "@sortedyuan/coding-tools": "workspace:*",
     "@sortedyuan/may": "workspace:*",
     "@sortedyuan/media": "workspace:*",
-    "@types/pngjs": "6.0.5",
+    "@sortedyuan/ui-client": "workspace:*",
     "clipboardy": "5.3.2",
     "diff": "9.0.0",
     "image-q": "4.0.0",

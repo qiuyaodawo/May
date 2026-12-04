@@ -68,18 +68,16 @@ export function createThemeController(storage?: WebUiPreferenceStorage) {
     updateControls();
   }
 
+  const controller = new AbortController();
   const controls = element("div", "theme-controls");
-  const modeButton = button(
-    "",
-    () => {
-      const nextIndex = (MODE_ORDER.indexOf(prefs.mode) + 1) % MODE_ORDER.length;
-      const nextMode = MODE_ORDER[nextIndex] ?? "system";
-      prefs = { mode: nextMode };
-      writePreferences(prefs, storage);
-      apply(true);
-    },
-    "theme-toggle-button",
-  );
+  const toggle = () => {
+    const nextIndex = (MODE_ORDER.indexOf(prefs.mode) + 1) % MODE_ORDER.length;
+    const nextMode = MODE_ORDER[nextIndex] ?? "system";
+    prefs = { mode: nextMode };
+    writePreferences(prefs, storage);
+    apply(true);
+  };
+  const modeButton = button("", toggle, "theme-toggle-button");
 
   controls.append(modeButton);
 
@@ -90,14 +88,18 @@ export function createThemeController(storage?: WebUiPreferenceStorage) {
     modeButton.title = `外观模式：${modeLabel}（点击切换）`;
   }
 
-  const onMediaChange = () => {
-    if (prefs.mode === "system") apply(false);
-  };
-  media?.addEventListener("change", onMediaChange);
+  media?.addEventListener(
+    "change",
+    () => {
+      if (prefs.mode === "system") apply(false);
+    },
+    { signal: controller.signal },
+  );
   apply(false);
 
   return {
     controls,
+    toggle,
     getPreferences: (): ThemePreferences => ({ ...prefs }),
     setPreferences(next: Partial<ThemePreferences>, animate = true): void {
       const mode = next.mode === "dark" || next.mode === "light" || next.mode === "system" ? next.mode : prefs.mode;
@@ -106,7 +108,7 @@ export function createThemeController(storage?: WebUiPreferenceStorage) {
       apply(animate);
     },
     dispose(): void {
-      media?.removeEventListener("change", onMediaChange);
+      controller.abort();
       if (transitionTimer !== undefined) {
         clearTimeout(transitionTimer);
         transitionTimer = undefined;

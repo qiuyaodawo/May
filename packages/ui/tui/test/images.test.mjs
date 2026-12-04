@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 import { FileMediaStore } from "@sortedyuan/media";
-import { imageSource } from "../../../media/test/fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 import {
   TerminalImages,
   FullscreenRenderer,

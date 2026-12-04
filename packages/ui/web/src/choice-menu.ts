@@ -37,20 +37,20 @@ export function createChoiceMenu(config: ChoiceMenuConfig): ChoiceMenuHandle {
   root.append(trigger);
 
   let menu: HTMLElement | null = null;
+  let menuController: AbortController | null = null;
   let optionButtons: HTMLButtonElement[] = [];
   let focusIndex = -1;
 
   const close = (restoreFocus = false): void => {
     if (!menu) return;
+    menuController?.abort();
+    menuController = null;
     menu.remove();
     menu = null;
     optionButtons = [];
     focusIndex = -1;
     trigger.setAttribute("aria-expanded", "false");
     trigger.removeAttribute("aria-controls");
-    window.removeEventListener("pointerdown", onOutsidePointer, true);
-    window.removeEventListener("keydown", onKeyDown, true);
-    window.removeEventListener("resize", onViewportChange);
     if (restoreFocus && trigger.isConnected) trigger.focus();
   };
 
@@ -147,9 +147,11 @@ export function createChoiceMenu(config: ChoiceMenuConfig): ChoiceMenuHandle {
     );
     setFocused(currentIndex);
 
-    window.addEventListener("pointerdown", onOutsidePointer, true);
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("resize", onViewportChange);
+    menuController = new AbortController();
+    const { signal } = menuController;
+    window.addEventListener("pointerdown", onOutsidePointer, { capture: true, signal });
+    window.addEventListener("keydown", onKeyDown, { capture: true, signal });
+    window.addEventListener("resize", onViewportChange, { signal });
   };
 
   trigger.addEventListener("click", () => {

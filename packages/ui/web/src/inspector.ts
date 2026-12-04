@@ -176,7 +176,8 @@ export function createInspector(
         close();
       }
       state = next;
-      const current = selected && next.snapshot?.blocks.find((b) => b.id === selected!.id);
+      const selectedId = selected?.id;
+      const current = selectedId !== undefined ? next.snapshot?.blocks.find((b) => b.id === selectedId) : undefined;
       if (current && JSON.stringify(current) !== JSON.stringify(selected)) {
         selected = current;
         if (field === "overview") render();

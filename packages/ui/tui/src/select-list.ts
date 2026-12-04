@@ -121,7 +121,8 @@ export class SelectList<T = string> implements InteractiveComponent, FocusTarget
   handlePointer(event: PointerEvent): boolean {
     if (event.button !== 0 || event.type !== "down" || event.y < 0 || event.y >= this.pageSize) return false;
     const index = this.offset + event.y;
-    if (this.items[index] === undefined || this.items[index]!.disabled) return false;
+    const item = this.items[index];
+    if (item === undefined || item.disabled) return false;
     this.moveTo(index);
     return true;
   }
@@ -188,24 +189,28 @@ export class SelectList<T = string> implements InteractiveComponent, FocusTarget
 
 function firstEnabled<T>(items: readonly SelectItem<T>[], start: number): number {
   for (let index = clamp(start, 0, Math.max(0, items.length - 1)); index < items.length; index++) {
-    if (items[index]!.disabled !== true) return index;
+    const item = items[index];
+    if (item !== undefined && item.disabled !== true) return index;
   }
   for (let index = 0; index < start && index < items.length; index++) {
-    if (items[index]!.disabled !== true) return index;
+    const item = items[index];
+    if (item !== undefined && item.disabled !== true) return index;
   }
   return -1;
 }
 
 function lastEnabled<T>(items: readonly SelectItem<T>[]): number {
   for (let index = items.length - 1; index >= 0; index--) {
-    if (items[index]!.disabled !== true) return index;
+    const item = items[index];
+    if (item !== undefined && item.disabled !== true) return index;
   }
   return -1;
 }
 
 function nextEnabled<T>(items: readonly SelectItem<T>[], current: number, direction: -1 | 1): number {
   for (let index = current + direction; index >= 0 && index < items.length; index += direction) {
-    if (items[index]!.disabled !== true) return index;
+    const item = items[index];
+    if (item !== undefined && item.disabled !== true) return index;
   }
   return current;
 }

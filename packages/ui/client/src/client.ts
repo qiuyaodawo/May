@@ -73,7 +73,8 @@ export class UiClient {
     await disconnected;
     if (generation !== this.generation) return;
     this.token = token;
-    this.lifetime = new AbortController();
+    const lifetime = new AbortController();
+    this.lifetime = lifetime;
     this.update({ connection: "connecting", error: null });
     try {
       await this.refresh();
@@ -85,7 +86,7 @@ export class UiClient {
       throw error;
     }
     if (generation === this.generation) {
-      const watch = this.watch(this.lifetime!.signal, generation).then(
+      const watch = this.watch(lifetime.signal, generation).then(
         () => {
           this.watches.delete(watch);
         },
@@ -219,16 +220,13 @@ export class UiClient {
     const snapshot = this.value.snapshot,
       generation = this.generation,
       selection = this.selectionVersion;
-    if (
-      !snapshot ||
-      this.value.connection !== "connected" ||
-      (scoped && (this.value.selecting || !snapshot.selectedId))
-    )
+    const selected = scoped ? snapshot?.selectedId : undefined;
+    if (!snapshot || this.value.connection !== "connected" || (scoped && (this.value.selecting || !selected)))
       throw new UiError(409, "请先连接并选择资源。");
     const params = new URLSearchParams({
       ...args,
       hostId: snapshot.hostId,
-      ...(scoped ? { selected: snapshot.selectedId! } : {}),
+      ...(selected ? { selected } : {}),
     });
     const result = (await this.json(`/api/ui/${kind}?${params}`)) as T;
     if (

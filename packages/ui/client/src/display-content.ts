@@ -28,3 +28,7 @@ export function lspRenamePreviewText(data: unknown): string {
     })
     .join("\n\n");
 }
+
+export function isLspRenamePreview(kind: string, version: number): boolean {
+  return version === 1 && (kind === "may.lsp-rename-preview" || kind === "maybecode.lsp-rename-preview");
+}

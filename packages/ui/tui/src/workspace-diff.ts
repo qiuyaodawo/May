@@ -66,30 +66,21 @@ export class WorkspaceDiffViewer implements InteractiveComponent {
       return true;
     }
     const commandKey = !stroke.ctrl && !stroke.alt && !stroke.meta;
-    if (
-      commandKey &&
-      this.mode !== "search" &&
-      this.diff.restorePreviewId &&
-      stroke.key === "y" &&
-      this.options.onApply
-    ) {
+    const restorePreviewId = this.diff.restorePreviewId;
+    const onApply = this.options.onApply;
+    if (commandKey && this.mode !== "search" && restorePreviewId && stroke.key === "y" && onApply) {
       this.perform(async () => {
-        await this.options.onApply!(this.diff.restorePreviewId!);
+        await onApply(restorePreviewId);
         this.options.onClose();
       });
       return true;
     }
-    if (
-      commandKey &&
-      this.mode !== "search" &&
-      stroke.key === "r" &&
-      !this.diff.restorePreviewId &&
-      this.selection.selected &&
-      this.options.onRestore
-    ) {
-      const path = this.selection.selected.path;
+    const selected = this.selection.selected;
+    const onRestore = this.options.onRestore;
+    if (commandKey && this.mode !== "search" && stroke.key === "r" && !restorePreviewId && selected && onRestore) {
+      const path = selected.path;
       this.perform(async () => {
-        this.diff = await this.options.onRestore!(path);
+        this.diff = await onRestore(path);
         this.selection.setItems(this.diff.files);
         this.selection.move("home");
         this.mode = "patch";

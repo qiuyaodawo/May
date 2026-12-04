@@ -69,8 +69,9 @@ export class Column implements Component {
     let cursor: CursorPosition | undefined;
 
     for (let index = 0; index < this.items.length; index++) {
-      const item = this.items[index]!;
-      const height = heights[index]!;
+      const item = this.items[index];
+      const height = heights[index];
+      if (item === undefined || height === undefined) continue;
       if (index > 0) {
         lines.push(...blankLines(Math.min(this.gap, size.height - lines.length)));
       }
@@ -126,11 +127,12 @@ function allocateHeights(items: readonly ColumnItem[], available: number): numbe
   if (remaining < 0) {
     const order = items
       .map((_, index) => index)
-      .sort((a, b) => Number(items[a]!.height !== undefined) - Number(items[b]!.height !== undefined) || a - b);
+      .sort((a, b) => Number(items[a]?.height !== undefined) - Number(items[b]?.height !== undefined) || a - b);
     for (const index of order) {
       if (remaining >= 0) break;
-      const reduction = Math.min(heights[index]!, -remaining);
-      heights[index] = heights[index]! - reduction;
+      const current = heights[index] ?? 0;
+      const reduction = Math.min(current, -remaining);
+      heights[index] = current - reduction;
       remaining += reduction;
     }
     return heights;
@@ -142,7 +144,7 @@ function allocateHeights(items: readonly ColumnItem[], available: number): numbe
   let totalWeight = flexItems.reduce((sum, item) => sum + item.weight, 0);
   for (const item of flexItems) {
     const share = totalWeight === item.weight ? remaining : Math.floor((remaining * item.weight) / totalWeight);
-    heights[item.index] = heights[item.index]! + share;
+    heights[item.index] = (heights[item.index] ?? 0) + share;
     remaining -= share;
     totalWeight -= item.weight;
   }

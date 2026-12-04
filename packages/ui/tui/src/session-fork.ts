@@ -149,7 +149,7 @@ export class SessionForkTree {
   }
 }
 
-const bindings = [
+const bindingPairs: readonly (readonly [string, string])[] = [
   ["up", "up"],
   ["down", "down"],
   ["pageup", "page-up"],
@@ -163,7 +163,8 @@ const bindings = [
   ["enter", "accept"],
   ["escape", "cancel"],
   ["ctrl+c", "cancel"],
-].map(([keys, action]) => ({ context: "fork", keys: keys!, action: action! }));
+];
+const bindings = bindingPairs.map(([keys, action]) => ({ context: "fork", keys, action }));
 
 /** @experimental */
 export class SessionForkPicker implements InteractiveComponent {

@@ -17,7 +17,7 @@ import {
   type SessionEvent,
 } from "@sortedyuan/may/session";
 import type { UiBlock, UiBlockStatus, UiDiagnostic, UiInteraction } from "./protocol.js";
-import { assistantDisplayContent, lspRenamePreviewText } from "./display-content.js";
+import { assistantDisplayContent, isLspRenamePreview, lspRenamePreviewText } from "./display-content.js";
 
 const LIMIT = 65_536;
 function bounded(text: string): string {
@@ -80,7 +80,9 @@ export class UiProjection {
     this.blocks.set(block.id, block);
     let removed = false;
     while (this.blocks.size > this.maxBlocks) {
-      this.blocks.delete(this.blocks.keys().next().value!);
+      const oldest = this.blocks.keys().next();
+      if (oldest.done) throw new RangeError("Projection block limit must be nonnegative");
+      this.blocks.delete(oldest.value);
       removed = true;
     }
     if (removed) {
@@ -298,10 +300,9 @@ export class UiProjection {
       presentation: {
         kind: event.kind,
         version: event.version,
-        text:
-          event.kind === "maybecode.lsp-rename-preview" && event.version === 1
-            ? bounded(lspRenamePreviewText(event.data))
-            : displayValue(event.data),
+        text: isLspRenamePreview(event.kind, event.version)
+          ? bounded(lspRenamePreviewText(event.data))
+          : displayValue(event.data),
       },
     });
   }

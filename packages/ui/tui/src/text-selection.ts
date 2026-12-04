@@ -3,36 +3,9 @@ import sliceAnsi from "slice-ansi";
 import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
 import type { RenderResult, RenderSize } from "./component.js";
+import type { TextCopyRange, TextDocumentLine, TextRow, TextSpan } from "./text-selection-types.js";
 
-/** @experimental */
-export interface TextSpan {
-  readonly x: number;
-  readonly width: number;
-  readonly start: number;
-  readonly end: number;
-}
-
-/** @experimental */
-export interface TextRow {
-  readonly sourceId: string;
-  readonly source: string;
-  readonly start: number;
-  readonly end: number;
-  readonly spans: readonly TextSpan[];
-}
-
-/** @experimental */
-export interface TextCopyRange {
-  readonly start: number;
-  readonly end: number;
-}
-
-/** @experimental */
-export interface TextDocumentLine {
-  readonly value: string;
-  /** 未提供时，该行用于界面装饰，不进入复制内容。 */
-  readonly copy?: TextCopyRange;
-}
+export type { TextCopyRange, TextDocumentLine, TextRow, TextSpan };
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -55,8 +28,9 @@ export function renderTextDocument(
     options.sourceId === undefined
       ? ""
       : document
-          .filter((line) => line.copy !== undefined)
-          .map((line) => stripVTControlCharacters(line.value).slice(line.copy!.start, line.copy!.end))
+          .flatMap((line) =>
+            line.copy === undefined ? [] : [stripVTControlCharacters(line.value).slice(line.copy.start, line.copy.end)],
+          )
           .join("\n");
   const lines: string[] = [];
   const textRows: Array<TextRow | undefined> = [];
@@ -68,7 +42,10 @@ export function renderTextDocument(
         ? 0
         : Math.min(
             Math.max(0, size.width - 2),
-            Math.max(options.continuationIndent, /^ */u.exec(stripVTControlCharacters(expanded.value))![0].length),
+            Math.max(
+              options.continuationIndent,
+              (/^ */u.exec(stripVTControlCharacters(expanded.value))?.[0] ?? "").length,
+            ),
           );
     const wrapped =
       options.wrap === false
@@ -178,10 +155,11 @@ export function textRowOffset(row: TextRow, x: number): number {
 export function highlightTextRow(line: string, row: TextRow, start: number, end: number): string {
   if (row.end <= start || row.start >= end) return line;
   const spans = row.spans.filter((span) => span.start < end && span.end > start);
-  if (spans.length === 0) return line;
-  const first = spans[0]!.x;
-  const last = spans.at(-1)!;
-  const after = last.x + last.width;
+  const firstSpan = spans[0];
+  const lastSpan = spans.at(-1);
+  if (firstSpan === undefined || lastSpan === undefined) return line;
+  const first = firstSpan.x;
+  const after = lastSpan.x + lastSpan.width;
   return (
     sliceAnsi(line, 0, first) +
     "\x1b[7m" +

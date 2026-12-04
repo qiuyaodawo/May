@@ -148,21 +148,18 @@ export function createNotificationCoordinator(options: NotificationCoordinatorOp
       });
   };
 
+  const listenerController = new AbortController();
   const syncFocus = () => {
     if (isWindowFocused()) acquireLock();
     else releaseLock();
   };
 
-  const onVisibilityChange = () => syncFocus();
-  const onFocus = () => syncFocus();
-  const onBlur = () => releaseLock();
-  const onPageHide = () => releaseLock();
-
   if (typeof window !== "undefined" && typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("pagehide", onPageHide);
+    const { signal } = listenerController;
+    document.addEventListener("visibilitychange", syncFocus, { signal });
+    window.addEventListener("focus", syncFocus, { signal });
+    window.addEventListener("blur", releaseLock, { signal });
+    window.addEventListener("pagehide", releaseLock, { signal });
     syncFocus();
   }
 
@@ -202,14 +199,9 @@ export function createNotificationCoordinator(options: NotificationCoordinatorOp
     },
     dispose() {
       disposed = true;
+      listenerController.abort();
       releaseLock();
       localSeen.clear();
-      if (typeof window !== "undefined" && typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", onVisibilityChange);
-        window.removeEventListener("focus", onFocus);
-        window.removeEventListener("blur", onBlur);
-        window.removeEventListener("pagehide", onPageHide);
-      }
     },
   };
 }

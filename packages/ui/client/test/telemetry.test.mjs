@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { createTelemetryPanel } from "../dist/index.js";
-import {
-  BasicTracer,
-  DiagnosticsStore,
-  InMemorySpanProcessor,
-  ratioSampler,
-} from "../../../observability/dist/index.js";
+import { BasicTracer, DiagnosticsStore, InMemorySpanProcessor, ratioSampler } from "@sortedyuan/observability";
 
 test("telemetry panel displays independent real span durations, ongoing spans and local coverage", async () => {
   const diagnostics = new DiagnosticsStore();

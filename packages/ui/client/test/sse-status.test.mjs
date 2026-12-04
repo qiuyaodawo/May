@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { until } from "@sortedyuan/test-support";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { ApplicationUiHost } from "../dist/application.js";
 import { startUiServer } from "../dist/server.js";
 import { UiClient } from "../dist/index.js";

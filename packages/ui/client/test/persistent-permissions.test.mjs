@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { AgentApplication, AgentWorkspace } from "@sortedyuan/may";
 import { InMemoryPermissionRuleStore, PermissionToolExecutor } from "@sortedyuan/may/permissions";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { DeepSeekModel } from "@sortedyuan/providers/deepseek";
 import { ApplicationUiHost } from "../dist/application.js";
 import { UiProjection } from "../dist/projection.js";
@@ -125,11 +125,9 @@ test("UI rule management validates membership and accepts only documented comman
     catalog: new InMemorySessionCatalog(),
     openApplication: (selection) =>
       AgentApplication.open({
-        ...selection,
-        store,
-        permissionRuleStore: rules,
-        permissionPolicy: policy,
-        model: new DeepSeekModel({ apiKey: "unused-for-offline-rule-management", model: "deepseek-chat" }),
+        session: { ...selection, store },
+        permissions: { permissionRuleStore: rules, permissionPolicy: policy },
+        runtime: { model: new DeepSeekModel({ apiKey: "unused-for-offline-rule-management", model: "deepseek-chat" }) },
       }),
   });
   const rule = await workspace.createPermissionRule(

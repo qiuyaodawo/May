@@ -3,8 +3,8 @@ import { testOutputRoot } from "@sortedyuan/test-support";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import test from "node:test";
+import { userMessage } from "@sortedyuan/may/core";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { SessionSteeringQueue } from "../../../may/dist/session/steering.js";
 import { UiProjection } from "../dist/projection.js";
 import { recordedField, searchHistory } from "../dist/reading.js";
 
@@ -24,19 +24,33 @@ test("file history and live projection retain steering text, FIFO order, and ful
     type: "input.submitted",
     message: { role: "user", content: [{ type: "text", text: "Original request" }] },
   });
-  const queue = new SessionSteeringQueue(record);
   const first = "Additional context ".repeat(5000) + "search-at-end";
-  await queue.enqueue({ inputId: "first", input: first }, "active");
-  await queue.enqueue({ inputId: "second", input: "Second message" }, "active");
+  const firstMessage = userMessage(first);
+  const secondMessage = userMessage("Second message");
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "first", message: firstMessage, runId: "active", status: "pending" },
+  });
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "second", message: secondMessage, runId: "active", status: "pending" },
+  });
   const before = new UiProjection();
   before.history(await store.inspect("steering"));
   assert.equal(before.blocks.size, 1);
-  const messages = await queue.deliver("active", 1, new AbortController().signal);
-  await queue.enqueue({ inputId: "cancelled", input: "Do not deliver" });
-  await queue.cancel("Stopped");
-  const idle = await queue.enqueue({ inputId: "idle", input: "Idle follow-up" });
-  await record({ type: "input.submitted", inputId: idle.inputId, message: idle.message });
-  queue.submitted(idle.inputId);
+  const messages = [firstMessage, secondMessage];
+  await record({ type: "input.steering.delivered", runId: "active", step: 1, inputIds: ["first", "second"] });
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "cancelled", message: userMessage("Do not deliver"), status: "idle" },
+  });
+  await record({ type: "input.steering.finished", inputIds: ["cancelled"], status: "cancelled", reason: "Stopped" });
+  const idleMessage = userMessage("Idle follow-up");
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "idle", message: idleMessage, status: "idle" },
+  });
+  await record({ type: "input.submitted", inputId: "idle", message: idleMessage });
 
   const history = await new FileSessionStore(directory).inspect("steering");
   const projection = new UiProjection();

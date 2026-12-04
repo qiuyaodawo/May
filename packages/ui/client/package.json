@@ -22,6 +22,10 @@
       "types": "./dist/projection.d.ts",
       "import": "./dist/projection.js"
     },
+    "./slash-commands": {
+      "types": "./dist/slash-commands.d.ts",
+      "import": "./dist/slash-commands.js"
+    },
     "./server": {
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
@@ -34,13 +38,15 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/*.test.mjs"
+    "test": "pnpm --filter @sortedyuan/observability run build && pnpm run build && pnpm run test:unit",
+    "test:unit": "node ../../../scripts/run-node-tests.mjs test/*.test.mjs"
   },
   "dependencies": {
     "@sortedyuan/may": "workspace:*",
     "@sortedyuan/media": "workspace:*"
   },
   "devDependencies": {
+    "@sortedyuan/observability": "workspace:*",
     "@sortedyuan/test-support": "workspace:*",
     "@types/node": "^22.0.0"
   },

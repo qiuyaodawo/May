@@ -4,9 +4,5 @@
   "apps/maybecode/src/onboarding.ts",
   "apps/maybecode/src/ui/terminal-view.ts",
   "apps/maybecode/src/workspace.ts",
-  "apps/maybecode/test/search-lsp.test.mjs",
-  "packages/ui/client/src/application.ts",
-  "packages/ui/tui/src/agent/transcript-store.ts",
-  "packages/ui/tui/src/node-terminal.ts",
-  "packages/ui/web/src/index.ts"
+  "apps/maybecode/test/search-lsp.test.mjs"
 ]

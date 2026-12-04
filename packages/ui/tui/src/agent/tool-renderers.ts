@@ -4,8 +4,13 @@ import type { TextDocumentLine } from "../text-selection.js";
 import { styleText, type TuiTheme } from "../theme.js";
 import { highlightSyntax, inferSyntaxLanguageFromPath } from "../syntax-highlight.js";
 import { renderHighlightedDiff, type RenderDiffOptions } from "../diff-highlight.js";
-import { decodeToolChangePreviewPresentation, type ToolChangePreview } from "@sortedyuan/coding-tools/change-preview";
-import type { ToolPresentationProjection, ToolPresentationProjector, ToolTranscriptItem } from "./transcript-store.js";
+import {
+  decodeToolChangePreviewPresentation,
+  TOOL_CHANGE_PREVIEW_PRESENTATION_KIND,
+  TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION,
+  type ToolChangePreview,
+} from "@sortedyuan/coding-tools/change-preview";
+import type { ToolPresentationProjection, ToolPresentationProjector, ToolTranscriptItem } from "./transcript-types.js";
 
 /** @experimental */
 export interface ToolTranscriptRenderOptions {
@@ -91,12 +96,19 @@ const codingToolPresentations = new WeakSet<CodingToolPresentation>();
  */
 export function createCodingToolPresentationProjector(): ToolPresentationProjector {
   return (presentation) => {
-    if (presentation.kind === "maybecode.lsp-rename-preview" && presentation.version === 1) {
+    if (
+      presentation.version === 1 &&
+      (presentation.kind === "may.lsp-rename-preview" || presentation.kind === "maybecode.lsp-rename-preview")
+    ) {
       const data = presentation.data;
       if (!data || typeof data !== "object" || !("files" in data) || !Array.isArray(data.files))
         throw new TypeError("Invalid LSP rename preview");
       const previews = data.files.map((file: unknown) => {
-        const preview = decodeToolChangePreviewPresentation("maybecode.change-preview", 1, file);
+        const preview = decodeToolChangePreviewPresentation(
+          TOOL_CHANGE_PREVIEW_PRESENTATION_KIND,
+          TOOL_CHANGE_PREVIEW_PRESENTATION_VERSION,
+          file,
+        );
         if (!preview) throw new TypeError("Invalid LSP rename file preview");
         return preview;
       });

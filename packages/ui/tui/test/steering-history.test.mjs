@@ -3,8 +3,8 @@ import { testOutputRoot } from "@sortedyuan/test-support";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import test from "node:test";
+import { userMessage } from "@sortedyuan/may/core";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { SessionSteeringQueue } from "../../../may/dist/session/steering.js";
 import { TranscriptStore, TranscriptView } from "../dist/agent/transcript.js";
 
 test("terminal transcript restores delivered steering from real file history in delivery order", async (t) => {
@@ -19,19 +19,33 @@ test("terminal transcript restores delivered steering from real file history in 
   let seq = 0;
   const record = (event) => store.append({ ...event, sessionId: "steering", seq: ++seq, timestamp: seq });
   await record({ type: "session.created" });
-  const queue = new SessionSteeringQueue(record);
-  await queue.enqueue({ inputId: "first", input: "Check the first requirement" }, "active");
-  await queue.enqueue({ inputId: "second", input: "Check the second requirement" }, "active");
+  const firstMessage = userMessage("Check the first requirement");
+  const secondMessage = userMessage("Check the second requirement");
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "first", message: firstMessage, runId: "active", status: "pending" },
+  });
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "second", message: secondMessage, runId: "active", status: "pending" },
+  });
   const pending = new TranscriptStore();
   pending.loadHistory(await store.inspect("steering"));
   assert.equal(pending.items.length, 0);
-  const messages = await queue.deliver("active", 2, new AbortController().signal);
+  const messages = [firstMessage, secondMessage];
+  await record({ type: "input.steering.delivered", runId: "active", step: 2, inputIds: ["first", "second"] });
   const deliveredAt = seq;
-  await queue.enqueue({ inputId: "cancelled", input: "Cancelled request" });
-  await queue.cancel("Stopped");
-  const idle = await queue.enqueue({ inputId: "idle", input: "Idle request" });
-  await record({ type: "input.submitted", inputId: idle.inputId, message: idle.message });
-  queue.submitted(idle.inputId);
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "cancelled", message: userMessage("Cancelled request"), status: "idle" },
+  });
+  await record({ type: "input.steering.finished", inputIds: ["cancelled"], status: "cancelled", reason: "Stopped" });
+  const idleMessage = userMessage("Idle request");
+  await record({
+    type: "input.steering.queued",
+    input: { inputId: "idle", message: idleMessage, status: "idle" },
+  });
+  await record({ type: "input.submitted", inputId: "idle", message: idleMessage });
   const history = await new FileSessionStore(directory).inspect("steering");
   const restored = new TranscriptStore();
   restored.loadHistory(history);

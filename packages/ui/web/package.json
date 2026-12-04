@@ -22,10 +22,11 @@
     "!dist/.tsbuildinfo"
   ],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node ../../../scripts/build-web-assets.mjs --target web-ui",
     "clean": "tsc -b --clean",
-    "test": "pnpm run build && node ../../../scripts/run-node-tests.mjs test/*.test.mjs",
-    "test:browser": "pnpm --filter @sortedyuan/providers build && pnpm run build && node ../../../scripts/run-node-tests.mjs test/browser/*.test.mjs"
+    "test": "pnpm run build && pnpm run test:unit",
+    "test:browser": "pnpm --filter @sortedyuan/providers build && pnpm run build && node ../../../scripts/run-node-tests.mjs test/browser/*.test.mjs",
+    "test:unit": "node ../../../scripts/run-node-tests.mjs test/*.test.mjs"
   },
   "dependencies": {
     "@sortedyuan/ui-client": "workspace:*",
@@ -33,6 +34,8 @@
     "lucide": "1.73.0"
   },
   "devDependencies": {
+    "@sortedyuan/config": "workspace:*",
+    "@sortedyuan/git-workspace": "workspace:*",
     "@sortedyuan/may": "workspace:*",
     "@sortedyuan/providers": "workspace:*",
     "@sortedyuan/test-support": "workspace:*",

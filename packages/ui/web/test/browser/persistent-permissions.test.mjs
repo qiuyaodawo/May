@@ -8,7 +8,7 @@ import test from "node:test";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { OpenAIResponsesModel } from "@sortedyuan/providers/openai";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
 import { FilePermissionRuleStore } from "@sortedyuan/may/permissions/file-store";

@@ -8,10 +8,10 @@ import test from "node:test";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { OpenAIResponsesModel } from "@sortedyuan/providers/openai";
 import { FileSessionStore } from "@sortedyuan/may/session/file-store";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { ApplicationUiHost } from "@sortedyuan/ui-client/application";
 import { startUiServer } from "@sortedyuan/ui-client/server";
-import { imageSource } from "../../../../media/test/fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 import { chromium } from "playwright";
 import { webUiAssets } from "../../dist/assets.js";
 

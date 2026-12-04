@@ -34,9 +34,10 @@ export class ListSelectionModel<Item> {
 
   get items(): readonly Item[] {
     const normalized = this.queryValue.trim().toLowerCase();
-    return normalized === "" || this.filter === undefined
+    const filter = this.filter;
+    return normalized === "" || filter === undefined
       ? this.source
-      : this.source.filter((item) => this.filter!(item, normalized));
+      : this.source.filter((item) => filter(item, normalized));
   }
 
   get selectedIndex(): number {

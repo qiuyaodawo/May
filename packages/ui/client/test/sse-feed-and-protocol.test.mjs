@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { AgentWorkspace, defineAgent } from "@sortedyuan/may";
 import { InMemorySessionStore } from "@sortedyuan/may/session";
-import { InMemorySessionCatalog } from "@sortedyuan/may/session/catalog";
+import { InMemorySessionCatalog } from "@sortedyuan/may/session";
 import { until } from "@sortedyuan/test-support";
 import { ApplicationUiHost } from "../dist/application.js";
 import { SseEventFeed, startUiServer } from "../dist/server.js";

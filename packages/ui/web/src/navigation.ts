@@ -107,9 +107,10 @@ export function createNavigation(
   }
 
   let customLifecycle: WebUiNavigationLifecycle | undefined;
-  if (!Array.isArray(navigation) && typeof (navigation as WebUiNavigation).render === "function") {
+  const customRender = !Array.isArray(navigation) ? (navigation as WebUiNavigation).render : undefined;
+  if (typeof customRender === "function") {
     try {
-      const rendered = (navigation as WebUiNavigation).render!(root, getContext());
+      const rendered = customRender(root, getContext());
       if (typeof rendered === "function") {
         customLifecycle = { dispose: rendered };
       } else if (rendered && typeof rendered === "object") {

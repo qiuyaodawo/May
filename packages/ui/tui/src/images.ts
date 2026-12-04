@@ -41,8 +41,11 @@ export class TerminalImages {
         if (this.values.has(id)) continue;
         const image = await this.store.save(part.source);
         const png = this.protocol === "none" ? Buffer.alloc(0) : await imagePng(image);
-        if (this.protocol === "sixel") this.sixel ??= await import("./sixel.js");
-        const raster = this.protocol === "sixel" ? await this.sixel!.Jimp.read(png) : undefined;
+        let raster: Awaited<ReturnType<typeof Jimp.read>> | undefined;
+        if (this.protocol === "sixel") {
+          this.sixel ??= await import("./sixel.js");
+          raster = await this.sixel.Jimp.read(png);
+        }
         if (raster && (raster.width > 1280 || raster.height > 768)) raster.scaleToFit({ w: 1280, h: 768 });
         this.values.set(id, { ...image, png: png.toString("base64"), ...(raster ? { raster } : {}) });
         this.version++;

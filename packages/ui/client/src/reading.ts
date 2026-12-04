@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readSessionTranscript, readRecordedModelRequests, type SessionEvent } from "@sortedyuan/may/session";
-import { assistantDisplayContent, lspRenamePreviewText } from "./display-content.js";
+import { assistantDisplayContent, isLspRenamePreview, lspRenamePreviewText } from "./display-content.js";
 import {
   UiError,
   type UiBlock,
@@ -53,9 +53,10 @@ export function readPage<T extends { id: string }>(
     page.push(item);
     size += length;
   }
+  const anchor = page.at(-1)?.id;
   const nextCursor =
-    start + page.length < ordered.length && page.length
-      ? Buffer.from(JSON.stringify({ hostId, scope, query, anchor: page.at(-1)!.id })).toString("base64url")
+    start + page.length < ordered.length && anchor !== undefined
+      ? Buffer.from(JSON.stringify({ hostId, scope, query, anchor })).toString("base64url")
       : null;
   return { hostId, items: backwards ? page.reverse() : page, nextCursor, total: filtered.length };
 }
@@ -117,10 +118,9 @@ function eventFields(event: SessionEvent): { id: string; fields: Partial<Record<
     return {
       id: `tool:${event.runId}:${event.toolCallId}`,
       fields: {
-        presentation:
-          event.kind === "maybecode.lsp-rename-preview" && event.version === 1
-            ? lspRenamePreviewText(event.data)
-            : display(event.data),
+        presentation: isLspRenamePreview(event.kind, event.version)
+          ? lspRenamePreviewText(event.data)
+          : display(event.data),
       },
     };
   if (event.type === "assistant.completed")
@@ -169,8 +169,11 @@ export function recordedField(events: readonly SessionEvent[], block: UiBlock, f
     return requests.length > 0 ? JSON.stringify(requests, null, 2) : "此处没有已保存的模型请求。";
   }
   let text = fieldText(block, field);
-  for (const entry of historyFields(events))
-    if (entry.id === block.id && entry.fields[field] !== undefined) text = entry.fields[field]!;
+  for (const entry of historyFields(events)) {
+    if (entry.id !== block.id) continue;
+    const recorded = entry.fields[field];
+    if (recorded !== undefined) text = recorded;
+  }
   return text;
 }
 /** @experimental */
@@ -192,7 +195,7 @@ export function fieldPage(hostId: string, selectedId: string, request: UiFieldRe
   if ((offset > 0 || request.version !== undefined) && request.version !== version)
     throw new UiError(409, "内容已变化，请从首段重新读取。");
   let end = Math.min(text.length, offset + 32_768);
-  if (end < text.length && /[\uD800-\uDBFF]/u.test(text[end - 1]!)) end--;
+  if (end < text.length && /[\uD800-\uDBFF]/u.test(text.charAt(end - 1))) end--;
   return {
     hostId,
     text: text.slice(offset, end),

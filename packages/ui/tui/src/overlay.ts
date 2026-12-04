@@ -35,7 +35,7 @@ export class Overlay implements Component {
     const lines = Array.from({ length: size.height }, (_, row) => fitLine(base.lines[row] ?? "", size.width));
 
     for (let row = 0; row < height; row++) {
-      lines[top + row] = replaceColumns(lines[top + row]!, left, width, foreground.lines[row] ?? "", size.width);
+      lines[top + row] = replaceColumns(lines[top + row] ?? "", left, width, foreground.lines[row] ?? "", size.width);
     }
     return {
       lines,

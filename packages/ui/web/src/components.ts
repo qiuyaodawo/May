@@ -134,10 +134,11 @@ function messageContent(block: UiBlock, context?: WebUiContext): HTMLElement {
       link.rel = "noopener noreferrer";
       root.append(link);
     } else if (context?.readMedia) {
+      const readMedia = context.readMedia;
       const image = document.createElement("may-image") as HTMLElement & {
         load: (signal: AbortSignal) => Promise<Blob>;
       };
-      image.load = (signal) => context.readMedia!(attachment.id, signal);
+      image.load = (signal) => readMedia(attachment.id, signal);
       root.append(image);
     } else root.append(element("p", "", `图片 ${attachment.id}：当前宿主未提供媒体读取接口。`));
   }

@@ -9,7 +9,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { FileMediaStore } from "@sortedyuan/media";
 import TerminalEvents from "tty-events";
-import { imageSource } from "../../../../media/test/fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 import { multicolorImage } from "../fixtures/multicolor-image.mjs";
 import {
   NodeTerminalDriver,

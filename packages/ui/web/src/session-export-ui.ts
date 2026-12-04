@@ -1,12 +1,5 @@
-import type { UiBlock, UiSnapshot } from "@sortedyuan/ui-client";
+import { createSessionExportMetadata, redactExportSecrets, type UiBlock, type UiSnapshot } from "@sortedyuan/ui-client";
 import { button, element, icon } from "./dom.js";
-
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /\b(?:sk|pk|rk|api|key|tok|ghp|gho|ghu|ghs|glpat|xoxb|xoxp)[-_][A-Za-z0-9_-]{12,}\b/gu,
-  /\bAIza[0-9A-Za-z_-]{20,}\b/gu,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}\b/giu,
-  /\b[A-Fa-f0-9]{32,}\b/gu,
-];
 
 const PATH_PATTERNS: readonly RegExp[] = [
   /[A-Za-z]:[\\/](?:[^\s"'`<>|]+[\\/])*[^\s"'`<>|]*/gu,
@@ -18,10 +11,7 @@ const PATH_PATTERNS: readonly RegExp[] = [
  * @experimental
  */
 export function sanitizeExportText(text: string): string {
-  let result = text;
-  for (const pattern of SECRET_PATTERNS) {
-    result = result.replace(pattern, "[REDACTED_SECRET]");
-  }
+  let result = redactExportSecrets(text, "[REDACTED_SECRET]");
   for (const pattern of PATH_PATTERNS) {
     result = result.replace(pattern, (match) => {
       const lead = /^\s|["'`(]/u.test(match) ? (match[0] ?? "") : "";
@@ -90,9 +80,7 @@ export function exportSessionToMarkdown(snapshot: UiSnapshot, blocks: readonly U
 export function exportSessionToSanitizedJson(snapshot: UiSnapshot, blocks: readonly UiBlock[]): string {
   const active = snapshot.resources.find((item) => item.id === snapshot.selectedId);
   const payload = {
-    schemaVersion: 1,
-    sanitized: true,
-    exportedAt: new Date().toISOString(),
+    ...createSessionExportMetadata("ui-blocks", true),
     product: {
       id: snapshot.product.id,
       title: snapshot.product.title,
@@ -227,8 +215,9 @@ export function createSessionExportControl(
     trigger.setAttribute("aria-expanded", "true");
   });
 
-  window.addEventListener("mousedown", onOutsideClick);
-  window.addEventListener("keydown", onKeyDown);
+  const controller = new AbortController();
+  window.addEventListener("mousedown", onOutsideClick, { signal: controller.signal });
+  window.addEventListener("keydown", onKeyDown, { signal: controller.signal });
   root.append(trigger);
 
   return {
@@ -239,8 +228,7 @@ export function createSessionExportControl(
     },
     dispose() {
       closeMenu();
-      window.removeEventListener("mousedown", onOutsideClick);
-      window.removeEventListener("keydown", onKeyDown);
+      controller.abort();
     },
   };
 }

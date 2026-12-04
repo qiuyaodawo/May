@@ -189,8 +189,7 @@ export class Editor implements InteractiveComponent, FocusTarget {
     this.moveTo(this.pointerIndex(event.x, event.y), true);
     if (event.type === "up") this.dragScroller.stop();
     else {
-      const height = this.renderSize!.height;
-      this.dragScroller.update(event, { width: this.renderSize.width, height }, (pointer) => {
+      this.dragScroller.update(event, { width: this.renderSize.width, height: this.renderSize.height }, (pointer) => {
         if (this.renderSize === undefined) return;
         const revision = this.revision;
         this.moveTo(this.pointerIndex(pointer.x, pointer.y), true);
@@ -225,7 +224,7 @@ export class Editor implements InteractiveComponent, FocusTarget {
     this.layout = rendered;
     this.renderSize = size;
     let lines = rendered.lines;
-    let cursor = rendered.positions[this.cursorIndex]!;
+    let cursor = rendered.positions[this.cursorIndex] ?? { x: 0, y: 0 };
     if (this.graphemes.length === 0 && this.options.placeholder !== undefined) {
       const prefix = fitPrefix(this.prompt, size.width);
       lines = [
@@ -359,16 +358,19 @@ export class Editor implements InteractiveComponent, FocusTarget {
   private moveVertical(direction: -1 | 1, extend = false): void {
     const hadSelection = this.hasSelection;
     if (this.layout !== undefined) {
-      const position = this.layout.positions[this.cursorIndex]!;
-      const nextRow = position.y + direction;
-      if (nextRow >= 0 && nextRow < this.layout.rows.length) {
-        this.preferredColumn ??= position.x;
-        this.moveTo(indexAt(this.layout.rows[nextRow]!, this.preferredColumn), extend, true);
+      const position = this.layout.positions[this.cursorIndex];
+      if (position !== undefined) {
+        const nextRow = position.y + direction;
+        const targetRow = this.layout.rows[nextRow];
+        if (targetRow !== undefined) {
+          this.preferredColumn ??= position.x;
+          this.moveTo(indexAt(targetRow, this.preferredColumn), extend, true);
+          return;
+        }
+        this.moveTo(this.cursorIndex, extend, true);
+        if (!extend && !hadSelection) this.navigateHistory(direction);
         return;
       }
-      this.moveTo(this.cursorIndex, extend, true);
-      if (!extend && !hadSelection) this.navigateHistory(direction);
-      return;
     }
     const formatChip = (grapheme: string): string | undefined => this.pasteFolds.displayGrapheme(grapheme);
     const start = lineStart(this.graphemes, this.cursorIndex);
@@ -486,13 +488,15 @@ export class Editor implements InteractiveComponent, FocusTarget {
   }
 
   private pointerIndex(x: number, y: number): number {
-    const layout = this.layout!;
-    const size = this.renderSize!;
+    const layout = this.layout;
+    const size = this.renderSize;
+    if (layout === undefined || size === undefined) return this.cursorIndex;
     if (y < 0) this.viewportStart = Math.max(0, this.viewportStart - 1);
     else if (y >= size.height)
       this.viewportStart = Math.min(Math.max(0, layout.rows.length - size.height), this.viewportStart + 1);
     const row = clamp(this.viewportStart + clamp(y, 0, size.height - 1), 0, layout.rows.length - 1);
-    return indexAt(layout.rows[row]!, x);
+    const target = layout.rows[row];
+    return target === undefined ? this.cursorIndex : indexAt(target, x);
   }
 }
 
@@ -502,21 +506,35 @@ function clamp(value: number, minimum: number, maximum: number): number {
 
 function previousWordBoundary(graphemes: readonly string[], cursor: number): number {
   let index = cursor;
-  while (index > 0 && wordClass(graphemes[index - 1]!) === "space") index -= 1;
-  if (index === 0) return index;
-  const kind = wordClass(graphemes[index - 1]!);
-  while (index > 0 && wordClass(graphemes[index - 1]!) === kind) index -= 1;
+  while (index > 0) {
+    const previous = graphemes[index - 1];
+    if (previous === undefined || wordClass(previous) !== "space") break;
+    index -= 1;
+  }
+  const anchor = index > 0 ? graphemes[index - 1] : undefined;
+  if (anchor === undefined) return index;
+  const kind = wordClass(anchor);
+  while (index > 0) {
+    const previous = graphemes[index - 1];
+    if (previous === undefined || wordClass(previous) !== kind) break;
+    index -= 1;
+  }
   return index;
 }
 
 function nextWordBoundary(graphemes: readonly string[], cursor: number): number {
   let index = cursor;
-  while (index < graphemes.length && wordClass(graphemes[index]!) === "space") {
+  while (index < graphemes.length) {
+    const current = graphemes[index];
+    if (current === undefined || wordClass(current) !== "space") break;
     index += 1;
   }
-  if (index >= graphemes.length) return index;
-  const kind = wordClass(graphemes[index]!);
-  while (index < graphemes.length && wordClass(graphemes[index]!) === kind) {
+  const anchor = graphemes[index];
+  if (anchor === undefined) return index;
+  const kind = wordClass(anchor);
+  while (index < graphemes.length) {
+    const current = graphemes[index];
+    if (current === undefined || wordClass(current) !== kind) break;
     index += 1;
   }
   return index;

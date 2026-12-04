@@ -1,115 +1,39 @@
-import type {
-  AssistantMessage,
-  ContentPart,
-  MayEvent,
-  ServerToolCall,
-  ToolCall,
-  UserMessage,
-} from "@sortedyuan/may/core";
-import { omitUndefined } from "@sortedyuan/may/core";
-import type { ApprovalDecision, ApprovalRequest, PermissionEvent } from "@sortedyuan/may/permissions";
-import {
-  isSessionRunTerminalEvent,
-  SessionTranscriptReader,
-  sessionToolFailureStatus,
-  type SessionEvent,
-  type SessionToolStatus,
-  type SessionToolPresentation,
-  type SessionTranscriptEntry,
-} from "@sortedyuan/may/session";
+import type { MayEvent, ToolCall, UserMessage } from "@sortedyuan/may/core";
+import type { PermissionEvent } from "@sortedyuan/may/permissions";
+import { SessionTranscriptReader, type SessionEvent, type SessionToolPresentation } from "@sortedyuan/may/session";
 import { createCodingToolPresentationProjector } from "./tool-renderers.js";
+import {
+  assistantId,
+  contentText,
+  projectMayEvent,
+  projectPermissionEvent,
+  projectRecordedEvent,
+  toolId,
+  type TranscriptProjectionSink,
+} from "./transcript-projector.js";
+import type {
+  ApprovalTranscriptItem,
+  AssistantTranscriptItem,
+  NoticeTranscriptItem,
+  ToolPresentationProjection,
+  ToolPresentationProjector,
+  ToolTranscriptItem,
+  TranscriptItem,
+  TranscriptStoreOptions,
+  UserTranscriptItem,
+} from "./transcript-types.js";
 
-/** @experimental */
-export type TranscriptItem =
-  UserTranscriptItem | AssistantTranscriptItem | ToolTranscriptItem | ApprovalTranscriptItem | NoticeTranscriptItem;
-
-/** @experimental */
-export interface UserTranscriptItem {
-  readonly id: string;
-  readonly kind: "user";
-  readonly text: string;
-  readonly timestamp: number;
-}
-
-/** @experimental */
-export interface AssistantTranscriptItem {
-  readonly content?: readonly ContentPart[];
-  readonly id: string;
-  readonly kind: "assistant";
-  readonly runId: string;
-  readonly step: number;
-  readonly text: string;
-  readonly reasoning: string;
-  readonly status: "streaming" | "completed" | "interrupted";
-  readonly timestamp: number;
-}
-
-/** @experimental */
-export interface ToolTranscriptItem {
-  readonly content?: readonly ContentPart[];
-  readonly id: string;
-  readonly kind: "tool";
-  readonly runId: string;
-  readonly step: number;
-  readonly call: ToolCall;
-  readonly status: SessionToolStatus;
-  readonly streamedOutput: string;
-  readonly progress: readonly string[];
-  readonly output?: unknown;
-  readonly error?: string;
-  /** Value produced by the store's `ToolPresentationProjector`; tool renderers interpret it. */
-  readonly presentation?: unknown;
-  readonly timestamp: number;
-}
-
-/**
- * Display data for one tool call, decoded from application-owned presentation metadata.
- * @experimental
- */
-export interface ToolPresentationProjection {
-  /** Names the tool call when the presentation arrives before the call itself. */
-  readonly toolName: string;
-  readonly input: unknown;
-  readonly value: unknown;
-}
-
-/**
- * Decodes saved or live tool presentation metadata. Returning `undefined` leaves the transcript unchanged.
- * @experimental
- */
-export type ToolPresentationProjector = (
-  presentation: SessionToolPresentation,
-) => ToolPresentationProjection | undefined;
-
-/** @experimental */
-export interface TranscriptStoreOptions {
-  /** Defaults to the projector for the standard May coding tools. */
-  readonly toolPresentationProjector?: ToolPresentationProjector;
-}
-
-/** @experimental */
-export interface ApprovalTranscriptItem {
-  readonly id: string;
-  readonly kind: "approval";
-  readonly requestId: string;
-  readonly toolName: string;
-  readonly input: unknown;
-  readonly status: "pending" | "resolved" | "cancelled";
-  readonly decision?: ApprovalDecision;
-  readonly scopeDescription?: string;
-  readonly scopeId?: string;
-  readonly reason?: string;
-  readonly timestamp: number;
-}
-
-/** @experimental */
-export interface NoticeTranscriptItem {
-  readonly id: string;
-  readonly kind: "notice";
-  readonly level: "info" | "warning" | "error";
-  readonly text: string;
-  readonly timestamp: number;
-}
+export type {
+  ApprovalTranscriptItem,
+  AssistantTranscriptItem,
+  NoticeTranscriptItem,
+  ToolPresentationProjection,
+  ToolPresentationProjector,
+  ToolTranscriptItem,
+  TranscriptItem,
+  TranscriptStoreOptions,
+  UserTranscriptItem,
+};
 
 /** @experimental */
 export type TranscriptListener = (store: TranscriptStore) => void;
@@ -132,9 +56,38 @@ export class TranscriptStore {
   private readonly transcriptReader = new SessionTranscriptReader();
   private readonly approvalTools = new Map<string, string>();
   private readonly cancelledApprovals = new Set<string>();
+  private readonly sink: TranscriptProjectionSink;
 
   constructor(options: TranscriptStoreOptions = {}) {
     this.toolPresentationProjector = options.toolPresentationProjector ?? createCodingToolPresentationProjector();
+    this.sink = {
+      clearLatestReply: () => {
+        this.latestReplyId = undefined;
+      },
+      setLatestReply: (id) => {
+        this.latestReplyId = id;
+      },
+      append: (item) => this.append(item),
+      replace: (id, update) => this.replace(id, update),
+      settle: (runId) => this.settle(runId),
+      trackApprovalTool: (requestId, toolItemId) => {
+        this.approvalTools.set(requestId, toolItemId);
+      },
+      settleApproval: (event) => this.settleApproval(event),
+      consumeCancelledApproval: (toolItemId) => {
+        const had = this.cancelledApprovals.has(toolItemId);
+        this.cancelledApprovals.delete(toolItemId);
+        return had;
+      },
+      ensureAssistant: (event) => this.ensureAssistant(event),
+      updateAssistant: (event, update) => this.updateAssistant(event, update),
+      ensureTool: (runId, step, call, timestamp) => this.ensureTool(runId, step, call, timestamp),
+      updateTool: (runId, callId, update, step, call, timestamp) =>
+        this.updateTool(runId, callId, update, step, call, timestamp),
+      appendNoticeItem: (id, level, text, timestamp) => this.appendNoticeItem(id, level, text, timestamp),
+      appendHistoryTool: (item) => this.appendHistoryTool(item),
+      projectToolPresentation: (event, timestamp) => this.projectToolPresentation(event, timestamp),
+    };
   }
 
   /** 当前轮次完成后可供阅读的最终正文。 */
@@ -215,12 +168,12 @@ export class TranscriptStore {
   }
 
   applyMayEvent(event: MayEvent): void {
-    this.projectMayEvent(event);
+    projectMayEvent(this.sink, event);
     this.changed();
   }
 
   applyPermissionEvent(event: PermissionEvent): void {
-    this.projectPermissionEvent(event);
+    projectPermissionEvent(this.sink, event);
     this.changed();
   }
 
@@ -228,153 +181,6 @@ export class TranscriptStore {
     this.currentSessionId = event.sessionId;
     this.projectSessionEvent(event);
     this.changed();
-  }
-
-  private projectMayEvent(event: MayEvent): void {
-    switch (event.type) {
-      case "run.started":
-        this.latestReplyId = undefined;
-        break;
-      case "input.received":
-        this.appendSteering(event.runId, event.step, event.messages, event.timestamp);
-        break;
-      case "run.completed":
-        this.completeReply(event);
-        break;
-      case "model.started":
-        this.ensureAssistant(event);
-        break;
-      case "model.text.delta":
-        this.updateAssistant(event, (item) => ({ ...item, text: item.text + event.delta }));
-        break;
-      case "model.reasoning.delta":
-        this.updateAssistant(event, (item) => ({
-          ...item,
-          reasoning: item.reasoning + event.delta,
-        }));
-        break;
-      case "model.server_tool.updated":
-        this.projectServerTool(event.call, event.timestamp);
-        break;
-      case "model.completed": {
-        for (const call of event.message.serverToolCalls ?? []) this.projectServerTool(call, event.timestamp);
-        const completed = assistantContent(event.message);
-        this.updateAssistant(event, (item) => ({
-          ...item,
-          text: completed.text || item.text,
-          content: completed.content,
-          reasoning: completed.reasoning || item.reasoning,
-          status: "completed",
-        }));
-        break;
-      }
-      case "model.retrying":
-        this.appendNoticeItem(
-          `retry:${event.runId}:${event.seq}`,
-          "warning",
-          `Model request failed: ${event.error.message}; retrying ` + `${event.attempt}/${event.maxAttempts}`,
-          event.timestamp,
-        );
-        break;
-      case "tool.started":
-        this.ensureTool(event.runId, event.step, event.call, event.timestamp);
-        break;
-      case "tool.output.delta":
-        this.updateTool(
-          event.runId,
-          event.call.id,
-          (item) => ({
-            ...item,
-            streamedOutput: (item.streamedOutput + event.delta).slice(-65_536).replace(/^[\uDC00-\uDFFF]/u, ""),
-          }),
-          event.step,
-          event.call,
-          event.timestamp,
-        );
-        break;
-      case "tool.progress":
-        this.updateTool(
-          event.runId,
-          event.call.id,
-          (item) => ({
-            ...item,
-            progress: [...item.progress.slice(-63), event.message.slice(0, 4096)],
-          }),
-          event.step,
-          event.call,
-          event.timestamp,
-        );
-        break;
-      case "tool.completed":
-        this.updateTool(
-          event.runId,
-          event.call.id,
-          (item) => ({
-            ...item,
-            status: "completed",
-            output: event.output,
-            content: event.content,
-          }),
-          event.step,
-          event.call,
-          event.timestamp,
-        );
-        break;
-      case "tool.failed":
-        this.updateTool(
-          event.runId,
-          event.call.id,
-          (item) => ({
-            ...item,
-            status: sessionToolFailureStatus(event.error, this.cancelledApprovals.has(item.id)),
-            error: event.error.message,
-          }),
-          event.step,
-          event.call,
-          event.timestamp,
-        );
-        this.cancelledApprovals.delete(toolId(event.runId, event.call.id));
-        break;
-      case "run.failed":
-        this.appendNoticeItem(
-          `run:${event.runId}:failed`,
-          "error",
-          `Run failed: ${event.error.message}`,
-          event.timestamp,
-        );
-        break;
-      case "run.cancelled":
-        this.appendNoticeItem(
-          `run:${event.runId}:cancelled`,
-          "warning",
-          `Run cancelled${event.reason === undefined ? "" : `: ${event.reason}`}`,
-          event.timestamp,
-        );
-        break;
-      case "step.started":
-      case "step.completed":
-      case "run.yielded":
-      case "input.generated":
-      case "run.budget.exceeded":
-        break;
-    }
-    if (isSessionRunTerminalEvent(event)) this.settle(event.runId);
-  }
-
-  private projectPermissionEvent(event: PermissionEvent): void {
-    if (event.type === "approval.requested") {
-      this.approvalTools.set(event.request.id, toolId(event.request.context.runId, event.request.context.toolCallId));
-      this.append(approvalItem(event.request, event.timestamp));
-      return;
-    }
-    if (event.type !== "approval.resolved" && event.type !== "approval.cancelled") return;
-    this.settleApproval(event);
-    this.replace(`approval:${event.requestId}`, (item) => {
-      if (item.kind !== "approval") return item;
-      return event.type === "approval.resolved"
-        ? { ...item, status: "resolved", decision: event.decision }
-        : { ...item, status: "cancelled", ...omitUndefined({ reason: event.reason }) };
-    });
   }
 
   private projectToolPresentationValue(
@@ -400,143 +206,8 @@ export class TranscriptStore {
           text: contentText(entry.message.content, "text"),
           timestamp: entry.timestamp,
         });
-      } else this.projectRecordedEvent(entry.event);
+      } else projectRecordedEvent(this.sink, entry.event);
     }
-  }
-
-  private projectRecordedEvent(event: Extract<SessionTranscriptEntry, { type: "event" }>["event"]): void {
-    switch (event.type) {
-      case "run.started":
-        this.latestReplyId = undefined;
-        break;
-      case "run.completed":
-        this.completeReply(event);
-        break;
-      case "run.interrupted":
-        this.settle(event.runId);
-        for (const item of event.recoveries) {
-          this.appendHistoryTool(
-            historyTool(
-              {
-                ...event,
-                type: "tool.failed",
-                step: item.step,
-                call: item.call,
-                error: {
-                  name: "InterruptedToolError",
-                  message:
-                    item.status === "unknown"
-                      ? "Outcome unknown; inspect /recovery before continuing"
-                      : "Not executed before interruption",
-                },
-              },
-              item.status,
-            ),
-          );
-        }
-        this.appendNoticeItem(
-          `history:${event.seq}`,
-          "warning",
-          "Run interrupted. Inspect /recovery for unresolved tool outcomes.",
-          event.timestamp,
-        );
-        break;
-      case "assistant.completed": {
-        for (const call of event.message.serverToolCalls ?? []) this.projectServerTool(call, event.timestamp);
-        const content = assistantContent(event.message);
-        this.append({
-          id: assistantId(event.runId, event.step),
-          kind: "assistant",
-          runId: event.runId,
-          step: event.step,
-          text: content.text,
-          content: content.content,
-          reasoning: content.reasoning,
-          status: "completed",
-          timestamp: event.timestamp,
-        });
-        break;
-      }
-      case "tool.started":
-        this.ensureTool(event.runId, event.step, event.call, event.timestamp);
-        break;
-      case "tool.completed":
-        this.appendHistoryTool(historyTool(event, "completed"));
-        break;
-      case "tool.failed":
-        this.appendHistoryTool(
-          historyTool(
-            event,
-            sessionToolFailureStatus(event.error, this.cancelledApprovals.has(toolId(event.runId, event.call.id))),
-          ),
-        );
-        this.cancelledApprovals.delete(toolId(event.runId, event.call.id));
-        break;
-      case "tool.presentation": {
-        this.projectToolPresentation(event, event.timestamp);
-        break;
-      }
-      case "approval.requested":
-        this.approvalTools.set(event.request.id, toolId(event.request.runId, event.request.toolCallId));
-        this.append({
-          id: `approval:${event.request.id}`,
-          kind: "approval",
-          requestId: event.request.id,
-          toolName: event.request.tool.name,
-          input: event.request.input,
-          ...(event.request.persistent === undefined
-            ? {}
-            : { scopeDescription: event.request.persistent.description, scopeId: event.request.persistent.scopeId }),
-          status: "pending",
-          timestamp: event.timestamp,
-        });
-        break;
-      case "approval.resolved":
-      case "approval.cancelled":
-        this.applyHistoryApproval(event);
-        break;
-      case "context.compacted":
-        this.appendNoticeItem(
-          `history:${event.seq}`,
-          "info",
-          `Context compacted with ${event.strategy}: ` +
-            `${event.beforeMessageCount} → ${event.afterMessageCount} messages`,
-          event.timestamp,
-        );
-        break;
-      case "run.failed":
-        this.appendNoticeItem(`history:${event.seq}`, "error", `Run failed: ${event.error.message}`, event.timestamp);
-        break;
-      case "run.cancelled":
-        this.appendNoticeItem(
-          `history:${event.seq}`,
-          "warning",
-          `Run cancelled${event.reason === undefined ? "" : `: ${event.reason}`}`,
-          event.timestamp,
-        );
-        break;
-      case "session.created":
-      case "run.yielded":
-      case "continuation.submitted":
-      case "history.omitted":
-      case "input.generated":
-      case "model.attempt.completed":
-      case "model.attempt.failed":
-      case "model.attempt.started":
-      case "model.request.defined":
-      case "model.request.prepared":
-      case "rule.created":
-      case "rule.revoked":
-      case "rule.used":
-      case "run.budget.exceeded":
-      case "run.settled":
-      case "runtime.changed":
-      case "runtime.state.saved":
-      case "session.fork.ready":
-      case "state.updated":
-        break;
-    }
-    if (isSessionRunTerminalEvent(event) && "runId" in event) this.settle(event.runId);
   }
 
   private settle(runId: string): void {
@@ -552,43 +223,6 @@ export class TranscriptStore {
     const id = this.approvalTools.get(event.requestId);
     if (id !== undefined && event.type === "approval.cancelled") this.cancelledApprovals.add(id);
     this.approvalTools.delete(event.requestId);
-  }
-
-  private applyHistoryApproval(
-    event: Extract<SessionEvent, { type: "approval.resolved" | "approval.cancelled" }>,
-  ): void {
-    this.settleApproval(event);
-    this.replace(`approval:${event.requestId}`, (item) => {
-      if (item.kind !== "approval") return item;
-      return event.type === "approval.resolved"
-        ? { ...item, status: "resolved", decision: event.decision }
-        : { ...item, status: "cancelled", ...omitUndefined({ reason: event.reason }) };
-    });
-  }
-
-  private appendSteering(runId: string, step: number, messages: readonly UserMessage[], timestamp: number): void {
-    this.latestReplyId = undefined;
-    for (const [index, message] of messages.entries()) {
-      this.append({
-        id: `steering:${runId}:${step}:${index}`,
-        kind: "user",
-        text: contentText(message.content, "text"),
-        timestamp,
-      });
-    }
-  }
-
-  private completeReply(event: Extract<MayEvent | SessionEvent, { type: "run.completed" }>): void {
-    const step = event.result.steps;
-    const content = assistantContent(event.result.message);
-    this.updateAssistant({ ...event, step }, (item) => ({
-      ...item,
-      text: content.text || item.text,
-      content: content.content,
-      reasoning: content.reasoning || item.reasoning,
-      status: "completed",
-    }));
-    this.latestReplyId = assistantId(event.runId, step);
   }
 
   private ensureAssistant(event: { runId: string; step: number; timestamp: number }): void {
@@ -646,17 +280,6 @@ export class TranscriptStore {
     this.append({ id, kind: "notice", level, text, timestamp });
   }
 
-  private projectServerTool(call: ServerToolCall, timestamp: number): void {
-    const sources = (call.sources ?? []).map((source) => `${source.title ?? source.url} · ${source.url}`);
-    const text = [
-      `${call.name}: ${call.status}`,
-      ...(call.input === undefined ? [] : [JSON.stringify(call.input)]),
-      ...sources,
-      ...(call.error ? [call.error.code] : []),
-    ].join("\n");
-    this.appendNoticeItem(`server-tool:${call.id}`, call.status === "failed" ? "error" : "info", text, timestamp);
-  }
-
   private projectToolPresentation(event: SessionToolPresentation, timestamp: number): void {
     const projection = this.toolPresentationProjector(event);
     if (projection) this.projectToolPresentationValue(event.runId, event.step, event.toolCallId, projection, timestamp);
@@ -679,81 +302,13 @@ export class TranscriptStore {
 
   private replace(id: string, update: (item: TranscriptItem) => TranscriptItem): boolean {
     const index = this.values.findIndex((item) => item.id === id);
-    if (index < 0) return false;
-    this.values[index] = update(this.values[index]!);
+    const current = index >= 0 ? this.values[index] : undefined;
+    if (current === undefined) return false;
+    this.values[index] = update(current);
     return true;
   }
 
   private changed(): void {
     for (const listener of this.listeners) listener(this);
   }
-}
-
-function approvalItem(request: ApprovalRequest, timestamp: number): ApprovalTranscriptItem {
-  return {
-    id: `approval:${request.id}`,
-    kind: "approval",
-    requestId: request.id,
-    toolName: request.tool.name,
-    input: request.input,
-    ...(request.persistent === undefined
-      ? {}
-      : { scopeDescription: request.persistent.description, scopeId: request.persistent.scopeId }),
-    status: "pending",
-    timestamp,
-  };
-}
-
-function historyTool(
-  event: Extract<SessionEvent, { type: "tool.completed" | "tool.failed" }>,
-  status: SessionToolStatus,
-): ToolTranscriptItem {
-  return {
-    id: toolId(event.runId, event.call.id),
-    kind: "tool",
-    runId: event.runId,
-    step: event.step,
-    call: event.call,
-    status,
-    streamedOutput: "",
-    progress: [],
-    ...(event.type === "tool.completed"
-      ? { output: event.output, ...(event.content ? { content: event.content } : {}) }
-      : { error: event.error.message }),
-    timestamp: event.timestamp,
-  };
-}
-
-function assistantContent(message: AssistantMessage): {
-  readonly content: readonly ContentPart[];
-  readonly text: string;
-  readonly reasoning: string;
-} {
-  return {
-    content: message.content,
-    text: contentText(message.content, "text") + searchSources(message),
-    reasoning: contentText(message.content, "reasoning"),
-  };
-}
-
-function searchSources(message: AssistantMessage): string {
-  const sources = new Map<string, string>();
-  for (const part of message.content)
-    if (part.type === "text")
-      for (const citation of part.citations ?? []) sources.set(citation.url, citation.title ?? citation.url);
-  for (const call of message.serverToolCalls ?? [])
-    for (const source of call.sources ?? []) sources.set(source.url, source.title ?? source.url);
-  return sources.size ? `\n\nSources:\n${[...sources].map(([url, title]) => `${title} · ${url}`).join("\n")}` : "";
-}
-
-function contentText(content: readonly ContentPart[], type: "text" | "reasoning"): string {
-  return content.flatMap((part) => (part.type === type ? [part.text] : [])).join("");
-}
-
-function assistantId(runId: string, step: number): string {
-  return `assistant:${runId}:${step}`;
-}
-
-function toolId(runId: string, callId: string): string {
-  return `tool:${runId}:${callId}`;
 }

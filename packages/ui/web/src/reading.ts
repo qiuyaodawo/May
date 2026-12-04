@@ -1,6 +1,16 @@
 import type { UiBlock, UiClient, UiClientState, UiForkPoint } from "@sortedyuan/ui-client";
 import { approvalCard, button, element, type WebUiExtensions } from "./components.js";
 import { buildBlockNodeEntry, type BlockNodeEntry } from "./reading-block.js";
+import { createReadingControls } from "./reading-controls.js";
+import {
+  computeReadingStats,
+  computeScrollFollowState,
+  computeTranscriptWindow,
+  dedupeBlocks,
+  DEFAULT_TRANSCRIPT_WINDOW_SIZE,
+  groupBlocksByRun,
+  isExceptionalBlock,
+} from "./reading-model.js";
 import { createUiTasks } from "./tasks.js";
 import {
   createExplorationGroupNode,
@@ -9,13 +19,7 @@ import {
   type ExplorationGroupNode,
 } from "./tool-group.js";
 
-const exceptional = (block: UiBlock) =>
-  ["failed", "unknown", "interrupted", "denied", "cancelled", "not-started", "awaiting-approval"].includes(
-    block.status ?? "",
-  );
-function unique(blocks: readonly UiBlock[]): UiBlock[] {
-  return [...new Map(blocks.map((block) => [block.id, block])).values()];
-}
+const WINDOW_STEP = 100;
 
 /** View-local reading state. No selection, cancellation or execution commands are issued here. */
 export function createTranscriptReader(
@@ -28,73 +32,71 @@ export function createTranscriptReader(
 ) {
   const { scroll, messages, approvals } = elements;
   const tasks = createUiTasks(showError);
-  const toolbar = element("div", "reading-toolbar");
-  toolbar.setAttribute("aria-label", "执行过程阅读");
-  const summary = element("span", "reading-summary");
-  summary.setAttribute("aria-live", "polite");
-  const onlyErrors = element("input");
-  onlyErrors.type = "checkbox";
-  const errorLabel = element("label", "reading-filter");
-  errorLabel.append(onlyErrors, document.createTextNode("只看异常"));
-  const jumpApproval = button("定位待审批", () => {
-    following = false;
-    approvals.scrollIntoView({ block: "start" });
-    approvals.querySelector("button")?.focus();
-  });
-  const latest = button("回到最新", () => {
-    following = true;
-    unread = false;
-    pinBottom();
-    updateControls();
-  });
-  latest.hidden = true;
-  const toolControls = [
+  const controller = new AbortController();
+
+  const {
+    toolbar,
     summary,
-    button("展开全部", () => expand(true)),
-    button("收起全部", () => expand(false)),
-    errorLabel,
-  ];
-  toolbar.append(...toolControls, jumpApproval, latest);
-  const historyControls = element("div", "history-controls");
-  const searchForm = element("form", "history-search");
-  const search = element("input");
-  search.type = "search";
-  search.maxLength = 256;
-  search.placeholder = "搜索当前会话或任务的内容";
-  search.setAttribute("aria-label", "搜索历史内容");
-  const submit = element("button", "button", "搜索内容");
-  submit.type = "submit";
-  const clear = button("清除搜索", () => {
-    search.value = "";
-    tasks.run(loadHistory(false));
+    onlyErrors,
+    jumpApproval,
+    latest,
+    toolControls,
+    historyControls,
+    searchForm,
+    search,
+    submit,
+    clear,
+    more,
+    info,
+    showEarlierChunk,
+  } = createReadingControls({
+    onJumpApproval: () => {
+      following = false;
+      approvals.scrollIntoView({ block: "start" });
+      approvals.querySelector("button")?.focus();
+    },
+    onLatest: () => {
+      following = true;
+      unread = false;
+      pinBottom();
+      updateControls();
+    },
+    onExpandAll: () => expand(true),
+    onCollapseAll: () => expand(false),
+    onClearSearch: () => {
+      search.value = "";
+      tasks.run(loadHistory(false));
+    },
+    onLoadMore: () => tasks.run(loadHistory(true)),
+    onShowEarlierChunk: () => {
+      following = false;
+      renderWindowSize += WINDOW_STEP;
+      render();
+    },
   });
-  searchForm.append(search, submit, clear);
-  const more = button("加载更早记录", () => {
-    tasks.run(loadHistory(true));
-  });
-  const info = element("span", "history-info");
-  info.setAttribute("role", "status");
-  historyControls.append(searchForm, more, info);
   scroll.prepend(historyControls);
-  let state = client.state,
-    scope = "",
-    disposed = false,
-    requestId = 0,
-    loading = false;
-  let older: UiBlock[] = [],
-    results: UiBlock[] | null = null,
-    query = "",
-    cursor: string | null = null,
-    total = 0;
-  let following = true,
-    restoring = false,
-    unread = false,
-    initialized = false,
-    defaultExpanded = false,
-    restoreRaf = 0;
-  const toolOpen = new Map<string, boolean>(),
-    groupClosed = new Set<string>(),
-    exploreOpen = new Map<string, boolean>();
+
+  let state = client.state;
+  let scope = "";
+  let disposed = false;
+  let requestId = 0;
+  let loading = false;
+  let older: UiBlock[] = [];
+  let results: UiBlock[] | null = null;
+  let query = "";
+  let cursor: string | null = null;
+  let total = 0;
+  let following = true;
+  let restoring = false;
+  let unread = false;
+  let initialized = false;
+  let defaultExpanded = false;
+  let restoreRaf = 0;
+  let renderWindowSize = DEFAULT_TRANSCRIPT_WINDOW_SIZE;
+
+  const toolOpen = new Map<string, boolean>();
+  const groupClosed = new Set<string>();
+  const exploreOpen = new Map<string, boolean>();
   const previousSignatures = new Map<string, string>();
   let previousInteractions = "";
   const nodes = new Map<string, BlockNodeEntry>();
@@ -104,6 +106,7 @@ export function createTranscriptReader(
     { root: HTMLElement; header: HTMLElement; body: HTMLElement; toggle: HTMLButtonElement }
   >();
   let visible: UiBlock[] = [];
+
   function pinBottom() {
     if (restoreRaf) cancelAnimationFrame(restoreRaf);
     restoring = true;
@@ -113,14 +116,19 @@ export function createTranscriptReader(
       restoreRaf = 0;
     });
   }
-  const onScroll = () => {
-    if (!restoring) {
-      following = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
-      if (following) unread = false;
+
+  scroll.addEventListener(
+    "scroll",
+    () => {
+      if (restoring) return;
+      const next = computeScrollFollowState({ following, unread }, scroll);
+      following = next.following;
+      unread = next.unread;
       updateControls();
-    }
-  };
-  scroll.addEventListener("scroll", onScroll);
+    },
+    { signal: controller.signal },
+  );
+
   function updateControls() {
     more.hidden = !state.snapshot?.reads?.history || !cursor;
     more.disabled = loading || state.connection !== "connected" || state.selecting;
@@ -136,10 +144,11 @@ export function createTranscriptReader(
     for (const control of toolControls) control.hidden = noTools;
     toolbar.hidden = [...toolbar.children].every((child) => (child as HTMLElement).hidden);
   }
+
   async function loadHistory(append: boolean) {
-    const requestedQuery = search.value.trim(),
-      id = ++requestId,
-      selection = scope;
+    const requestedQuery = search.value.trim();
+    const id = ++requestId;
+    const selection = scope;
     loading = true;
     info.textContent = "正在读取…";
     updateControls();
@@ -149,10 +158,12 @@ export function createTranscriptReader(
       query = requestedQuery;
       cursor = page.nextCursor;
       total = page.total;
-      if (query) results = unique([...page.items, ...(append ? (results ?? []) : [])]);
-      else {
+      if (query) {
+        results = dedupeBlocks([...page.items, ...(append ? (results ?? []) : [])]);
+      } else {
         results = null;
-        older = append ? unique([...page.items, ...older, ...(state.snapshot?.blocks ?? [])]) : [...page.items];
+        older = append ? dedupeBlocks([...page.items, ...older, ...(state.snapshot?.blocks ?? [])]) : [...page.items];
+        renderWindowSize = Math.max(renderWindowSize, older.length + (state.snapshot?.blocks.length ?? 0));
       }
       following = false;
       render();
@@ -160,8 +171,9 @@ export function createTranscriptReader(
         ? `匹配 ${total} 条 · 搜索结果只读，重新搜索可刷新`
         : `已加载 ${visible.length} / ${total} 条`;
     } catch (error) {
-      if (id === requestId && selection === scope)
+      if (id === requestId && selection === scope) {
         info.textContent = error instanceof Error ? error.message : "读取失败；可重新搜索或重试。";
+      }
     } finally {
       if (id === requestId) {
         loading = false;
@@ -169,6 +181,7 @@ export function createTranscriptReader(
       }
     }
   }
+
   searchForm.onsubmit = (event) => {
     event.preventDefault();
     tasks.run(loadHistory(false));
@@ -177,6 +190,7 @@ export function createTranscriptReader(
     following = false;
     render();
   };
+
   function expand(value: boolean) {
     following = false;
     defaultExpanded = value;
@@ -186,6 +200,7 @@ export function createTranscriptReader(
     else for (const key of groups.keys()) groupClosed.add(key);
     render();
   }
+
   function render() {
     const snapshot = state.snapshot;
     let anchor: HTMLElement | undefined;
@@ -202,16 +217,15 @@ export function createTranscriptReader(
       );
       offset = anchor?.getBoundingClientRect().top;
     }
-    visible = results ?? unique([...older, ...(snapshot?.blocks ?? [])]);
+
+    visible = results ?? dedupeBlocks([...older, ...(snapshot?.blocks ?? [])]);
     const currentSignatures = new Map<string, string>(
       (snapshot?.blocks ?? []).map((block) => [block.id, JSON.stringify(block)]),
     );
     const currentInteractions = JSON.stringify(snapshot?.interactions ?? []);
     let contentChanged = false;
     if (initialized) {
-      if (currentInteractions !== previousInteractions) {
-        contentChanged = true;
-      } else if (currentSignatures.size !== previousSignatures.size) {
+      if (currentInteractions !== previousInteractions || currentSignatures.size !== previousSignatures.size) {
         contentChanged = true;
       } else {
         for (const [id, sig] of currentSignatures) {
@@ -225,18 +239,21 @@ export function createTranscriptReader(
     previousSignatures.clear();
     for (const [id, sig] of currentSignatures) previousSignatures.set(id, sig);
     previousInteractions = currentInteractions;
-    const tools = visible.filter((b) => b.kind === "tool");
-    summary.textContent = `已载入 ${tools.length} 次工具调用 · 运行中 ${tools.filter((b) => b.status === "running").length} · 待审批 ${snapshot?.interactions.length ?? 0} · 异常 ${tools.filter((b) => exceptional(b) && b.status !== "awaiting-approval").length}`;
-    const pendingApprovalBlockIds = new Set((snapshot?.interactions ?? []).map((item) => item.blockId));
-    const grouped = new Map<string, UiBlock[]>();
-    let last = "unassigned";
-    for (const block of visible) {
-      const key = block.runId ?? (block.kind === "user" ? `request:${block.id}` : last);
-      last = key;
-      const list = grouped.get(key) ?? [];
-      list.push(block);
-      grouped.set(key, list);
+
+    const stats = computeReadingStats(visible, snapshot?.interactions ?? []);
+    summary.textContent = `已载入 ${stats.toolCount} 次工具调用 · 运行中 ${stats.runningTools} · 待审批 ${stats.pendingApprovals} · 异常 ${stats.exceptionalTools}`;
+
+    const windowSlice = computeTranscriptWindow(visible, renderWindowSize, {
+      disableWindowing: Boolean(query) || onlyErrors.checked,
+    });
+    showEarlierChunk.hidden = windowSlice.hiddenCount === 0;
+    if (windowSlice.hiddenCount > 0) {
+      showEarlierChunk.textContent = `显示更早的 ${windowSlice.hiddenCount} 条已加载记录`;
     }
+
+    const pendingApprovalBlockIds = new Set((snapshot?.interactions ?? []).map((item) => item.blockId));
+    const groupedList = groupBlocksByRun(windowSlice.rendered);
+    const groupedKeys = new Set(groupedList.map((entry) => entry.key));
     const hasChangesView = snapshot?.commands.includes("changes.view") ?? false;
     const hasSessionFork = snapshot?.commands.includes("session.fork") ?? false;
     const actionsDisabled = state.connection !== "connected" || state.busy || state.selecting;
@@ -289,13 +306,13 @@ export function createTranscriptReader(
     };
 
     let groupIndex = 0;
-    for (const [key, list] of grouped) {
-      if (onlyErrors.checked && !list.some(exceptional)) continue;
+    for (const { key, blocks: list } of groupedList) {
+      if (onlyErrors.checked && !list.some(isExceptionalBlock)) continue;
       let group = groups.get(key);
       if (!group) {
-        const root = element("section", "run-group"),
-          header = element("div", "run-heading"),
-          body = element("div", "run-body");
+        const root = element("section", "run-group");
+        const header = element("div", "run-heading");
+        const body = element("div", "run-body");
         const toggle = button(
           "",
           () => {
@@ -315,23 +332,27 @@ export function createTranscriptReader(
         list.find((b) => b.kind === "user")?.text.slice(0, 48) || (key === "unassigned" ? "任务记录" : `运行 ${key}`);
       const groupTools = list.filter((b) => b.kind === "tool");
       const waiting = snapshot?.interactions.filter((request) => request.runId === key).length ?? 0;
-      const failures = groupTools.filter((b) => exceptional(b) && b.status !== "awaiting-approval").length;
+      const failures = groupTools.filter((b) => isExceptionalBlock(b) && b.status !== "awaiting-approval").length;
       const caption = `${groupClosed.has(key) ? "展开" : "收起"} · ${title} · ${groupTools.length} 次工具调用${waiting ? ` · 待审批 ${waiting}` : ""}${failures ? ` · 异常 ${failures}` : ""}`;
       if (group.toggle.textContent !== caption) group.toggle.textContent = caption;
       group.toggle.setAttribute("aria-expanded", String(!groupClosed.has(key)));
       group.body.hidden = groupClosed.has(key);
-      if (messages.children[groupIndex] !== group.root)
+      if (messages.children[groupIndex] !== group.root) {
         messages.insertBefore(group.root, messages.children[groupIndex] ?? null);
+      }
       groupIndex++;
 
-      const filtered = onlyErrors.checked ? list.filter((block) => block.kind === "user" || exceptional(block)) : list;
+      const filtered = onlyErrors.checked
+        ? list.filter((block) => block.kind === "user" || isExceptionalBlock(block))
+        : list;
       const units = groupExplorationBlocks(filtered, pendingApprovalBlockIds);
       let index = 0;
       for (const unit of units) {
         if (unit.kind === "single") {
           const entry = ensureBlockEntry(unit.block);
-          if (group.body.children[index] !== entry.node)
+          if (group.body.children[index] !== entry.node) {
             group.body.insertBefore(entry.node, group.body.children[index] ?? null);
+          }
           index++;
           continue;
         }
@@ -355,32 +376,38 @@ export function createTranscriptReader(
         let childIndex = 0;
         for (const block of unit.blocks) {
           const entry = ensureBlockEntry(block);
-          if (cluster.body.children[childIndex] !== entry.node)
+          if (cluster.body.children[childIndex] !== entry.node) {
             cluster.body.insertBefore(entry.node, cluster.body.children[childIndex] ?? null);
+          }
           childIndex++;
         }
-        if (group.body.children[index] !== cluster.details)
+        if (group.body.children[index] !== cluster.details) {
           group.body.insertBefore(cluster.details, group.body.children[index] ?? null);
+        }
         index++;
       }
     }
-    for (const [id, entry] of nodes)
+
+    for (const [id, entry] of nodes) {
       if (!activeIds.has(id)) {
         entry.node.remove();
         nodes.delete(id);
       }
-    for (const [id, cluster] of exploreNodes)
+    }
+    for (const [id, cluster] of exploreNodes) {
       if (!activeExploreIds.has(id)) {
         cluster.details.remove();
         exploreNodes.delete(id);
       }
+    }
     for (const [key, group] of groups) {
-      const groupedList = grouped.get(key);
-      if (!groupedList || (onlyErrors.checked && !groupedList.some(exceptional))) {
+      const entry = groupedList.find((item) => item.key === key);
+      if (!groupedKeys.has(key) || !entry || (onlyErrors.checked && !entry.blocks.some(isExceptionalBlock))) {
         group.root.remove();
         groups.delete(key);
       }
     }
+
     const approvalsDisabled =
       state.connection !== "connected" ||
       state.busy ||
@@ -410,9 +437,8 @@ export function createTranscriptReader(
         ),
       );
     }
-    if (initialized && !following && contentChanged) {
-      unread = true;
-    }
+
+    if (initialized && !following && contentChanged) unread = true;
     initialized = true;
     restoring = true;
     if (following && !query) scroll.scrollTop = scroll.scrollHeight;
@@ -426,6 +452,7 @@ export function createTranscriptReader(
     });
     updateControls();
   }
+
   return {
     toolbar,
     toggleDetails: () => expand(!defaultExpanded),
@@ -446,6 +473,7 @@ export function createTranscriptReader(
         following = true;
         unread = false;
         initialized = false;
+        renderWindowSize = DEFAULT_TRANSCRIPT_WINDOW_SIZE;
         toolOpen.clear();
         groupClosed.clear();
         exploreOpen.clear();
@@ -455,15 +483,17 @@ export function createTranscriptReader(
         messages.replaceChildren();
         previousSignatures.clear();
         previousInteractions = "";
-      } else if (!older.length && results === null) cursor = next.snapshot?.historyPage?.nextCursor ?? null;
-      if (older.length && results === null) older = unique([...older, ...(next.snapshot?.blocks ?? [])]);
+      } else if (!older.length && results === null) {
+        cursor = next.snapshot?.historyPage?.nextCursor ?? null;
+      }
+      if (older.length && results === null) older = dedupeBlocks([...older, ...(next.snapshot?.blocks ?? [])]);
       total = next.snapshot?.historyPage?.total ?? next.snapshot?.blocks.length ?? 0;
       render();
     },
     async dispose() {
       disposed = true;
       requestId++;
-      scroll.removeEventListener("scroll", onScroll);
+      controller.abort();
       if (restoreRaf) {
         cancelAnimationFrame(restoreRaf);
         restoreRaf = 0;

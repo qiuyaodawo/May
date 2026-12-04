@@ -8,7 +8,7 @@ import AnsiParser from "node-ansiparser";
 import { Decoder } from "sixel";
 import { Jimp } from "jimp";
 import { FileMediaStore } from "@sortedyuan/media";
-import { imageSource } from "../../../media/test/fixture.mjs";
+import { imageSource } from "@sortedyuan/test-support/image";
 import { multicolorImage } from "./fixtures/multicolor-image.mjs";
 import {
   TerminalImages,

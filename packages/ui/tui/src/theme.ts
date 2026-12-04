@@ -275,19 +275,24 @@ function parseHexColor(value: string):
   | undefined {
   const short = /^#([\da-f])([\da-f])([\da-f])$/iu.exec(value);
   if (short !== null) {
-    return {
-      red: Number.parseInt(short[1]! + short[1]!, 16),
-      green: Number.parseInt(short[2]! + short[2]!, 16),
-      blue: Number.parseInt(short[3]! + short[3]!, 16),
-    };
+    const [, red, green, blue] = short;
+    if (red !== undefined && green !== undefined && blue !== undefined) {
+      return {
+        red: Number.parseInt(red + red, 16),
+        green: Number.parseInt(green + green, 16),
+        blue: Number.parseInt(blue + blue, 16),
+      };
+    }
   }
   const full = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/iu.exec(value);
-  return full === null
+  if (full === null) return undefined;
+  const [, red, green, blue] = full;
+  return red === undefined || green === undefined || blue === undefined
     ? undefined
     : {
-        red: Number.parseInt(full[1]!, 16),
-        green: Number.parseInt(full[2]!, 16),
-        blue: Number.parseInt(full[3]!, 16),
+        red: Number.parseInt(red, 16),
+        green: Number.parseInt(green, 16),
+        blue: Number.parseInt(blue, 16),
       };
 }
 

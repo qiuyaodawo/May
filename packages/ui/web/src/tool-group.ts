@@ -1,49 +1,13 @@
-import type { UiBlock } from "@sortedyuan/ui-client";
+import {
+  EXPLORATION_TOOL_NAMES,
+  isExplorationToolName,
+  isSafeExplorationToolStatus,
+  normalizeExplorationToolName,
+  type UiBlock,
+} from "@sortedyuan/ui-client";
 import { element, icon } from "./dom.js";
 
-/**
- * Read-only exploration tools eligible for consecutive grouping in transcript reading.
- * @experimental
- */
-export const EXPLORATION_TOOL_NAMES: ReadonlySet<string> = new Set([
-  "read",
-  "read_file",
-  "readfile",
-  "glob",
-  "grep",
-  "search",
-  "find",
-  "find_files",
-  "list_dir",
-  "list_files",
-  "ls",
-  "fetch",
-  "web_fetch",
-  "webfetch",
-  "web_search",
-  "websearch",
-  "lsp_definition",
-  "lsp_references",
-  "lsp_hover",
-  "lsp_symbols",
-]);
-
-const UNSAFE_TO_COLLAPSE_STATUSES: ReadonlySet<string> = new Set([
-  "awaiting-approval",
-  "failed",
-  "denied",
-  "unknown",
-  "interrupted",
-  "cancelled",
-  "not-started",
-]);
-
-function normalizeToolName(raw: string | undefined): string {
-  if (!raw) return "";
-  const trimmed = raw.trim().toLowerCase();
-  const tail = trimmed.split(/[.:/]/u).at(-1) ?? trimmed;
-  return tail;
-}
+export { EXPLORATION_TOOL_NAMES };
 
 /**
  * Returns true if a tool block is a safe read-only exploration call that may be folded
@@ -56,9 +20,8 @@ export function isExplorationToolBlock(block: UiBlock, pendingApprovalBlockIds: 
   if (pendingApprovalBlockIds.has(block.id)) return false;
   if (block.diagnostic !== undefined) return false;
   if (block.approval && (block.approval.status === "pending" || block.approval.status === "denied")) return false;
-  if (block.status && UNSAFE_TO_COLLAPSE_STATUSES.has(block.status)) return false;
-  const name = normalizeToolName(block.title);
-  return EXPLORATION_TOOL_NAMES.has(name);
+  if (!isSafeExplorationToolStatus(block.status)) return false;
+  return isExplorationToolName(block.title);
 }
 
 /** @experimental */
@@ -112,7 +75,7 @@ export function formatExplorationGroupSummary(blocks: readonly UiBlock[]): strin
   const counts = new Map<string, number>();
   let running = 0;
   for (const block of blocks) {
-    const label = normalizeToolName(block.title) || "tool";
+    const label = normalizeExplorationToolName(block.title) || "tool";
     counts.set(label, (counts.get(label) ?? 0) + 1);
     if (block.status === "running" || block.status === "streaming" || block.status === "queued") {
       running += 1;

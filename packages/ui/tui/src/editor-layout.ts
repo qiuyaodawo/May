@@ -51,8 +51,7 @@ export function layoutEditor(
     promptWidth = lineWidth;
   };
 
-  for (let index = 0; index < graphemes.length; index++) {
-    const grapheme = graphemes[index]!;
+  for (const [index, grapheme] of graphemes.entries()) {
     if (grapheme === "\n") {
       positions[index] = { x: Math.min(lineWidth, width - 1), y: lines.length };
       if (index >= selection[0] && index < selection[1] && lineWidth < width) {
@@ -103,7 +102,8 @@ export function indexAtColumn(
 ): number {
   let width = 0;
   for (let index = start; index < end; index++) {
-    const grapheme = graphemes[index]!;
+    const grapheme = graphemes[index];
+    if (grapheme === undefined) break;
     const next = stringWidth(formatGrapheme?.(grapheme) ?? displayGrapheme(grapheme));
     if (column < width + next / 2) return index;
     width += next;

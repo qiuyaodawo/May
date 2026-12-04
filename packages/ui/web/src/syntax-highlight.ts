@@ -555,3 +555,53 @@ export function appendHighlightedCode(target: HTMLElement, code: string, languag
     }
   }
 }
+
+const DEFAULT_LAZY_HIGHLIGHT_THRESHOLD = 1500;
+const pendingHighlights = new WeakMap<Element, () => void>();
+let sharedHighlightObserver: IntersectionObserver | undefined;
+
+function getHighlightObserver(): IntersectionObserver | undefined {
+  if (typeof IntersectionObserver !== "function") return undefined;
+  sharedHighlightObserver ??= new IntersectionObserver(
+    (entries, observer) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const hydrate = pendingHighlights.get(entry.target);
+        if (!hydrate) continue;
+        pendingHighlights.delete(entry.target);
+        observer.unobserve(entry.target);
+        hydrate();
+      }
+    },
+    { rootMargin: "300px 0px" },
+  );
+  return sharedHighlightObserver;
+}
+
+/**
+ * Lazily syntax-highlights large code blocks when they approach the viewport via `IntersectionObserver`,
+ * keeping plain text rendered immediately for layout, search, and copy, with graceful fallback when
+ * `IntersectionObserver` is unavailable.
+ * @experimental
+ */
+export function appendLazyHighlightedCode(
+  target: HTMLElement,
+  code: string,
+  language?: string,
+  options?: { readonly thresholdChars?: number },
+): void {
+  const threshold = options?.thresholdChars ?? DEFAULT_LAZY_HIGHLIGHT_THRESHOLD;
+  const observer = code.length >= threshold ? getHighlightObserver() : undefined;
+  if (!observer) {
+    appendHighlightedCode(target, code, language);
+    return;
+  }
+  target.textContent = code;
+  target.dataset.highlightPending = "true";
+  pendingHighlights.set(target, () => {
+    target.replaceChildren();
+    delete target.dataset.highlightPending;
+    appendHighlightedCode(target, code, language);
+  });
+  observer.observe(target);
+}

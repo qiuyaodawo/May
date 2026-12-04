@@ -1,5 +1,5 @@
 import type { KeyStroke } from "./keybindings/index.js";
-import type { TextRow } from "./text-selection.js";
+import type { TextRow } from "./text-selection-types.js";
 
 /** @experimental */
 export interface RenderSize {

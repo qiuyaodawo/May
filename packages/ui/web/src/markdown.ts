@@ -1,5 +1,5 @@
 import { healStreamingMarkdown } from "./markdown-heal.js";
-import { appendHighlightedCode } from "./syntax-highlight.js";
+import { appendLazyHighlightedCode } from "./syntax-highlight.js";
 
 /** @experimental */
 export interface MarkdownOptions {
@@ -57,7 +57,7 @@ function renderCodeBlock(language: string, code: string): HTMLElement {
   const pre = document.createElement("pre");
   const el = document.createElement("code");
   if (language) el.dataset.language = language;
-  appendHighlightedCode(el, code, language);
+  appendLazyHighlightedCode(el, code, language);
   pre.append(el);
   figure.append(caption, pre);
   return figure;

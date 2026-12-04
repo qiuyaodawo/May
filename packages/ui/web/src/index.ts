@@ -1,13 +1,5 @@
 import type { UiClient, UiClientState } from "@sortedyuan/ui-client";
-import {
-  button,
-  detailPanel,
-  extensionContent,
-  element,
-  icon,
-  type WebUiExtensions,
-  type WebUiContext,
-} from "./components.js";
+import { button, element, type WebUiContext } from "./components.js";
 export {
   approvalCard,
   detailPanel,
@@ -18,29 +10,7 @@ export {
 } from "./components.js";
 export type { WebUiAttachmentProvider, WebUiPreferenceStorage } from "./dom.js";
 export { changePreviewRenderer } from "./change-preview.js";
-import type { WebUiAttachmentProvider, WebUiPreferenceStorage } from "./dom.js";
-import { createTranscriptReader } from "./reading.js";
-import { createInspector } from "./inspector.js";
-import { createResourceList } from "./resource-list.js";
-import { createConnectionDialog } from "./connection-dialog.js";
-import { createComposer } from "./composer.js";
-import { createCommandUI } from "./commands.js";
-import { createWorkspaceUI } from "./workspace.js";
-import { createUiTasks } from "./tasks.js";
-import { createThemeController } from "./theme.js";
-import { createResizeHandle } from "./resize-handle.js";
-import { createDiffCommentStore } from "./diff-comments.js";
-import { createSessionExportControl } from "./session-export-ui.js";
-import { createNotificationCoordinator, type NotificationCoordinatorOptions } from "./notifications-coordinator.js";
-import type { WebUiFileSuggestionProvider } from "./file-autocomplete.js";
 export { createWorkspaceUI, type WorkspaceUiOptions } from "./workspace.js";
-import {
-  createNavigation,
-  type WebUiNavigation,
-  type WebUiNavigationGroup,
-  type WebUiNavigationItem,
-  type WebUiNavigationLifecycle,
-} from "./navigation.js";
 export type {
   WebUiNavigationItem,
   WebUiNavigationGroup,
@@ -52,6 +22,7 @@ export { markdown, type MarkdownOptions } from "./markdown.js";
 export { healStreamingMarkdown } from "./markdown-heal.js";
 export {
   appendHighlightedCode,
+  appendLazyHighlightedCode,
   detectLanguageFromPath,
   tokenizeCode,
   type SyntaxToken,
@@ -93,208 +64,189 @@ export {
   type NotificationCoordinator,
   type NotificationCoordinatorOptions,
 } from "./notifications-coordinator.js";
+export {
+  createSignal,
+  createStore,
+  shallowEqualArray,
+  shallowEqualRecord,
+  type Signal,
+  type Store,
+  type SubscribeOptions,
+} from "./store.js";
+export {
+  createWebUiI18n,
+  EN_MESSAGES,
+  formatMessage,
+  resolveWebUiLocale,
+  ZH_CN_MESSAGES,
+  type WebUiI18n,
+} from "./i18n.js";
+export {
+  createErrorBanner,
+  createFormField,
+  createModalDialog,
+  createStatusPill,
+  type ErrorBannerHandle,
+  type FormFieldHandle,
+  type FormFieldOptions,
+  type ModalDialogHandle,
+  type ModalDialogOptions,
+  type StatusPillTone,
+} from "./primitives/index.js";
+export {
+  computeReadingStats,
+  computeScrollFollowState,
+  computeTranscriptWindow,
+  dedupeBlocks,
+  DEFAULT_TRANSCRIPT_WINDOW_SIZE,
+  groupBlocksByRun,
+  isExceptionalBlock,
+  type ReadingSummaryStats,
+  type RunBlockGroup,
+  type ScrollFollowState,
+  type ScrollMetrics,
+  type TranscriptWindowSlice,
+} from "./reading-model.js";
+export { filterLocalCommandCompletions, isQuitSlashCommand, validateMcpHttpsUrl } from "./command-filter.js";
+export {
+  computeDiffCommentTarget,
+  pairSplitRows,
+  parsePatchRows,
+  resolveRowLine,
+  summarizeDiffFiles,
+  type DiffCommentTarget,
+  type ParsedPatchRow,
+  type SplitPatchRow,
+} from "./diff-model.js";
+export type {
+  WebUiAssetsOptions,
+  WebUiAuthentication,
+  WebUiBrand,
+  WebUiLocale,
+  WebUiMessages,
+  WebUiOptions,
+  WorkbenchHandle,
+} from "./types.js";
 
-/** @experimental */
-export interface WebUiAuthentication {
-  readonly label: string;
-  login(password: string): Promise<string>;
-  logout(): Promise<void>;
-}
-/** @experimental */
-export interface WebUiOptions {
-  readonly title?: string;
-  readonly kind?: "session" | "task";
-  readonly extensions?: WebUiExtensions;
-  readonly initialToken?: Promise<string | undefined>;
-  readonly connectionHint?: string;
-  readonly authentication?: WebUiAuthentication;
-  readonly onNew?: (context: WebUiContext) => void | Promise<void>;
-  readonly newLabel?: string;
-  readonly navigation?: WebUiNavigation | readonly WebUiNavigationGroup[];
-  readonly storage?: WebUiPreferenceStorage;
-  readonly attachments?: WebUiAttachmentProvider;
-  readonly suggestFiles?: WebUiFileSuggestionProvider;
-  readonly notifications?: boolean | NotificationCoordinatorOptions;
-  readonly sidebarHeader?: HTMLElement;
-  readonly sidebarFooterActions?: HTMLElement;
-}
+import { createCommandUI } from "./commands.js";
+import { createComposer } from "./composer.js";
+import { createConnectionDialog } from "./connection-dialog.js";
+import { createDiffCommentStore } from "./diff-comments.js";
+import { createWebUiI18n } from "./i18n.js";
+import { createInspector } from "./inspector.js";
+import { createNavigation } from "./navigation.js";
+import { createNotificationCoordinator } from "./notifications-coordinator.js";
+import { createErrorBanner } from "./primitives/index.js";
+import { createTranscriptReader } from "./reading.js";
+import { createResourceList } from "./resource-list.js";
+import { createSessionExportControl } from "./session-export-ui.js";
+import { createStore, shallowEqualArray } from "./store.js";
+import { createUiTasks } from "./tasks.js";
+import { createThemeController } from "./theme.js";
+import type { WebUiOptions, WorkbenchHandle } from "./types.js";
+import { mountWorkspaceDetails } from "./workbench-details.js";
+import { createWorkbenchShell } from "./workbench-shell.js";
+import { createWorkspaceUI } from "./workspace.js";
 
 /**
  * Optional shell. Products can instead compose the exported components with UiClient.
  * @experimental
  */
-export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOptions = {}): () => Promise<void> {
-  if (options.authentication && options.initialToken !== undefined)
+export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOptions = {}): WorkbenchHandle {
+  if (options.authentication && options.initialToken !== undefined) {
     throw new Error("authentication and initialToken cannot be combined");
+  }
 
-  let state: UiClientState = client.state;
-  let localError: string | null = null;
-  const errorBox = element("div", "error-banner");
-  errorBox.hidden = true;
-  errorBox.setAttribute("role", "alert");
-  const showError = (error: unknown) => {
-    localError = error instanceof Error ? error.message : "操作失败。";
-    errorBox.textContent = localError;
-    errorBox.hidden = false;
-  };
+  const i18n = createWebUiI18n({
+    ...(options.locale ? { locale: options.locale } : {}),
+    ...(options.messages ? { messages: options.messages } : {}),
+    ...(options.brand ? { brand: options.brand } : {}),
+    ...(options.title ? { title: options.title } : {}),
+  });
+
+  const controller = new AbortController();
+  const stateStore = createStore<UiClientState>(client.state);
+  const errorBanner = createErrorBanner();
+  const showError = (error: unknown) => errorBanner.show(error, i18n.t("app.operationFailed"));
   const tasks = createUiTasks(showError);
+
+  const getState = () => stateStore.get();
+  const pending = () => {
+    const current = getState();
+    return current.busy || current.selecting;
+  };
+  const has = (name: string) => getState().snapshot?.commands.includes(name) ?? false;
   const act = (name: string, args: Record<string, string> = {}) => {
     tasks.run(client.command(name, args));
   };
-  const pending = () => state.busy || state.selecting;
-  const has = (name: string) => state.snapshot?.commands.includes(name) ?? false;
-
   const currentContext = (): WebUiContext => ({
-    state,
+    state: getState(),
     command: client.command.bind(client),
     readMedia: client.readMedia.bind(client),
   });
 
-  const shell = element("div", `workbench${options.sidebarHeader ? " has-custom-sidebar-header" : ""}`);
-  const sidebar = element("aside", "sidebar");
-  sidebar.id = "may-sidebar";
-  const brand = element("div", "brand");
-  const brandName = options.sidebarHeader ? null : element("span", "brand-name", options.title ?? "May");
-  if (options.sidebarHeader) brand.append(options.sidebarHeader);
-  else brand.append(brandName!);
-  const closeSidebar = button("", () => hideSidebar(), "icon-button sidebar-close");
-  closeSidebar.setAttribute("aria-label", "关闭侧边栏");
-  closeSidebar.append(icon("close"));
-  brand.append(closeSidebar);
+  const theme = createThemeController(options.storage);
+  const dialog = createConnectionDialog(client, options, tasks, i18n, controller.signal);
 
-  const newButton = button(
-    "",
-    () => {
-      if (options.onNew) {
-        try {
-          const result = options.onNew(currentContext());
-          if (result && typeof (result as Promise<void>).then === "function") {
-            tasks.run(result as Promise<void>);
-          }
-        } catch (error) {
-          showError(error);
+  const triggerNew = () => {
+    if (shellView.newButton.disabled) return;
+    if (options.onNew) {
+      try {
+        const result = options.onNew(currentContext());
+        if (result && typeof (result as Promise<void>).then === "function") {
+          tasks.run(result as Promise<void>);
         }
-      } else if (state.snapshot?.product.resourceKind === "session") {
-        act("session.new");
-      } else {
-        tasks.run(client.select().then(() => composer.textarea.focus()));
+      } catch (error) {
+        showError(error);
       }
-      hideSidebar();
-    },
-    "new-button",
-  );
-  newButton.append(icon("plus"), element("span", "", options.newLabel ?? "新建"));
+    } else if (getState().snapshot?.product.resourceKind === "session") {
+      act("session.new");
+    } else {
+      tasks.run(client.select().then(() => composer.textarea.focus()));
+    }
+    shellView.hideSidebar();
+  };
+
+  const shellView = createWorkbenchShell({
+    options,
+    i18n,
+    errorBanner,
+    themeControls: theme.controls,
+    onNewClick: triggerNew,
+    onOpenConnection: () => dialog.showModal(),
+    onFocusSearch: () => resources.search.focus(),
+    signal: controller.signal,
+  });
+
   const resources = createResourceList(client, root, tasks, {
-    getState: () => state,
+    getState,
     pending,
     has,
-    hideSidebar,
+    hideSidebar: () => shellView.hideSidebar(),
     onDeleted: (id) => composer.forget(id),
   });
+
   const navComponent = options.navigation
-    ? createNavigation(options.navigation, currentContext, hideSidebar, showError)
+    ? createNavigation(options.navigation, currentContext, () => shellView.hideSidebar(), showError)
     : undefined;
-  const theme = createThemeController(options.storage);
-  const footer = element("div", "sidebar-footer");
-  const connectionButton = button("连接本地服务", () => dialog.showModal(), "connection-button");
-  const connectionDot = element("span", "connection-dot");
-  connectionButton.prepend(connectionDot);
-  const footerRight = element("div", "sidebar-footer-right");
-  footerRight.append(theme.controls);
-  if (options.sidebarFooterActions) footerRight.append(options.sidebarFooterActions);
-  footer.append(connectionButton, footerRight);
-  sidebar.append(
-    brand,
-    newButton,
-    resources.searchLabel,
-    resources.title,
-    resources.list,
-    resources.more,
-    resources.info,
-    ...(navComponent ? [navComponent.root] : []),
-    footer,
-  );
-  const sidebarResizer = createResizeHandle({
-    target: shell,
-    cssVar: "--sidebar-w",
-    side: "right",
-    min: 200,
-    max: 340,
-    initial: 248,
-    label: "调整侧边栏宽度",
-    storageKey: "may.ui.sidebarWidth.v1",
-    ...(options.storage ? { storage: options.storage } : {}),
-  });
-  sidebar.append(sidebarResizer.element);
 
-  const backdrop = element("div", "mobile-backdrop");
-  backdrop.setAttribute("aria-hidden", "true");
-  backdrop.hidden = true;
-  backdrop.addEventListener("click", () => {
-    hideSidebar();
-    hideDetails();
-  });
-
-  const main = element("main", "main");
-  const header = element("header", "topbar");
-  const mobileQuery = matchMedia("(max-width: 760px)");
-  const toggle = button(
-    "",
-    () => {
-      const mobile = mobileQuery.matches;
-      const isOpening = mobile
-        ? !shell.classList.contains("sidebar-open")
-        : shell.classList.contains("sidebar-collapsed");
-      shell.classList.toggle(mobile ? "sidebar-open" : "sidebar-collapsed");
-      syncSidebar();
-      if (isOpening) {
-        const candidates = sidebar.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), [tabindex='0']:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
-        );
-        const focusTarget =
-          Array.from(candidates).find((el) => !el.closest("[hidden]") && el.offsetParent !== null) ?? candidates[0];
-        focusTarget?.focus();
-      }
-    },
-    "icon-button",
+  shellView.sidebar.insertBefore(
+    (() => {
+      const fragment = document.createDocumentFragment();
+      fragment.append(
+        resources.searchLabel,
+        resources.title,
+        resources.list,
+        resources.more,
+        resources.info,
+        ...(navComponent ? [navComponent.root] : []),
+        shellView.footer,
+      );
+      return fragment;
+    })(),
+    shellView.sidebar.lastElementChild,
   );
-  toggle.append(icon("menu"));
-  toggle.setAttribute("aria-label", "切换侧边栏");
-  toggle.setAttribute("aria-controls", sidebar.id);
-  function syncSidebar(): void {
-    const mobile = mobileQuery.matches;
-    const isSidebarOpen = mobile
-      ? shell.classList.contains("sidebar-open")
-      : !shell.classList.contains("sidebar-collapsed");
-    toggle.setAttribute("aria-expanded", String(isSidebarOpen));
-    sidebar.inert = !isSidebarOpen;
-    if (isSidebarOpen) {
-      sidebar.removeAttribute("aria-hidden");
-    } else {
-      sidebar.setAttribute("aria-hidden", "true");
-    }
-    syncBackdrop();
-  }
-  function hideSidebar(): void {
-    const hadFocus = sidebar.contains(document.activeElement);
-    shell.classList.remove("sidebar-open");
-    syncSidebar();
-    if (hadFocus || (mobileQuery.matches && sidebar.contains(document.activeElement))) toggle.focus();
-  }
-  function syncBackdrop(): void {
-    const mobile = mobileQuery.matches;
-    const active = mobile && (shell.classList.contains("sidebar-open") || shell.classList.contains("details-open"));
-    backdrop.hidden = !active;
-  }
-  const onMobileChange = () => {
-    syncSidebar();
-    syncDetails();
-  };
-  mobileQuery.addEventListener("change", onMobileChange);
-  const productName = element("span", "product-name", options.title ?? "May");
-  const headerLeft = element("div", "header-left");
-  const badges = element("div", "status-badges");
-  badges.setAttribute("role", "status");
+
   const reviewComments = createDiffCommentStore();
   const versionUI = createWorkspaceUI(client, {
     onAddReviewComment: (comment) => {
@@ -302,44 +254,16 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
       composer.textarea.focus();
     },
   });
-  const title = element("span", "current-title");
-  headerLeft.append(toggle, productName, title, versionUI.status, badges);
-  const detailButton = button(
-    "",
-    () => {
-      const isOpening = !shell.classList.contains("details-open");
-      shell.classList.toggle("details-open");
-      syncDetails();
-      if (isOpening) {
-        const focusTarget = details.querySelector<HTMLElement>("button, [tabindex='0'], input, select, textarea");
-        focusTarget?.focus();
-      }
-    },
-    "icon-button",
-  );
-  detailButton.append(icon("panel"));
-  detailButton.setAttribute("aria-label", "显示或隐藏详情");
-  detailButton.setAttribute("aria-expanded", "false");
+  shellView.headerLeft.append(versionUI.status, shellView.badges);
+
   const sessionExport = createSessionExportControl(() => ({
-    snapshot: state.snapshot,
+    snapshot: getState().snapshot,
     blocks: reader.getLoadedBlocks(),
   }));
-  const headerRight = element("div", "header-right");
-  headerRight.append(versionUI.actions, sessionExport.root, detailButton);
-  header.append(headerLeft, headerRight);
-  const scroll = element("div", "conversation-scroll");
-  const welcome = element("section", "welcome");
-  const welcomeHeading = element("h1", "welcome-heading", options.title ?? "May");
-  const welcomeText = element("p");
-  const suggestions = element("div", "suggestions");
-  welcome.append(welcomeHeading, welcomeText, suggestions);
-  const messages = element("div", "messages");
-  messages.setAttribute("aria-label", "对话记录");
-  const approvals = element("div", "approvals");
-  scroll.append(welcome, messages, approvals);
+  shellView.headerRight.append(versionUI.actions, sessionExport.root, shellView.detailButton);
 
   const composer = createComposer(client, tasks, {
-    getState: () => state,
+    getState,
     pending,
     has,
     act,
@@ -349,6 +273,8 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     ...(options.attachments ? { attachments: options.attachments } : {}),
     ...(options.suggestFiles ? { suggestFiles: options.suggestFiles } : {}),
   });
+  shellView.main.append(composer.area);
+
   const notificationCoordinator =
     options.notifications === false
       ? undefined
@@ -360,119 +286,119 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
               : {},
         );
   const seenInteractionIds = new Set<string>();
-  main.append(header, errorBox, scroll, composer.area);
-  const details = element("aside", "details-panel");
-  details.setAttribute("aria-label", "详情");
-  details.inert = true;
-  details.setAttribute("aria-hidden", "true");
-  const detailsResizer = createResizeHandle({
-    target: shell,
-    cssVar: "--details-w",
-    side: "left",
-    min: 300,
-    max: 560,
-    initial: 380,
-    label: "调整详情面板宽度",
-    storageKey: "may.ui.detailsWidth.v1",
-    ...(options.storage ? { storage: options.storage } : {}),
-  });
-  details.append(detailsResizer.element);
-  function syncDetails(): void {
-    const isDetailsOpen = shell.classList.contains("details-open");
-    detailButton.setAttribute("aria-expanded", String(isDetailsOpen));
-    details.inert = !isDetailsOpen;
-    if (isDetailsOpen) details.removeAttribute("aria-hidden");
-    else details.setAttribute("aria-hidden", "true");
-    syncBackdrop();
-  }
-  function hideDetails(): void {
-    const hadFocus = details.contains(document.activeElement);
-    shell.classList.remove("details-open");
-    syncDetails();
-    if (hadFocus) detailButton.focus();
-  }
+
   const workspaceDetails = element("div");
   const inspector = createInspector(
     client,
     options.extensions ?? {},
     (open) => {
       workspaceDetails.hidden = open;
-      if (open) {
-        shell.classList.add("details-open");
-        syncDetails();
-      }
+      if (open) shellView.openDetails();
     },
-    () => hideDetails(),
+    () => shellView.hideDetails(),
   );
-  details.append(inspector.root, workspaceDetails);
+  shellView.details.append(inspector.root, workspaceDetails);
+
   const reader = createTranscriptReader(
     client,
-    { scroll, messages, approvals },
+    { scroll: shellView.scroll, messages: shellView.messages, approvals: shellView.approvals },
     options.extensions ?? {},
     (block) => inspector.inspect(block),
     showError,
     { fork: (point) => versionUI.fork(point), changes: (runId) => versionUI.changes(runId) },
   );
-  const commandUI = createCommandUI(client, composer.textarea, (command) => {
-    if (command === "/details") {
-      reader.toggleDetails();
-      return true;
-    }
-    if (command === "/thinking") {
-      shell.classList.toggle("hide-reasoning");
-      return true;
-    }
-    return false;
-  });
-  scroll.append(commandUI.root);
+
+  const commandUI = createCommandUI(
+    client,
+    composer.textarea,
+    (command) => {
+      if (command === "/details") {
+        reader.toggleDetails();
+        return true;
+      }
+      if (command === "/thinking") {
+        shellView.shell.classList.toggle("hide-reasoning");
+        return true;
+      }
+      return false;
+    },
+    { i18n },
+  );
+
+  shellView.scroll.append(commandUI.root);
   composer.form.insertBefore(commandUI.suggestions, composer.textarea);
-  main.insertBefore(reader.toolbar, scroll);
-  shell.append(backdrop, sidebar, main, details);
+  shellView.main.insertBefore(reader.toolbar, shellView.scroll);
+  root.replaceChildren(shellView.shell, dialog, versionUI.dialog);
 
-  const dialog = createConnectionDialog(client, options, tasks);
-  root.replaceChildren(shell, dialog, versionUI.dialog);
+  stateStore.select(
+    (state) => state.snapshot?.product.suggestions ?? [],
+    (nextSuggestions) => {
+      shellView.suggestions.replaceChildren();
+      for (const text of nextSuggestions) {
+        shellView.suggestions.append(button(text, () => composer.fill(text), "suggestion"));
+      }
+    },
+    { equals: shallowEqualArray, signal: controller.signal, immediate: true },
+  );
 
-  let panelSignature = "",
-    suggestionSignature = "";
+  mountWorkspaceDetails({
+    client,
+    store: stateStore,
+    root,
+    container: workspaceDetails,
+    i18n,
+    ...(options.extensions ? { extensions: options.extensions } : {}),
+    getTitle: () => shellView.title.textContent ?? "",
+    hideDetails: () => shellView.hideDetails(),
+    act,
+    perform: (action) => commandUI.perform(action),
+    signal: controller.signal,
+  });
+
+  const connectionLabels: Readonly<Record<UiClientState["connection"], string>> = {
+    connected: i18n.t("connection.connected"),
+    connecting: i18n.t("connection.connecting"),
+    reconnecting: i18n.t("connection.reconnecting"),
+    disconnected: i18n.t("connection.disconnected"),
+  };
 
   function render(next: UiClientState): void {
-    state = next;
-    const snapshot = state.snapshot,
-      connected = state.connection === "connected";
+    stateStore.set(next);
+    const snapshot = next.snapshot;
+    const connected = next.connection === "connected";
     composer.select(snapshot?.selectedId ?? null);
-    connectionButton.lastChild!.textContent = {
-      connected: "已连接本地服务",
-      connecting: "正在连接…",
-      reconnecting: "连接中断，重连中…",
-      disconnected: "连接本地服务",
-    }[state.connection];
-    connectionDot.className = `connection-dot ${state.connection}`;
-    const displayTitle = snapshot?.product.title ?? options.title ?? "May";
-    productName.textContent = displayTitle;
-    if (brandName) brandName.textContent = displayTitle;
+
+    shellView.connectionLabel.textContent = connectionLabels[next.connection];
+    shellView.connectionDot.className = `connection-dot ${next.connection}`;
+
+    const displayTitle = snapshot?.product.title ?? i18n.brandName;
+    shellView.productName.textContent = displayTitle;
+    if (shellView.brandName) shellView.brandName.textContent = displayTitle;
+
     const isTask = (snapshot?.product.resourceKind ?? options.kind) === "task";
-    badges.replaceChildren(
+    shellView.badges.replaceChildren(
       ...(snapshot?.badges ?? []).map((badge) =>
         element("span", `product-tag status-badge ${badge.tone === "warning" ? "warning" : "neutral"}`, badge.label),
       ),
     );
-    header.classList.toggle("has-status-badges", Boolean(snapshot?.badges?.length));
-    newButton.lastChild!.textContent = options.newLabel ?? (isTask ? "新建任务" : "新建会话");
-    newButton.disabled = !connected || pending() || (!options.onNew && !has(isTask ? "task.submit" : "session.new"));
-    const snapshotResources = snapshot?.resources ?? [];
-    const snapshotMap = new Map(snapshotResources.map((r) => [r.id, r]));
-    const active = snapshotMap.get(snapshot?.selectedId ?? "");
-    title.textContent = active?.title ?? "";
+    shellView.header.classList.toggle("has-status-badges", Boolean(snapshot?.badges?.length));
+
+    shellView.newButtonLabel.textContent =
+      options.newLabel ?? (isTask ? i18n.t("sidebar.newTask") : i18n.t("sidebar.newSession"));
+    shellView.newButton.disabled =
+      !connected || pending() || (!options.onNew && !has(isTask ? "task.submit" : "session.new"));
+
+    const active = snapshot?.resources.find((item) => item.id === snapshot.selectedId);
+    shellView.title.textContent = active?.title ?? "";
     resources.refresh(isTask, composer.selected());
-    navComponent?.update(state);
-    const displayError = state.error ?? localError;
-    errorBox.textContent = displayError ?? "";
-    errorBox.hidden = !displayError;
-    versionUI.update(state);
+    navComponent?.update(next);
+    errorBanner.sync(next.error);
+    versionUI.update(next);
     sessionExport.update(Boolean(snapshot));
-    inspector.update(state);
-    reader.update(state);
-    commandUI.update(state);
+    inspector.update(next);
+    reader.update(next);
+    commandUI.update(next);
+
     if (notificationCoordinator && snapshot) {
       for (const interaction of snapshot.interactions) {
         if (seenInteractionIds.has(interaction.id)) continue;
@@ -480,178 +406,50 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
         notificationCoordinator
           .notifyIfBackground({
             eventId: `approval:${snapshot.hostId}:${interaction.id}`,
-            title: `${displayTitle} · 待审批`,
+            title: i18n.t("notifications.approvalTitle", { title: displayTitle }),
             body: interaction.title,
           })
           .catch(() => undefined);
       }
     }
+
     const visibleBlocks = snapshot?.blocks ?? [];
-    welcome.hidden = visibleBlocks.length > 0;
-    scroll.classList.toggle("is-empty", visibleBlocks.length === 0);
-    main.classList.toggle("is-empty", visibleBlocks.length === 0 && (snapshot?.interactions.length ?? 0) === 0);
-    welcomeHeading.textContent = snapshot?.product.title ?? options.title ?? "May";
-    welcomeText.textContent = snapshot?.product.subtitle ?? "";
-    welcomeText.hidden = !welcomeText.textContent;
-    const suggestionsKey = JSON.stringify(snapshot?.product.suggestions ?? []);
-    if (suggestionsKey !== suggestionSignature) {
-      suggestionSignature = suggestionsKey;
-      suggestions.replaceChildren();
-      for (const text of snapshot?.product.suggestions ?? []) {
-        suggestions.append(button(text, () => composer.fill(text), "suggestion"));
-      }
-    }
+    shellView.welcome.hidden = visibleBlocks.length > 0;
+    shellView.scroll.classList.toggle("is-empty", visibleBlocks.length === 0);
+    shellView.main.classList.toggle(
+      "is-empty",
+      visibleBlocks.length === 0 && (snapshot?.interactions.length ?? 0) === 0,
+    );
+    shellView.welcomeHeading.textContent = displayTitle;
+    shellView.welcomeText.textContent = snapshot?.product.subtitle ?? options.brand?.subtitle ?? "";
+    shellView.welcomeText.hidden = !shellView.welcomeText.textContent;
     composer.update(isTask, connected);
-    const panelsKey = JSON.stringify([snapshot?.panels, snapshot?.notice, snapshot?.commands, pending()]);
-    if (panelsKey !== panelSignature) {
-      panelSignature = panelsKey;
-      workspaceDetails.replaceChildren();
-      const detailsHeader = element("div", "details-header");
-      detailsHeader.append(element("h2", "", "工作详情"), button("关闭", hideDetails, "text-button"));
-      workspaceDetails.append(detailsHeader);
-      for (const panel of snapshot?.panels ?? []) {
-        const content =
-          extensionContent(options.extensions?.panels?.[panel.id], panel, {
-            state,
-            command: client.command.bind(client),
-          }) ?? detailPanel(panel);
-        if (panel.actions?.length) {
-          const actions = element("div", "detail-actions");
-          for (const action of panel.actions) {
-            const control = button(action.label, () => commandUI.perform(action));
-            control.disabled = pending() || !has(action.command);
-            actions.append(control);
-          }
-          content.append(actions);
-        }
-        workspaceDetails.append(content);
-      }
-      const actions = element("div", "detail-actions");
-      const detailCommands: ReadonlyArray<readonly [string, string]> = [
-        ["context.compact", "压缩上下文"],
-        ["task.recover", "核对恢复证据"],
-        ["task.dispatch", "重新请求调度"],
-      ];
-      for (const [command, label] of detailCommands)
-        if (has(command)) {
-          const action = button(label, () => act(command));
-          action.disabled = pending();
-          actions.append(action);
-        }
-      if (has("session.rename"))
-        actions.append(
-          button("重命名会话", () => {
-            const current = title.textContent ?? "";
-            const rename = element("dialog", "connect-dialog");
-            const renameForm = element("form");
-            const input = element("input", "token-input");
-            input.value = current;
-            input.maxLength = 160;
-            input.required = true;
-            input.setAttribute("aria-label", "会话名称");
-            const renameTitleId = "rename-session-title-" + Math.random().toString(36).slice(2, 9);
-            rename.setAttribute("role", "dialog");
-            rename.setAttribute("aria-modal", "true");
-            rename.setAttribute("aria-labelledby", renameTitleId);
-            const renameHeading = element("h2", "", "重命名会话");
-            renameHeading.id = renameTitleId;
-            const save = element("button", "button primary", "保存");
-            save.type = "submit";
-            renameForm.append(
-              renameHeading,
-              input,
-              button("取消", () => rename.close()),
-              save,
-            );
-            rename.append(renameForm);
-            root.append(rename);
-            renameForm.onsubmit = (event) => {
-              event.preventDefault();
-              act("session.rename", { title: input.value });
-              rename.close();
-            };
-            rename.onclose = () => rename.remove();
-            rename.showModal();
-          }),
-        );
-      workspaceDetails.append(actions);
-      if (snapshot?.notice) workspaceDetails.append(element("p", "detail-note", snapshot.notice));
-    }
   }
-  const keyboard = (event: KeyboardEvent) => {
-    if (document.querySelector("dialog[open]")) return;
-    if (event.key === "Tab" && mobileQuery.matches) {
-      const panel = shell.classList.contains("sidebar-open")
-        ? sidebar
-        : shell.classList.contains("details-open")
-          ? details
-          : undefined;
-      if (panel) {
-        const controls = Array.from(
-          panel.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]"),
-        ).filter(
-          (control) =>
-            control.tabIndex >= 0 &&
-            !control.matches(":disabled") &&
-            !control.closest("[hidden], [inert]") &&
-            control.getClientRects().length > 0,
-        );
-        const first = controls[0],
-          last = controls.at(-1);
-        if (
-          first &&
-          last &&
-          (!panel.contains(document.activeElement) ||
-            (event.shiftKey ? document.activeElement === first : document.activeElement === last))
-        ) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-        }
-      }
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault();
-      shell.classList.add("sidebar-open");
-      shell.classList.remove("sidebar-collapsed");
-      syncSidebar();
-      resources.search.focus();
-    }
-    if (event.key === "Escape") {
-      const activeDialog = document.querySelector("dialog[open]");
-      if (!activeDialog) {
-        if (localError || !errorBox.hidden) {
-          localError = null;
-          errorBox.hidden = true;
-          errorBox.textContent = "";
-        } else {
-          hideSidebar();
-          hideDetails();
-        }
-      }
-    }
-  };
-  document.addEventListener("keydown", keyboard);
-  syncSidebar();
-  syncDetails();
+
+  shellView.syncLayout();
   const unsubscribe = client.subscribe(render);
+
   let disposed = false;
-  if (options.initialToken)
+  if (options.initialToken) {
     tasks.run(
       options.initialToken
         .then((token) => {
           if (!disposed && token !== undefined) return client.connect(token);
+          return undefined;
         })
         .catch((error) => {
           if (!disposed) showError(error);
         }),
     );
+  }
+
   let closing: Promise<void> | undefined;
-  return () =>
+  const unmount = (): Promise<void> =>
     (closing ??= (async () => {
       disposed = true;
+      controller.abort();
       theme.dispose();
-      sidebarResizer.dispose();
-      detailsResizer.dispose();
+      shellView.dispose();
       sessionExport.dispose();
       notificationCoordinator?.dispose();
       reviewComments.clear();
@@ -664,8 +462,6 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
       const inspectorClosed = inspector.dispose();
       unsubscribe();
       const clientClosed = client.disconnect();
-      document.removeEventListener("keydown", keyboard);
-      mobileQuery.removeEventListener("change", onMobileChange);
       root.replaceChildren();
       const results = await Promise.allSettled([
         clientClosed,
@@ -678,4 +474,14 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
       const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason as unknown);
       if (errors.length) throw new AggregateError(errors, "Web UI shutdown failed");
     })());
+
+  return Object.assign(unmount, {
+    unmount,
+    toggleSidebar: () => shellView.toggleSidebar(),
+    toggleDetails: () => shellView.toggleDetails(),
+    toggleTheme: () => theme.toggle(),
+    triggerNew,
+    getSidebarElement: () => shellView.sidebar,
+    getWorkbenchElement: () => shellView.shell,
+  });
 }

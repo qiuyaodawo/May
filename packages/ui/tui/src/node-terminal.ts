@@ -6,22 +6,15 @@ import { PassThrough, type Readable, Writable } from "node:stream";
 import { setImmediate as waitImmediate } from "node:timers/promises";
 import TerminalEvents from "tty-events";
 import { TerminalImageSupport } from "./image-support.js";
+import {
+  NodeTerminalSuggestions,
+  type TerminalSuggestion,
+  type TerminalSuggestionProvider,
+} from "./node-terminal-suggestions.js";
 import { readlineHistory } from "./readline-compat.js";
 import type { TerminalInput } from "./terminal-driver.js";
-import { sanitizeTerminalText } from "./text.js";
 
-/** @experimental */
-export interface TerminalSuggestion {
-  /** Full input value represented by the suggestion. */
-  readonly value: string;
-  readonly label?: string;
-  readonly description?: string;
-}
-
-/** @experimental */
-export type TerminalSuggestionProvider = (
-  input: string,
-) => readonly TerminalSuggestion[] | Promise<readonly TerminalSuggestion[]>;
+export type { TerminalSuggestion, TerminalSuggestionProvider };
 
 /** @experimental */
 export interface TerminalQuestionOptions {
@@ -149,26 +142,6 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
   };
   let activePrompt: string | undefined;
   let activeEscape: (() => void) | undefined;
-  let activeSuggestionProvider: TerminalSuggestionProvider | undefined;
-  let activeSuggestions: readonly TerminalSuggestion[] = [];
-  let renderedSuggestionCount = 0;
-  let suggestionVersion = 0;
-  const suggestionTasks = new Set<Promise<void>>();
-  const suggestionErrors: unknown[] = [];
-  const ownSuggestion = (task: Promise<void>): void => {
-    const pending = task.then(
-      () => {
-        suggestionTasks.delete(pending);
-      },
-      (error: unknown) => {
-        suggestionTasks.delete(pending);
-        suggestionErrors.push(error);
-        lifetime.abort(error);
-      },
-    );
-    suggestionTasks.add(pending);
-  };
-  let activeSuggestionInput: string | undefined;
   let activeKeyRead: KeyRead | undefined;
   let suppressInterrupt = false;
   let closed = false;
@@ -208,69 +181,19 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
     return stringWidth(prompt) + stringWidth(readline.line.slice(0, readline.cursor));
   };
 
-  const eraseSuggestionRows = (): void => {
-    if (!interactive || renderedSuggestionCount === 0) return;
-    for (let index = 0; index < renderedSuggestionCount; index++) {
-      moveCursor(output, 0, 1);
-      clearLine(output, 0);
-      cursorTo(output, 0);
-    }
-    moveCursor(output, 0, -renderedSuggestionCount);
-    cursorTo(output, inputColumn());
-    renderedSuggestionCount = 0;
-  };
-
-  const drawSuggestionRows = (): void => {
-    if (!interactive || activePrompt === undefined || activeSuggestions.length === 0) {
-      return;
-    }
-    const suggestions = activeSuggestions.slice(0, 8);
-    for (const suggestion of suggestions) {
-      output.write(`\n${formatSuggestion(suggestion, output.columns)}`);
-    }
-    renderedSuggestionCount = suggestions.length;
-    moveCursor(output, 0, -renderedSuggestionCount);
-    cursorTo(output, inputColumn());
-  };
-
-  const replaceSuggestions = (suggestions: readonly TerminalSuggestion[], inputValue: string): void => {
-    eraseSuggestionRows();
-    activeSuggestions = suggestions;
-    activeSuggestionInput = inputValue;
-    drawSuggestionRows();
-  };
-
-  const refreshSuggestions = async (): Promise<void> => {
-    const provider = activeSuggestionProvider;
-    if (closed || !interactive || activePrompt === undefined || provider === undefined) {
-      return;
-    }
-    const line = readline.line;
-    const version = ++suggestionVersion;
-    const suggestions = await provider(line);
-    if (
-      version !== suggestionVersion ||
-      provider !== activeSuggestionProvider ||
-      activePrompt === undefined ||
-      line !== readline.line
-    ) {
-      return;
-    }
-    replaceSuggestions(suggestions, line);
-  };
-
-  const completeActiveSuggestion = (line: string): boolean => {
-    if (activeSuggestionInput !== line) return false;
-    const completion = commonSuggestionPrefix(line, activeSuggestions);
-    if (completion === undefined || completion === line) return false;
-    suggestionVersion += 1;
-    eraseSuggestionRows();
-    activeSuggestions = [];
-    activeSuggestionInput = undefined;
-    readline.write(undefined, { ctrl: true, name: "u" });
-    readline.write(completion);
-    return true;
-  };
+  const suggestions = new NodeTerminalSuggestions({
+    interactive,
+    output,
+    isClosed: () => closed,
+    hasActivePrompt: () => activePrompt !== undefined,
+    getLine: () => readline.line,
+    getInputColumn: inputColumn,
+    replaceLine: (value) => {
+      readline.write(undefined, { ctrl: true, name: "u" });
+      readline.write(value);
+    },
+    onFatalError: (error) => lifetime.abort(error),
+  });
 
   const onKeypress = (value: string | undefined, key: NodeKey = {}): void => {
     if (activeKeyRead !== undefined) {
@@ -296,33 +219,25 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
       activeEscape();
       return;
     }
-    if (key.name === "tab" && activeSuggestionProvider !== undefined) {
+    if (key.name === "tab" && suggestions.hasProvider) {
       const line = readline.line;
-      const completed = completeActiveSuggestion(line);
+      const completed = suggestions.complete(line);
       const expected = readline.line;
       queueMicrotask(() => {
         if (readline.line === `${expected}\t`) {
           readline.write(undefined, { ctrl: true, name: "u" });
           readline.write(expected);
         }
-        ownSuggestion(
-          refreshSuggestions().then(() => {
-            if (!completed && activePrompt !== undefined && readline.line === line) {
-              completeActiveSuggestion(line);
-            }
-          }),
-        );
+        suggestions.scheduleTabRefresh(!completed, line);
       });
       return;
     }
     if (key.name === "return" || key.name === "enter" || (key.ctrl === true && key.name === "c")) {
-      suggestionVersion += 1;
-      eraseSuggestionRows();
-      activeSuggestions = [];
+      suggestions.cancelPending();
       return;
     }
     queueMicrotask(() => {
-      if (!closed) ownSuggestion(refreshSuggestions());
+      suggestions.scheduleRefresh();
     });
   };
   if (interactive) input.prependListener("keypress", onKeypress);
@@ -379,11 +294,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
       activePrompt = prompt;
       activeEscape = questionOptions.onEscape;
       questionReserved = false;
-      activeSuggestionProvider = questionOptions.suggestions;
-      activeSuggestions = [];
-      activeSuggestionInput = undefined;
-      renderedSuggestionCount = 0;
-      suggestionVersion += 1;
+      suggestions.beginQuestion(questionOptions.suggestions);
       try {
         return await readline.question(prompt, { signal });
       } finally {
@@ -392,11 +303,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
           output.write("\n");
           passwordActive = false;
         }
-        suggestionVersion += 1;
-        eraseSuggestionRows();
-        activeSuggestionProvider = undefined;
-        activeSuggestions = [];
-        activeSuggestionInput = undefined;
+        suggestions.endQuestion();
         activePrompt = undefined;
         activeEscape = undefined;
         wakeInputWaiters();
@@ -407,7 +314,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
     },
     updatePrompt(prompt) {
       if (activePrompt === undefined) return;
-      eraseSuggestionRows();
+      suggestions.erase();
       activePrompt = prompt;
       readline.setPrompt(prompt.replace(/^\r?\n/u, ""));
       if (interactive) readline.prompt(true);
@@ -416,7 +323,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
         cursorTo(output, 0);
         output.write(prompt);
       }
-      drawSuggestionRows();
+      suggestions.draw();
     },
     readKey({ signal } = {}) {
       signal = signal === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, signal]);
@@ -482,7 +389,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
         return;
       }
 
-      eraseSuggestionRows();
+      suggestions.erase();
       const line = passwordActive ? "" : readline.line;
       const position = passwordActive ? 0 : readline.cursor;
       clearLine(output, 0);
@@ -493,7 +400,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
       output.write(`${activePrompt.replace(/^\r?\n/u, "")}${line}`);
       const trailing = stringWidth(line.slice(position));
       if (trailing > 0) moveCursor(output, -trailing, 0);
-      drawSuggestionRows();
+      suggestions.draw();
     },
     onInterrupt(listener) {
       const wrapped = () => {
@@ -529,8 +436,7 @@ export function createNodeTerminal(options: NodeTerminalOptions = {}): TerminalI
       source.removeListener("end", endFilteredInput);
       filtered?.destroy();
       source.unref?.();
-      await Promise.all([...suggestionTasks]);
-      if (suggestionErrors.length) throw new AggregateError(suggestionErrors, "Terminal suggestion processing failed");
+      await suggestions.close();
     },
   };
 }
@@ -560,34 +466,8 @@ function toKeyStroke(value: string | undefined, key: NodeKey): KeyStroke {
   });
 }
 
-function commonSuggestionPrefix(input: string, suggestions: readonly TerminalSuggestion[]): string | undefined {
-  const values = suggestions.map((suggestion) => suggestion.value).filter((value) => value.startsWith(input));
-  const first = values[0];
-  if (first === undefined) return undefined;
-  let length = first.length;
-  for (const value of values.slice(1)) {
-    length = Math.min(length, value.length);
-    let index = input.length;
-    while (index < length && first[index] === value[index]) index += 1;
-    length = index;
-  }
-  return first.slice(0, length);
-}
-
 function abortError(reason: unknown): Error {
   const error = new Error(typeof reason === "string" ? reason : "The operation was aborted");
   error.name = "AbortError";
   return error;
-}
-
-function formatSuggestion(suggestion: TerminalSuggestion, columns: number | undefined): string {
-  const label = singleLine(suggestion.label ?? suggestion.value);
-  const description = suggestion.description === undefined ? "" : `  ${singleLine(suggestion.description)}`;
-  const value = `  ${label}${description}`;
-  const limit = columns === undefined ? 120 : Math.max(20, columns - 1);
-  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`;
-}
-
-function singleLine(value: string): string {
-  return sanitizeTerminalText(value).replace(/\s+/gu, " ").trim();
 }

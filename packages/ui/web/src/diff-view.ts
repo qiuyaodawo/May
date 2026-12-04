@@ -1,8 +1,19 @@
-import { parsePatch } from "diff";
 import type { UiFileDiff, UiWorkspaceDiff } from "@sortedyuan/ui-client";
 import { createQuoteCommentEditor, type DiffLineComment } from "./diff-comments.js";
+import {
+  computeDiffCommentTarget,
+  pairSplitRows,
+  parsePatchRows,
+  resolveRowLine,
+  summarizeDiffFiles,
+  type DiffCommentTarget,
+  type ParsedPatchRow,
+  type SplitPatchRow,
+} from "./diff-model.js";
 import { button, element } from "./dom.js";
 import { appendHighlightedCode, detectLanguageFromPath } from "./syntax-highlight.js";
+
+export type { DiffCommentTarget };
 
 export interface DiffViewCallbacks {
   readonly ready: (command: string) => boolean;
@@ -14,14 +25,6 @@ export interface DiffViewCallbacks {
   readonly onSendReviewComment?: (comment: Omit<DiffLineComment, "id">) => void;
 }
 
-export interface DiffCommentTarget {
-  readonly filePath: string;
-  readonly startLine: number;
-  readonly endLine: number;
-  readonly side: "old" | "new";
-  readonly excerpt: string;
-}
-
 export interface DiffViewState {
   selectedFile: number;
   searchText: string;
@@ -29,6 +32,7 @@ export interface DiffViewState {
   patchScroll: HTMLElement | undefined;
   activeCommentTarget?: DiffCommentTarget | undefined;
   highlightedLine?: { readonly filePath: string; readonly line: number; readonly side: "old" | "new" } | undefined;
+  disconnectObserver?: (() => void) | undefined;
 }
 
 const FILE_STATUS_LABELS: Readonly<Record<UiFileDiff["status"], string>> = {
@@ -40,102 +44,8 @@ const FILE_STATUS_LABELS: Readonly<Record<UiFileDiff["status"], string>> = {
   untracked: "未跟踪",
 };
 
-interface ParsedPatchRow {
-  readonly kind: "hunk" | "added" | "removed" | "context";
-  readonly oldLine: string;
-  readonly newLine: string;
-  readonly text: string;
-}
-
-interface SplitRow {
-  readonly hunk?: string;
-  readonly left?: ParsedPatchRow;
-  readonly right?: ParsedPatchRow;
-}
-
-function parsePatchRows(patch: string): ParsedPatchRow[] {
-  const rows: ParsedPatchRow[] = [];
-  const parsed = parsePatch(patch);
-  const hasHunks = parsed.some((entry) => entry.hunks.length > 0);
-  if (!hasHunks) {
-    const trimmed = patch.replace(/\r?\n$/u, "");
-    if (!trimmed) return rows;
-    for (const line of trimmed.split(/\r?\n/u)) {
-      rows.push({ kind: "context", oldLine: "", newLine: "", text: line });
-    }
-    return rows;
-  }
-
-  for (const entry of parsed) {
-    if (entry.oldFileName) {
-      rows.push({ kind: "context", oldLine: "", newLine: "", text: `--- ${entry.oldFileName}` });
-    }
-    if (entry.newFileName) {
-      rows.push({ kind: "context", oldLine: "", newLine: "", text: `+++ ${entry.newFileName}` });
-    }
-    for (const hunk of entry.hunks) {
-      rows.push({
-        kind: "hunk",
-        oldLine: "",
-        newLine: "",
-        text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
-      });
-      let oldNum = hunk.oldStart;
-      let newNum = hunk.newStart;
-      for (const line of hunk.lines) {
-        if (line.startsWith("+")) {
-          rows.push({ kind: "added", oldLine: "", newLine: String(newNum++), text: line });
-        } else if (line.startsWith("-")) {
-          rows.push({ kind: "removed", oldLine: String(oldNum++), newLine: "", text: line });
-        } else if (line.startsWith("\\")) {
-          rows.push({ kind: "context", oldLine: "", newLine: "", text: line });
-        } else {
-          rows.push({ kind: "context", oldLine: String(oldNum++), newLine: String(newNum++), text: line });
-        }
-      }
-    }
-  }
-  return rows;
-}
-
-function pairSplitRows(rows: readonly ParsedPatchRow[]): SplitRow[] {
-  const result: SplitRow[] = [];
-  let i = 0;
-  while (i < rows.length) {
-    const row = rows[i];
-    if (!row) break;
-    if (row.kind === "hunk") {
-      result.push({ hunk: row.text });
-      i += 1;
-      continue;
-    }
-    if (row.kind === "context") {
-      result.push({ left: row, right: row });
-      i += 1;
-      continue;
-    }
-    const removed: ParsedPatchRow[] = [];
-    const added: ParsedPatchRow[] = [];
-    while (i < rows.length && rows[i]?.kind === "removed") {
-      const item = rows[i++];
-      if (item) removed.push(item);
-    }
-    while (i < rows.length && rows[i]?.kind === "added") {
-      const item = rows[i++];
-      if (item) added.push(item);
-    }
-    const count = Math.max(removed.length, added.length);
-    for (let k = 0; k < count; k++) {
-      const left = removed[k];
-      const right = added[k];
-      result.push({
-        ...(left ? { left } : {}),
-        ...(right ? { right } : {}),
-      });
-    }
-  }
-  return result;
-}
+const LAZY_DIFF_THRESHOLD = 200;
+const LAZY_DIFF_CHUNK_SIZE = 80;
 
 function appendCodeCell(target: HTMLElement, row: ParsedPatchRow, language: string): void {
   if (row.kind === "hunk" || !row.text) {
@@ -151,13 +61,6 @@ function appendCodeCell(target: HTMLElement, row: ParsedPatchRow, language: stri
   }
 }
 
-function resolveRowLine(row: ParsedPatchRow): { readonly side: "old" | "new"; readonly line: number } | null {
-  if (row.kind === "removed" && row.oldLine) return { side: "old", line: Number(row.oldLine) };
-  if (row.newLine) return { side: "new", line: Number(row.newLine) };
-  if (row.oldLine) return { side: "old", line: Number(row.oldLine) };
-  return null;
-}
-
 export function renderDiffView(
   content: HTMLElement,
   diff: UiWorkspaceDiff,
@@ -165,6 +68,8 @@ export function renderDiffView(
   callbacks: DiffViewCallbacks,
   rerender: () => void,
 ): void {
+  viewState.disconnectObserver?.();
+  viewState.disconnectObserver = undefined;
   viewState.patchScroll = undefined;
   content.replaceChildren();
 
@@ -172,8 +77,9 @@ export function renderDiffView(
   const titleBlock = element("div", "diff-view-title-block");
   titleBlock.append(element("h2", "", diff.title));
   const target = diff.uncommitted ? "当前未提交变化" : diff.to?.slice(0, 12);
-  if (diff.from && target)
+  if (diff.from && target) {
     titleBlock.append(element("p", "checkpoint-version", `${diff.from.slice(0, 12)} → ${target}`));
+  }
 
   const scopes = element("div", "diff-scopes");
   for (const [scope, label] of [
@@ -199,13 +105,7 @@ export function renderDiffView(
     content.append(banner);
   }
 
-  const total = diff.files.reduce(
-    (result, file) => ({
-      additions: result.additions + file.additions,
-      deletions: result.deletions + file.deletions,
-    }),
-    { additions: 0, deletions: 0 },
-  );
+  const total = summarizeDiffFiles(diff.files);
   content.append(element("p", "diff-summary", `${diff.files.length} 个文件 · +${total.additions} -${total.deletions}`));
 
   if (!diff.files.length) {
@@ -257,7 +157,18 @@ export function renderDiffView(
     return;
   }
 
+  const deferredFlushers = new Map<HTMLElement, () => void>();
+  const flushAllDeferred = () => {
+    for (const [placeholder, flush] of [...deferredFlushers]) {
+      deferredFlushers.delete(placeholder);
+      flush();
+    }
+    viewState.disconnectObserver?.();
+    viewState.disconnectObserver = undefined;
+  };
+
   const findLine = (next: boolean) => {
+    flushAllDeferred();
     const scroll = viewState.patchScroll;
     if (!scroll) return;
     const lines = [...scroll.querySelectorAll<HTMLElement>(".diff-row, .diff-split-row")];
@@ -274,6 +185,7 @@ export function renderDiffView(
   };
 
   const nextChange = () => {
+    flushAllDeferred();
     const scroll = viewState.patchScroll;
     if (!scroll) return;
     const lines = [...scroll.querySelectorAll<HTMLElement>(".diff-hunk")];
@@ -330,40 +242,22 @@ export function renderDiffView(
   const canSendNow = Boolean(callbacks.onSendReviewComment && callbacks.ready("message.submit"));
 
   const openCommentForLine = (side: "old" | "new", lineNum: number, lineText: string, shiftKey: boolean) => {
-    const prev = viewState.activeCommentTarget;
-    if (shiftKey && prev && prev.filePath === file.path && prev.side === side) {
-      const startLine = Math.min(prev.startLine, lineNum);
-      const endLine = Math.max(prev.endLine, lineNum);
-      const excerpt = parsedRows
-        .filter((row) => {
-          const num = Number(side === "old" ? row.oldLine : row.newLine);
-          return Number.isFinite(num) && num >= startLine && num <= endLine;
-        })
-        .map((row) => row.text)
-        .join("\n");
-      viewState.activeCommentTarget = {
-        filePath: file.path,
-        startLine,
-        endLine,
-        side,
-        excerpt: excerpt || lineText,
-      };
-    } else {
-      viewState.activeCommentTarget = {
-        filePath: file.path,
-        startLine: lineNum,
-        endLine: lineNum,
-        side,
-        excerpt: lineText,
-      };
-    }
+    viewState.activeCommentTarget = computeDiffCommentTarget({
+      filePath: file.path,
+      side,
+      lineNum,
+      lineText,
+      shiftKey,
+      previous: viewState.activeCommentTarget,
+      parsedRows,
+    });
     rerender();
   };
 
-  const maybeMountCommentEditor = (container: HTMLElement, side: "old" | "new", lineNum: number) => {
+  const maybeMountCommentEditor = (container: Node, side: "old" | "new", lineNum: number) => {
     const active = viewState.activeCommentTarget;
     if (!active || active.filePath !== file.path || active.side !== side || active.endLine !== lineNum) return;
-    container.append(
+    container.appendChild(
       createQuoteCommentEditor({
         ...active,
         canSendNow,
@@ -406,87 +300,137 @@ export function renderDiffView(
 
   let jumpTargetEl: HTMLElement | undefined;
 
-  if (viewState.layoutMode === "unified") {
-    for (const row of parsedRows) {
-      const info = resolveRowLine(row);
-      const highlighted =
-        viewState.highlightedLine?.filePath === file.path &&
-        ((info !== null &&
-          viewState.highlightedLine.side === info.side &&
-          viewState.highlightedLine.line === info.line) ||
-          (row.kind === "context" &&
-            viewState.highlightedLine.side === "old" &&
-            row.oldLine !== "" &&
-            Number(row.oldLine) === viewState.highlightedLine.line));
-      const rowEl = element(
-        "div",
-        `${
-          row.kind === "added"
-            ? "diff-row diff-added"
-            : row.kind === "removed"
-              ? "diff-row diff-removed"
-              : row.kind === "hunk"
-                ? "diff-row diff-hunk"
-                : "diff-row diff-context"
-        }${highlighted ? " diff-jump-highlight" : ""}`,
-      );
-      if (highlighted) jumpTargetEl = rowEl;
+  const appendUnifiedRow = (container: Node, row: ParsedPatchRow) => {
+    const info = resolveRowLine(row);
+    const highlighted =
+      viewState.highlightedLine?.filePath === file.path &&
+      ((info !== null &&
+        viewState.highlightedLine.side === info.side &&
+        viewState.highlightedLine.line === info.line) ||
+        (row.kind === "context" &&
+          viewState.highlightedLine.side === "old" &&
+          row.oldLine !== "" &&
+          Number(row.oldLine) === viewState.highlightedLine.line));
+    const rowEl = element(
+      "div",
+      `${
+        row.kind === "added"
+          ? "diff-row diff-added"
+          : row.kind === "removed"
+            ? "diff-row diff-removed"
+            : row.kind === "hunk"
+              ? "diff-row diff-hunk"
+              : "diff-row diff-context"
+      }${highlighted ? " diff-jump-highlight" : ""}`,
+    );
+    if (highlighted) jumpTargetEl = rowEl;
 
+    const actionCell = element("span", "diff-comment-gutter");
+    if (canComment && info !== null) actionCell.append(makeAddCommentButton(info.side, info.line, row.text));
+    const oldGutter = element("span", "diff-gutter", row.oldLine);
+    oldGutter.setAttribute("aria-hidden", "true");
+    const newGutter = element("span", "diff-gutter", row.newLine);
+    newGutter.setAttribute("aria-hidden", "true");
+    const codeEl = element("span", "diff-code");
+    appendCodeCell(codeEl, row, language);
+    rowEl.append(actionCell, oldGutter, newGutter, codeEl);
+    container.appendChild(rowEl);
+    if (info !== null) maybeMountCommentEditor(container, info.side, info.line);
+  };
+
+  const appendSplitRow = (container: Node, pair: SplitPatchRow) => {
+    if (pair.hunk !== undefined) {
+      container.appendChild(element("div", "diff-row diff-hunk diff-split-hunk", pair.hunk));
+      return;
+    }
+    const splitRow = element("div", "diff-split-row");
+    const buildCell = (side: "old" | "new", row: ParsedPatchRow | undefined): HTMLElement => {
+      const lineStr = side === "old" ? (row?.oldLine ?? "") : (row?.newLine ?? "");
+      const lineNum = lineStr ? Number(lineStr) : null;
+      const highlighted =
+        lineNum !== null &&
+        viewState.highlightedLine?.filePath === file.path &&
+        viewState.highlightedLine.side === side &&
+        viewState.highlightedLine.line === lineNum;
+      const tone = !row
+        ? "diff-split-empty"
+        : row.kind === "added"
+          ? "diff-added"
+          : row.kind === "removed"
+            ? "diff-removed"
+            : "diff-context";
+      const cell = element("div", `diff-split-cell ${tone}${highlighted ? " diff-jump-highlight" : ""}`);
+      if (highlighted) jumpTargetEl = cell;
       const actionCell = element("span", "diff-comment-gutter");
-      if (canComment && info !== null) {
-        actionCell.append(makeAddCommentButton(info.side, info.line, row.text));
-      }
-      const oldGutter = element("span", "diff-gutter", row.oldLine);
-      oldGutter.setAttribute("aria-hidden", "true");
-      const newGutter = element("span", "diff-gutter", row.newLine);
-      newGutter.setAttribute("aria-hidden", "true");
+      if (canComment && row && lineNum !== null) actionCell.append(makeAddCommentButton(side, lineNum, row.text));
+      const ln = element("span", "diff-gutter", lineStr);
+      ln.setAttribute("aria-hidden", "true");
       const codeEl = element("span", "diff-code");
-      appendCodeCell(codeEl, row, language);
-      rowEl.append(actionCell, oldGutter, newGutter, codeEl);
-      patchScroll.append(rowEl);
-      if (info !== null) maybeMountCommentEditor(patchScroll, info.side, info.line);
+      if (row) appendCodeCell(codeEl, row, language);
+      cell.append(actionCell, ln, codeEl);
+      return cell;
+    };
+    splitRow.append(buildCell("old", pair.left), buildCell("new", pair.right));
+    container.appendChild(splitRow);
+    if (pair.left?.oldLine) maybeMountCommentEditor(container, "old", Number(pair.left.oldLine));
+    if (pair.right?.newLine) maybeMountCommentEditor(container, "new", Number(pair.right.newLine));
+  };
+
+  const useLazyChunks =
+    typeof IntersectionObserver === "function" &&
+    !viewState.searchText &&
+    !viewState.highlightedLine &&
+    !viewState.activeCommentTarget;
+
+  const renderRows = <T>(items: readonly T[], appendItem: (container: Node, item: T) => void) => {
+    if (!useLazyChunks || items.length <= LAZY_DIFF_THRESHOLD) {
+      const fragment = document.createDocumentFragment();
+      for (const item of items) appendItem(fragment, item);
+      patchScroll.append(fragment);
+      return;
     }
-  } else {
-    for (const pair of pairSplitRows(parsedRows)) {
-      if (pair.hunk !== undefined) {
-        const hunkEl = element("div", "diff-row diff-hunk diff-split-hunk", pair.hunk);
-        patchScroll.append(hunkEl);
-        continue;
-      }
-      const splitRow = element("div", "diff-split-row");
-      const buildCell = (side: "old" | "new", row: ParsedPatchRow | undefined): HTMLElement => {
-        const lineStr = side === "old" ? (row?.oldLine ?? "") : (row?.newLine ?? "");
-        const lineNum = lineStr ? Number(lineStr) : null;
-        const highlighted =
-          lineNum !== null &&
-          viewState.highlightedLine?.filePath === file.path &&
-          viewState.highlightedLine.side === side &&
-          viewState.highlightedLine.line === lineNum;
-        const tone = !row
-          ? "diff-split-empty"
-          : row.kind === "added"
-            ? "diff-added"
-            : row.kind === "removed"
-              ? "diff-removed"
-              : "diff-context";
-        const cell = element("div", `diff-split-cell ${tone}${highlighted ? " diff-jump-highlight" : ""}`);
-        if (highlighted) jumpTargetEl = cell;
-        const actionCell = element("span", "diff-comment-gutter");
-        if (canComment && row && lineNum !== null) {
-          actionCell.append(makeAddCommentButton(side, lineNum, row.text));
+
+    const immediate = document.createDocumentFragment();
+    for (let i = 0; i < LAZY_DIFF_CHUNK_SIZE && i < items.length; i++) {
+      const item = items[i];
+      if (item !== undefined) appendItem(immediate, item);
+    }
+    patchScroll.append(immediate);
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const targetNode = entry.target as HTMLElement;
+          const flush = deferredFlushers.get(targetNode);
+          if (!flush) continue;
+          deferredFlushers.delete(targetNode);
+          observer.unobserve(targetNode);
+          flush();
         }
-        const ln = element("span", "diff-gutter", lineStr);
-        ln.setAttribute("aria-hidden", "true");
-        const codeEl = element("span", "diff-code");
-        if (row) appendCodeCell(codeEl, row, language);
-        cell.append(actionCell, ln, codeEl);
-        return cell;
-      };
-      splitRow.append(buildCell("old", pair.left), buildCell("new", pair.right));
-      patchScroll.append(splitRow);
-      if (pair.left?.oldLine) maybeMountCommentEditor(patchScroll, "old", Number(pair.left.oldLine));
-      if (pair.right?.newLine) maybeMountCommentEditor(patchScroll, "new", Number(pair.right.newLine));
+      },
+      { root: patchScroll, rootMargin: "400px 0px" },
+    );
+    viewState.disconnectObserver = () => observer.disconnect();
+
+    for (let start = LAZY_DIFF_CHUNK_SIZE; start < items.length; start += LAZY_DIFF_CHUNK_SIZE) {
+      const chunk = items.slice(start, start + LAZY_DIFF_CHUNK_SIZE);
+      const placeholder = element("div", "diff-lazy-chunk");
+      placeholder.style.minHeight = `${chunk.length * 20}px`;
+      deferredFlushers.set(placeholder, () => {
+        const fragment = document.createDocumentFragment();
+        for (const item of chunk) appendItem(fragment, item);
+        placeholder.replaceWith(fragment);
+      });
+      patchScroll.append(placeholder);
+      observer.observe(placeholder);
     }
+  };
+
+  if (viewState.layoutMode === "unified") {
+    renderRows(parsedRows, appendUnifiedRow);
+  } else {
+    renderRows(pairSplitRows(parsedRows), appendSplitRow);
   }
 
   viewState.patchScroll = patchScroll;

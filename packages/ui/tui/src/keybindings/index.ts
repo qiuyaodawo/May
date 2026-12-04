@@ -104,7 +104,8 @@ export class Keymap {
 
   private resolveSequence(sequence: readonly KeyStroke[], contexts: readonly string[], now: number): KeymapResult {
     for (let index = contexts.length - 1; index >= 0; index--) {
-      const context = contexts[index]!;
+      const context = contexts[index];
+      if (context === undefined) continue;
       const candidates = this.bindings.filter(
         (binding) => binding.context === context && isPrefix(sequence, binding.sequence),
       );
@@ -262,10 +263,11 @@ function normalizeKeyName(key: string): string {
 
 function validateBindings(bindings: readonly CompiledBinding[]): void {
   for (let leftIndex = 0; leftIndex < bindings.length; leftIndex++) {
-    const left = bindings[leftIndex]!;
+    const left = bindings[leftIndex];
+    if (left === undefined) continue;
     for (let rightIndex = leftIndex + 1; rightIndex < bindings.length; rightIndex++) {
-      const right = bindings[rightIndex]!;
-      if (left.context !== right.context) continue;
+      const right = bindings[rightIndex];
+      if (right === undefined || left.context !== right.context) continue;
       if (sameSequence(left.sequence, right.sequence)) {
         throw new Error(`Duplicate keybinding in ${left.context}: ${left.keys}`);
       }
@@ -281,7 +283,13 @@ function sameSequence(left: readonly KeyStroke[], right: readonly KeyStroke[]): 
 }
 
 function isPrefix(prefix: readonly KeyStroke[], value: readonly KeyStroke[]): boolean {
-  return prefix.length <= value.length && prefix.every((stroke, index) => sameStroke(stroke, value[index]!));
+  return (
+    prefix.length <= value.length &&
+    prefix.every((stroke, index) => {
+      const other = value[index];
+      return other !== undefined && sameStroke(stroke, other);
+    })
+  );
 }
 
 function sameStroke(left: KeyStroke, right: KeyStroke): boolean {

@@ -1,62 +1,35 @@
-import { createHash, randomUUID } from "node:crypto";
-import { readEmbeddedImage, type MediaReader } from "@sortedyuan/media";
+import { randomUUID } from "node:crypto";
+import { readEmbeddedImage } from "@sortedyuan/media";
 import type { AgentApplicationEvent, AgentWorkspaceController } from "@sortedyuan/may";
 import { AsyncStateSerializer, type ContentPart, type UserMessage } from "@sortedyuan/may/core";
-import type { PersistentPermissionRule } from "@sortedyuan/may/permissions";
+import type { SessionEvent } from "@sortedyuan/may/session";
+import type { ApplicationUiOptions } from "./application-options.js";
+import {
+  composeSessionSnapshot,
+  linkForkPoints,
+  orderSessions,
+  permissionRuleOutput,
+  projectSession,
+  sessionResources,
+  sessionResourcesVersion,
+  snapshotInteractions,
+  snapshotPanels,
+} from "./application-presentation.js";
 import {
   commandArgs,
   UiError,
   type UiCommand,
   type UiHost,
-  type UiImageAttachmentInput,
-  type UiPanel,
-  type UiProduct,
   type UiReceipt,
   type UiSnapshot,
-  type UiChoice,
   type UiPageRequest,
   type UiFieldRequest,
-  type UiControls,
-  type UiCompletion,
 } from "./protocol.js";
 import { UiProjection } from "./projection.js";
 import { readPage, historyPage, recordedField, fieldPage, searchHistory } from "./reading.js";
 import { registerHostStatusReader } from "./status.js";
 
-/** @experimental */
-export interface ApplicationUiOptions {
-  readonly workspace?: () => Promise<import("./protocol.js").UiWorkspaceGit | undefined>;
-  readonly forkPoints?: (sessionId: string) => Promise<readonly import("./protocol.js").UiForkPoint[]>;
-  readonly checkpoints?: (sessionId: string) => Promise<readonly import("./protocol.js").UiCheckpoint[]>;
-  readonly worktrees?: () => Promise<readonly import("./protocol.js").UiWorktree[]>;
-  readonly badges?: () => readonly import("./protocol.js").UiBadge[];
-  readonly contextUsage?: () => Promise<import("./protocol.js").UiContextUsage | undefined>;
-  readonly readMedia?: MediaReader;
-  readonly events?: AsyncIterable<{ type: string }>;
-  readonly closeApplication?: boolean;
-  readonly product: UiProduct;
-  readonly panels?: () => Promise<readonly UiPanel[]>;
-  readonly choices?: () => Promise<readonly UiChoice[]>;
-  readonly commands?: readonly string[];
-  readonly execute?: (command: UiCommand) => Promise<UiReceipt>;
-  readonly controls?: () => UiControls;
-  readonly concurrentCommands?: readonly string[];
-  readonly interactionCommands?: readonly string[];
-  readonly available?: (name: string) => boolean;
-  readonly complete?: (text: string) => Promise<readonly UiCompletion[]>;
-  readonly submit?: (text: string, attachments?: readonly UiImageAttachmentInput[]) => Promise<UiReceipt | undefined>;
-  readonly onApprovalFeedback?: (
-    requestId: string,
-    decision: "allow" | "allow-session" | "allow-persistent" | "deny",
-    feedback: string,
-  ) => void | Promise<void>;
-  readonly permissionActor?: () => string;
-  readonly permissionRules?: {
-    readonly list: () => Promise<readonly PersistentPermissionRule[]>;
-    readonly revoke: (id: string) => Promise<boolean>;
-    readonly create?: (sourceId: string, decision: "allow" | "deny") => Promise<PersistentPermissionRule>;
-  };
-}
+export type { ApplicationUiOptions } from "./application-options.js";
 
 type UiApplication = Omit<AgentWorkspaceController<{ type: string }>, "compactContext" | "forkSession"> & {
   compactContext(): Promise<unknown>;
@@ -70,6 +43,10 @@ export class ApplicationUiHost implements UiHost {
   readonly hostId = randomUUID();
   private revision = 0;
   private projection = new UiProjection();
+  private readonly durableProjections = new Map<
+    string,
+    { readonly lastSeq: number; readonly projection: UiProjection }
+  >();
   private listeners = new Set<() => void>();
   private iterator: AsyncIterator<{ type: string }>;
   private relay: Promise<void>;
@@ -146,10 +123,25 @@ export class ApplicationUiHost implements UiHost {
       if (this.options.permissionRules !== undefined) commands.push("permission.rules.list", "permission.rules.revoke");
       if (this.options.permissionRules?.create !== undefined) commands.push("permission.rules.create");
     }
-    return this.options.available ? commands.filter((name) => this.options.available!(name)) : commands;
+    const available = this.options.available?.bind(this.options);
+    return available === undefined ? commands : commands.filter(available);
   }
   private assertOpen(): void {
     if (this.closed) throw new UiError(503, "宿主正在关闭。");
+  }
+  private durableProjection(sessionId: string, events: readonly SessionEvent[]): UiProjection {
+    const lastSeq = events.at(-1)?.seq ?? 0;
+    const cached = this.durableProjections.get(sessionId);
+    if (cached?.lastSeq === lastSeq) return cached.projection;
+    const projection = new UiProjection(Infinity);
+    projection.history(events);
+    this.durableProjections.delete(sessionId);
+    this.durableProjections.set(sessionId, { lastSeq, projection });
+    if (this.durableProjections.size > 8) {
+      const oldest = this.durableProjections.keys().next();
+      if (!oldest.done) this.durableProjections.delete(oldest.value);
+    }
+    return projection;
   }
   private async buildSnapshot(selectedId?: string, attempt = 0, all = false): Promise<UiSnapshot> {
     this.assertOpen();
@@ -160,133 +152,74 @@ export class ApplicationUiHost implements UiHost {
       viewingActive = viewingId === activeId;
     const sessions = await this.app.listSessions();
     if (!sessions.some((session) => session.id === viewingId)) throw new UiError(404, "会话不存在或不属于当前工作区。");
-    if (!viewingActive && !this.app.readSessionHistory) throw new UiError(409, "当前宿主不支持只读历史浏览。");
-    const history = viewingActive ? await this.app.history() : await this.app.readSessionHistory!(viewingId);
-    // Keep the selected/active entries available even beyond the recent-resource limit.
+    const readHistory = this.app.readSessionHistory?.bind(this.app);
+    if (!viewingActive && readHistory === undefined) throw new UiError(409, "当前宿主不支持只读历史浏览。");
+    const [history, panels, choices, workspace, rawForkPoints, checkpoints, worktrees, contextUsage] =
+      await Promise.all([
+        viewingActive ? this.app.history() : readHistory?.(viewingId),
+        viewingActive ? this.options.panels?.() : undefined,
+        viewingActive ? this.options.choices?.() : undefined,
+        this.options.workspace?.(),
+        this.options.forkPoints?.(viewingId),
+        this.options.checkpoints?.(viewingId),
+        this.options.worktrees?.(),
+        viewingActive ? this.options.contextUsage?.() : undefined,
+      ]);
     const visibleSessions = sessions.filter(
       (session, index) => index < 500 || session.id === viewingId || session.id === activeId,
     );
-    const resources = visibleSessions.map((s) => ({
-      id: s.id,
-      kind: "session" as const,
-      title: s.title ?? s.preview?.slice(0, 72) ?? "新会话",
-      status: s.id === activeId && running ? "running" : "idle",
-      updatedAt: s.lastUsedAt,
-    }));
-    const resourcesVersion = createHash("sha256")
-      .update(
-        JSON.stringify(
-          [...sessions]
-            .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
-            .map((s) => [s.id, s.createdAt, s.title ?? s.preview?.slice(0, 72) ?? "新会话"]),
-        ),
-      )
-      .digest("hex");
-    const projected = new UiProjection(Infinity);
-    projected.history(history);
-    if (viewingActive) {
-      // Durable completed blocks win; only the execution owner's live deltas fill gaps.
-      for (const [id, block] of this.projection.blocks)
-        if (
-          !projected.blocks.has(id) ||
-          ["running", "streaming", "awaiting-approval"].includes(projected.blocks.get(id)?.status ?? "")
-        )
-          projected.blocks.set(id, block);
-    }
-    if (!viewingActive || !running || this.fault) projected.settle();
-    const interactions =
-      viewingActive && running && !this.fault
-        ? [...this.projection.interactions.values()].map((interaction) => ({
-            ...interaction,
-            choices:
-              this.options.permissionActor === undefined
-                ? interaction.choices.filter((choice) => choice.value !== "allow-persistent")
-                : interaction.choices,
-          }))
-        : [];
+    if (history === undefined) throw new UiError(409, "当前宿主不支持只读历史浏览。");
+    const resources = sessionResources(visibleSessions, activeId, running);
+    const resourcesVersion = sessionResourcesVersion(sessions);
+    const projected = projectSession(
+      this.durableProjection(viewingId, history),
+      viewingActive ? this.projection : undefined,
+      !viewingActive || !running || this.fault !== undefined,
+    );
+    const interactions = snapshotInteractions(
+      viewingActive && running && !this.fault ? this.projection : undefined,
+      this.options.permissionActor !== undefined,
+    );
     const commands = this.commandNames(viewingActive);
-    const panels = viewingActive ? ((await this.options.panels?.()) ?? []) : [];
-    const choices = viewingActive ? ((await this.options.choices?.()) ?? []) : [];
-    const workspace = await this.options.workspace?.();
-    const rawForkPoints = await this.options.forkPoints?.(viewingId);
-    const forkPoints = rawForkPoints?.map((point) => {
-      const reply = [...projected.blocks.values()]
-        .reverse()
-        .find((block) => block.kind === "assistant" && block.runId === point.runId);
-      return reply ? { ...point, blockId: reply.id } : point;
-    });
-    const checkpoints = await this.options.checkpoints?.(viewingId);
-    const worktrees = await this.options.worktrees?.();
-    const contextUsage = viewingActive ? await this.options.contextUsage?.() : undefined;
+    const forkPoints = linkForkPoints(rawForkPoints, projected);
     this.assertOpen();
     if (activeId !== this.app.sessionId || running !== this.app.isRunning) {
       if (attempt < 2) return this.buildSnapshot(selectedId, attempt + 1, all);
       throw new UiError(409, "运行会话状态已改变，请刷新后重试。");
     }
-    const page = historyPage(this.hostId, viewingId, [...projected.blocks.values()]);
-    return {
-      version: 1,
-      hostId: this.hostId,
-      revision,
-      product: this.options.product,
-      resources,
-      resourcesVersion,
-      ...(workspace ? { workspace } : {}),
-      ...(forkPoints ? { forkPoints } : {}),
-      ...(checkpoints ? { checkpoints } : {}),
-      ...(worktrees ? { worktrees } : {}),
-      ...(this.options.badges ? { badges: this.options.badges() } : {}),
-      ...(contextUsage ? { contextUsage } : {}),
-      selectedId: viewingId,
-      activeId,
-      blocks: all ? [...projected.blocks.values()] : page.items,
-      historyPage: { nextCursor: page.nextCursor, total: page.total },
-      reads: {
-        resources: true,
-        history: Boolean(this.app.readSessionHistory),
-        fields: Boolean(this.app.readSessionHistory),
+    return composeSessionSnapshot(
+      { hostId: this.hostId, revision, activeId, selectedId: viewingId, product: this.options.product },
+      projected,
+      all,
+      readHistory !== undefined,
+      {
+        resources,
+        resourcesVersion,
+        interactions,
+        commands,
+        panels: snapshotPanels(
+          this.app.workspace,
+          viewingId,
+          running,
+          panels,
+          viewingActive && this.options.permissionRules !== undefined,
+        ),
+        choices: choices ?? [],
+        ...(workspace ? { workspace } : {}),
+        ...(forkPoints ? { forkPoints } : {}),
+        ...(checkpoints ? { checkpoints } : {}),
+        ...(worktrees ? { worktrees } : {}),
+        ...(this.options.badges ? { badges: this.options.badges() } : {}),
+        ...(contextUsage ? { contextUsage } : {}),
+        ...(viewingActive && this.options.controls ? { controls: this.options.controls() } : {}),
+        ...(this.fault === undefined ? {} : { notice: this.fault }),
       },
-      interactions,
-      commands,
-      panels: [
-        {
-          id: "workspace",
-          title: "工作区",
-          fields: [
-            { label: "目录", value: this.app.workspace },
-            { label: "当前会话", value: viewingId },
-            { label: "执行状态", value: running ? "运行中" : "空闲" },
-          ],
-        },
-        ...panels,
-        ...(viewingActive && this.options.permissionRules !== undefined
-          ? [
-              {
-                id: "permission-rules",
-                title: "持久权限规则",
-                fields: [],
-                actions: [{ label: "查看和管理规则", command: "permission.rules.list", args: {} }],
-              },
-            ]
-          : []),
-      ],
-      choices,
-      ...(viewingActive && this.options.controls ? { controls: this.options.controls() } : {}),
-      ...(this.fault === undefined ? {} : { notice: this.fault }),
-    };
+    );
   }
   async resources(request: UiPageRequest) {
     this.assertOpen();
-    const sessions = [...(await this.app.listSessions())].sort(
-      (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id),
-    );
-    const items = sessions.map((s) => ({
-      id: s.id,
-      kind: "session" as const,
-      title: s.title ?? s.preview?.slice(0, 72) ?? "新会话",
-      status: s.id === this.app.sessionId && this.app.isRunning ? "running" : "idle",
-      updatedAt: s.lastUsedAt,
-    }));
+    const sessions = orderSessions(await this.app.listSessions());
+    const items = sessionResources(sessions, this.app.sessionId, this.app.isRunning);
     return readPage(this.hostId, "resources", items, request, (item, query) =>
       item.title.toLocaleLowerCase().includes(query),
     );
@@ -298,8 +231,7 @@ export class ApplicationUiHost implements UiHost {
     const events =
       selectedId === this.app.sessionId ? await this.app.history() : await this.app.readSessionHistory?.(selectedId);
     if (!events) throw new UiError(404, "会话历史不可用。");
-    const projection = new UiProjection(Infinity);
-    projection.history(events);
+    const projection = this.durableProjection(selectedId, events);
     const source = projection.mediaSources.get(id);
     if (!source) throw new UiError(404, "图片不属于此会话。");
     return (this.options.readMedia ?? readEmbeddedImage)(source);
@@ -426,56 +358,34 @@ export class ApplicationUiHost implements UiHost {
       }
       case "permission.rules.list": {
         commandArgs(command, []);
-        const rules = await this.options.permissionRules!.list();
+        const manager = this.requirePermissionRules();
+        const rules = await manager.list();
         assertAllowed();
         return {
           selectedId: this.app.sessionId,
-          output: {
-            title: "持久权限规则",
-            text:
-              rules.length === 0
-                ? "当前没有持久权限规则。"
-                : rules
-                    .map(
-                      (rule) =>
-                        `${rule.decision === "allow" ? "允许" : "禁止"} · ${rule.toolName}\n${rule.description}\n范围：${rule.scopeId}\n创建者：${rule.createdBy}\n有效期：${rule.expiresAt === undefined ? "持续有效" : new Date(rule.expiresAt).toISOString()}\n规则 ID：${rule.id}`,
-                    )
-                    .join("\n\n"),
-            actions: rules.flatMap((rule) => [
-              {
-                label: `撤销 ${rule.description}`,
-                command: "permission.rules.revoke",
-                args: { id: rule.id },
-                confirm: `确认撤销规则 ${rule.id}？后续工具调用将重新检查权限。`,
-              },
-              ...(this.options.permissionRules!.create === undefined
-                ? []
-                : (["allow", "deny"] as const).map((decision) => ({
-                    label: `按此范围创建${decision === "allow" ? "允许" : "禁止"}规则`,
-                    command: "permission.rules.create",
-                    args: { sourceId: rule.id, decision },
-                    confirm: `确认${decision === "allow" ? "持续允许" : "持续禁止"}：${rule.description}？范围：${rule.scopeId}。禁止规则优先于允许规则。`,
-                  }))),
-            ]),
-          },
+          output: permissionRuleOutput(rules, manager.create !== undefined),
         };
       }
       case "permission.rules.create": {
         commandArgs(command, ["sourceId", "decision"]);
-        const decision = command.args.decision;
+        const { decision, sourceId } = command.args;
         if (decision !== "allow" && decision !== "deny") throw new UiError(400, "无效的规则决定。");
-        if (!(await this.options.permissionRules!.list()).some((rule) => rule.id === command.args.sourceId))
+        const manager = this.requirePermissionRules();
+        if (!sourceId || !(await manager.list()).some((rule) => rule.id === sourceId))
           throw new UiError(404, "规则不属于当前权限范围。");
         assertAllowed();
-        await this.options.permissionRules!.create!(command.args.sourceId!, decision);
+        if (manager.create === undefined) throw new UiError(409, "当前状态不允许此操作。");
+        await manager.create(sourceId, decision);
         break;
       }
       case "permission.rules.revoke": {
         commandArgs(command, ["id"]);
-        if (!(await this.options.permissionRules!.list()).some((rule) => rule.id === command.args.id))
+        const manager = this.requirePermissionRules();
+        const { id } = command.args;
+        if (!id || !(await manager.list()).some((rule) => rule.id === id))
           throw new UiError(404, "规则不属于当前权限范围。");
         assertAllowed();
-        if (!(await this.options.permissionRules!.revoke(command.args.id!))) throw new UiError(404, "规则已经撤销。");
+        if (!(await manager.revoke(id))) throw new UiError(404, "规则已经撤销。");
         break;
       }
       case "session.new":
@@ -502,10 +412,13 @@ export class ApplicationUiHost implements UiHost {
         if (!(await this.app.deleteSession(command.targetId))) throw new UiError(404, "会话已不存在。");
         break;
       }
-      case "session.rename":
+      case "session.rename": {
         commandArgs(command, ["title"]);
-        await this.app.renameSession(this.app.sessionId, command.args.title!.slice(0, 160));
+        const { title } = command.args;
+        if (title === undefined) throw new UiError(400, "命令参数不正确。");
+        await this.app.renameSession(this.app.sessionId, title.slice(0, 160));
         break;
+      }
       case "context.compact":
         commandArgs(command, []);
         await this.app.compactContext();
@@ -519,6 +432,11 @@ export class ApplicationUiHost implements UiHost {
     }
     this.changed();
     return { selectedId: this.app.sessionId };
+  }
+  private requirePermissionRules(): NonNullable<ApplicationUiOptions["permissionRules"]> {
+    const manager = this.options.permissionRules;
+    if (manager === undefined) throw new UiError(409, "当前状态不允许此操作。");
+    return manager;
   }
   close(): Promise<void> {
     if (this.closing) return this.closing;

@@ -206,6 +206,8 @@ export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions 
         mode = undefined;
         diff = undefined;
         forkPointId = undefined;
+        diffState.disconnectObserver?.();
+        diffState.disconnectObserver = undefined;
         diffState.patchScroll = undefined;
         diffState.activeCommentTarget = undefined;
         diffState.highlightedLine = undefined;
@@ -258,6 +260,8 @@ export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions 
       }
     },
     async dispose() {
+      diffState.disconnectObserver?.();
+      diffState.disconnectObserver = undefined;
       dialog.remove();
       await tasks.close();
     },

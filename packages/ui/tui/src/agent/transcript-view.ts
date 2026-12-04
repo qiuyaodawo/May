@@ -17,28 +17,9 @@ import {
 } from "./transcript-grouping.js";
 import { TranscriptItemView } from "./transcript-item-view.js";
 import { TranscriptSelectionController } from "./transcript-selection.js";
+import type { TranscriptViewOptions } from "./transcript-view-types.js";
 
-/** @experimental */
-export interface TranscriptViewOptions {
-  readonly keybindings?: readonly KeyBindingDefinition[];
-  readonly images?: TerminalImages;
-  readonly showReasoning?: boolean;
-  readonly showToolDetails?: boolean;
-  readonly streamingMarkdown?: boolean;
-  readonly groupExplorationTools?: boolean;
-  readonly explorationTools?: ReadonlySet<string>;
-  readonly selected?: boolean;
-  readonly maximumToolOutputCharacters?: number;
-  readonly theme?: TuiTheme;
-  readonly toolRenderers?: ToolRendererRegistry;
-  /** Label shown above assistant messages. Defaults to "May". */
-  readonly assistantLabel?: string;
-  /** Label shown above user messages. Defaults to "You". */
-  readonly userLabel?: string;
-  readonly emptyMessage?: string;
-  readonly selectedToolDetailsHint?: string;
-  readonly toolDetailsHint?: string;
-}
+export type { TranscriptViewOptions };
 
 /** @experimental */
 export const TRANSCRIPT_KEYBINDINGS: readonly KeyBindingDefinition[] = [
@@ -270,7 +251,8 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
         ? entries.findIndex((entry) => entry.kind === "item" && entry.item.id === this.revealedReplyId)
         : -1;
     for (let index = entries.length - 1; index >= 0; index--) {
-      const entry = entries[index]!;
+      const entry = entries[index];
+      if (entry === undefined) continue;
       const separator = chunks.length === 0 ? 0 : 1;
       const available = remaining - separator;
       const revealReply = entry.kind === "item" && entry.item.kind === "assistant" && index === revealedIndex;
@@ -392,7 +374,7 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
       return;
     }
     if (this.selectedToolId !== undefined && selectable.includes(this.selectedToolId)) return;
-    this.selectedToolId = selectable.at(-1)!;
+    this.selectedToolId = selectable.at(-1);
   }
 
   private moveToolSelection(direction: -1 | 1): boolean {
@@ -402,7 +384,7 @@ export class TranscriptView implements InteractiveComponent, FocusTarget {
     this.ensureSelectedTool(entries);
     const current = this.selectedToolId === undefined ? -1 : selectable.indexOf(this.selectedToolId);
     const next = Math.min(selectable.length - 1, Math.max(0, current + direction));
-    this.selectedToolId = selectable[next]!;
+    this.selectedToolId = selectable[next];
     return true;
   }
 }
