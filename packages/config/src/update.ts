@@ -97,7 +97,7 @@ async function updateLocked(targetPath: string, requestedPath: string, mutate: C
     throw new MayConfigWriteError(
       requestedPath,
       "the configuration file was replaced on disk, but directory synchronization failed",
-      { cause: error, replaced: true },
+      { cause: error.cause ?? error, replaced: true },
     );
   }
   return updated;

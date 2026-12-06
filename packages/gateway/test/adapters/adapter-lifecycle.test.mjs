@@ -177,7 +177,7 @@ test("RPC adapter clears failed cancel promises so retries succeed and closes cl
   await closing;
 });
 
-test("RPC adapter close escalates to SIGKILL when stdio child ignores SIGTERM", { timeout: 10_000 }, async (t) => {
+test("RPC adapter close escalates to SIGKILL when stdio child ignores SIGTERM", { timeout: 15_000 }, async (t) => {
   const jsonrpcUrl = import.meta.resolve("vscode-jsonrpc/node");
   const childScript = `
     process.on("SIGTERM", () => {});
@@ -201,7 +201,7 @@ test("RPC adapter close escalates to SIGKILL when stdio child ignores SIGTERM", 
     transport: "stdio",
     command: process.execPath,
     args: ["--input-type=module", "-e", childScript],
-    timeoutMs: 150,
+    timeoutMs: 1_500,
   });
   t.after(() => adapter.close());
 

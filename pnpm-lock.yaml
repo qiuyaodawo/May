@@ -918,6 +918,9 @@ importers:
       '@sortedyuan/ui-client':
         specifier: workspace:*
         version: link:../client
+      '@types/pngjs':
+        specifier: 6.0.5
+        version: 6.0.5
       clipboardy:
         specifier: 5.3.2
         version: 5.3.2
@@ -2018,6 +2021,9 @@ packages:
 
   '@types/picomatch@4.0.3':
     resolution: {integrity: sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ==}
+
+  '@types/pngjs@6.0.5':
+    resolution: {integrity: sha512-0k5eKfrA83JOZPppLtS2C7OUtyNAl2wKNxfyYl9Q5g9lPkgBl/9hNyAu6HuEH2J4XmIv2znEpkDd0SaZVxW6iQ==}
 
   '@types/responselike@1.0.3':
     resolution: {integrity: sha512-H/+L+UkTV33uf49PH5pCAUBVPNj2nDBXTN+qS1dOwyyg24l3CcicicCA7ca+HMvJBZcFgl5r8e+RR6elsb4Lyw==}
@@ -4853,6 +4859,10 @@ snapshots:
       undici-types: 6.21.0
 
   '@types/picomatch@4.0.3': {}
+
+  '@types/pngjs@6.0.5':
+    dependencies:
+      '@types/node': 22.20.1
 
   '@types/responselike@1.0.3':
     dependencies:

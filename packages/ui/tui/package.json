@@ -54,6 +54,7 @@
     "@sortedyuan/may": "workspace:*",
     "@sortedyuan/media": "workspace:*",
     "@sortedyuan/ui-client": "workspace:*",
+    "@types/pngjs": "6.0.5",
     "clipboardy": "5.3.2",
     "diff": "9.0.0",
     "image-q": "4.0.0",
