@@ -10,6 +10,9 @@ May 是可以组合的 Agent 框架。`packages/` 存放可复用的 package，`
 - 版本准备与发布（下文称为发布指南）：[docs/zh-CN/guides/npm-release.md](docs/zh-CN/guides/npm-release.md)
 - 编写与修改 `docs/` 下的文档：[docs/AGENTS.md](docs/AGENTS.md)
 
+改动涉及 package 依赖、`exports`、`scripts/release-packages.json` 或新增/拆分 package 时，提交前必须运行 `pnpm test:package:release -- --directory ../release-package-consumers`（及受影响的 `test:package:*`），不得仅凭源码未直接导入就删除 `dependencies` 中的 `@types/*`。
+改动涉及跨平台行为（文件锁、POSIX 权限/fsync、信号、进程树）时，必须核查对应测试中的 `# SKIP` 用例并补充跨平台单测；涉及子进程冷启动的测试避免过短硬编码超时。
+
 编写新函数、新规则之前，先搜索项目里是否已经存在。
 中间结果写入仓库根目录下已经被 gitignore 的 `.test-output/` 目录。这条规则优先于运行环境提供的临时目录。
 

@@ -73,8 +73,10 @@ implementation when selected; image codecs and Web server assets load when used.
 - `pnpm test:fuzz` runs the property-based invariant test suites (powered by `fast-check` via `@sortedyuan/test-support`) with higher iteration counts (default `MAY_PBT_RUNS=500`) across core runtime/session, permissions, shared budgets, scheduler, workspace paths, and provider streams.
 - `pnpm test:path-alias` runs the suite with a Windows junction or POSIX symlink
   for temporary paths to detect canonical-path assumptions; `pnpm test:path-alias:smoke` runs a fast path-sensitive smoke subset on Windows and macOS PR CI.
-- `pnpm test:package:maybecode`, `pnpm test:package:plugin`, and
-  `pnpm test:package:eval` check packed packages in external consumers.
+- `pnpm test:package:maybecode`, `pnpm test:package:plugin`, `pnpm test:package:eval`, and
+  `pnpm test:package:scheduler` check packed packages in external consumers.
+- When changes add, split, or remove publishable packages, modify `dependencies`/`exports` in `package.json`, or touch `scripts/release-packages.json`, run `pnpm test:package:release -- --directory ../release-package-consumers` in addition to individual `test:package:*` checks. This verifies each package's `README`, `LICENSE`, and external consumer `.d.ts` compilation under `skipLibCheck: false` (third-party declarations may transitively require `@types/*` in `dependencies`).
+- When verifying cross-platform changes (file locking, POSIX permissions/`fsync`, signals, or process trees) on Windows, inspect `# SKIP` platform-specific cases in affected test suites and ensure error-wrapping and state-transition logic also has platform-independent unit coverage. Avoid overly tight hardcoded timeouts on cold-started child processes when changing test concurrency or adding subprocess tests.
 
 Confirm successful exit codes and review reported failures. A documentation check
 does not execute its examples. A package test does not establish live-provider

@@ -63,8 +63,10 @@ Web 服务资源在使用时加载。
 - `pnpm test:fuzz`：通过 `fast-check`（由 `@sortedyuan/test-support` 导出）以更高迭代次数（默认 `MAY_PBT_RUNS=500`）运行核心状态机、权限、预算、调度器、路径沙箱与流式协议属性测试。
 - `pnpm test:path-alias`：通过 Windows junction 或 POSIX symlink 使用临时目录，
   检查代码对规范路径的假设；`pnpm test:path-alias:smoke` 运行快速冒烟子集并在 PR CI 的 Windows/macOS 上自动执行。
-- `pnpm test:package:maybecode`、`pnpm test:package:plugin` 和
-  `pnpm test:package:eval`：在仓库外检查打包后的 package。
+- `pnpm test:package:maybecode`、`pnpm test:package:plugin`、`pnpm test:package:eval` 和
+  `pnpm test:package:scheduler`：在仓库外检查打包后的 package。
+- 当改动涉及增删/拆分可发布 package、`package.json` 中的 `dependencies`/`exports` 或 `scripts/release-packages.json` 时，除单个 `test:package:*` 外，必须运行 `pnpm test:package:release -- --directory ../release-package-consumers`，以验证每个发布包的 `README`、`LICENSE` 及外部消费者在 `skipLibCheck: false` 下的 `.d.ts` 编译（第三方依赖的声明文件可能传递依赖 `@types/*`）。
+- 在 Windows 上验证涉及 POSIX 权限、`fsync`、信号或进程树的改动时，核对相关测试中标记为 `# SKIP` 的平台专属用例，确保错误包装与状态转移逻辑同时有跨平台单测覆盖；修改测试并发度或新增子进程测试时，避免为冷启动进程设置过短的硬编码超时。
 
 核查退出状态并阅读失败信息。文档检查不会执行示例；package 测试无法单独证明
 真实 Provider 的兼容性。
