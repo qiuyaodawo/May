@@ -106,6 +106,8 @@ export const validateMayConfigDocument: (value: unknown, path: string) => void =
       }),
     ]),
   );
+  validators.set("deepseek-messages", compile({ $defs: definitions, $ref: "#/$defs/deepseekMessagesOptions" }));
+  validators.set("deepseek-responses", compile({ $defs: definitions, $ref: "#/$defs/deepseekResponsesOptions" }));
   return (value: unknown, path: string) => {
     assertValid(validate, value, path, "config");
     const config = value as import("./types.js").MayConfig;

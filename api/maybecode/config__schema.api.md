@@ -2,6 +2,6 @@
 
 Target: `./dist/maybecode-config.schema.json`
 
-SHA-256 (LF): `4c67b68d92d11d0ee6e0f5b1dd830ab3ac72f1b10f82ded0e1aeeb50feb9192d`
+SHA-256 (LF): `d7ed3abe91a3a57b25e466577dec44ee741946359344c87cd2b058b2f504c6a4`
 
 This entrypoint has no TypeScript declarations.

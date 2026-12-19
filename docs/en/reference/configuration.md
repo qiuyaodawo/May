@@ -81,7 +81,7 @@ Gemini requires both time endpoints in chronological order. Zhipu engines are
 `search_std`, `search_pro`, `search_pro_sogou`, and `search_pro_quark`;
 `recencyFilter` accepts `oneDay`, `oneWeek`, `oneMonth`, `oneYear`, or `noLimit`,
 and `contentSize` accepts `medium` or `high`. Invalid combinations raise
-`ProviderConfigurationError`. `deepseek-chat` and `kimi-chat` reject `webSearch`,
+`ProviderConfigurationError`. All three DeepSeek adapters and `kimi-chat` reject `webSearch`,
 including `false`; use host search tools for those adapters.
 
 Capability fields are `serverTools.webSearch`, `serverTools.webSearchWithFunctions`,
@@ -200,11 +200,21 @@ the command form `/model <profile-prefix> --default` is used.
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `openai-responses`        | `maxOutputTokens`, `reasoningEffort`, `reasoningSummary`, `serverCompactThreshold`, `store`, `responseFormat`, `webSearch` |
 | `openai-chat-completions` | `maxOutputTokens`, `reasoningEffort`, `store`, `responseFormat`, `webSearch`                                               |
-| `deepseek-chat`           | `thinking`, `reasoningEffort`, `maxTokens`                                                                                 |
+| `deepseek-chat`           | `thinking`, `reasoningEffort`, `maxTokens`, `responseFormat`                                                               |
+| `deepseek-responses`      | `reasoningEffort`, `maxOutputTokens`, `responseFormat`                                                                     |
+| `deepseek-messages`       | `thinking`, `reasoningEffort`, `maxTokens`, `apiVersion`                                                                   |
 | `zhipu-chat`              | `thinking`, `clearThinking`, `reasoningEffort`, `maxTokens`, `webSearch`                                                   |
 | `kimi-chat`               | `thinking`, `reasoningEffort`, `maxTokens`                                                                                 |
 | `anthropic-messages`      | `thinking`, `reasoningEffort`, `maxTokens`, `apiVersion`, `promptCaching`, `webSearch`                                     |
 | `google-gemini`           | `maxOutputTokens`, `reasoningEffort`, `thinkingBudget`, `includeThoughts`, `responseFormat`, `webSearch`                   |
+
+DeepSeek Chat and Responses use `https://api.deepseek.com` by default. Messages uses
+`https://api.deepseek.com/anthropic`. A relay can override `baseURL`. May appends
+`/chat/completions`, `/responses`, or `/v1/messages`, respectively. For Flash, use
+`deepseek-flash`. Set `thinking` to `enabled` or `disabled` for Chat and Messages.
+Responses uses `reasoningEffort: "none"` to disable thinking. Active efforts are
+`low`, `high`, and `max`. Responses replays the output items locally and does
+not offer server compaction. See [DeepSeek adapters](../../../packages/providers/docs/deepseek/README.md).
 
 For `google-gemini`, `baseURL` includes the API version and defaults to
 `https://generativelanguage.googleapis.com/v1beta`. A compatible gateway can use
@@ -242,11 +252,11 @@ protocol-level option validation. The resolution order is:
 Every built-in adapter queries its model endpoint at the configured `baseURL`,
 or at the adapter's default service address when `baseURL` is unset:
 
-| Adapter                                                                                   | Request                                   | Authentication                      |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------- |
-| `openai-responses`, `openai-chat-completions`, `deepseek-chat`, `kimi-chat`, `zhipu-chat` | `GET {baseURL}/models?client_version=may` | `Authorization: Bearer`             |
-| `anthropic-messages`                                                                      | `GET {baseURL}/v1/models?limit=1000`      | `x-api-key` and `anthropic-version` |
-| `google-gemini`                                                                           | `GET {baseURL}/models/{model}`            | `x-goog-api-key`                    |
+| Adapter                                                                                                         | Request                                   | Authentication                      |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------- |
+| `openai-responses`, `openai-chat-completions`, `deepseek-chat`, `deepseek-responses`, `kimi-chat`, `zhipu-chat` | `GET {baseURL}/models?client_version=may` | `Authorization: Bearer`             |
+| `anthropic-messages`, `deepseek-messages`                                                                       | `GET {baseURL}/v1/models?limit=1000`      | `x-api-key` and `anthropic-version` |
+| `google-gemini`                                                                                                 | `GET {baseURL}/models/{model}`            | `x-goog-api-key`                    |
 
 Model lists are matched as `models[]` entries by `slug` (CLIProxyAPI's Codex
 catalog) or `data[]` entries by `id`. May reads reasoning efforts from the
@@ -330,7 +340,8 @@ This object is a model-profile fragment. `unknownCapabilityPolicy` defaults to
 `allow`; `require-known` rejects unknown requirements. Input sources, sizes and
 MIME types have separate constraints; external metadata may need to be supplied
 by the host. `options.responseFormat` supplies the default format for OpenAI
-Responses and Chat Completions. Accepted formats are `json` and `jsonSchema`
+Responses and Chat Completions, plus DeepSeek Responses. DeepSeek Chat accepts
+only `json`. The other three support `json` and `jsonSchema`
 (`name`, `schema`, optional `strict`). Ajv validates draft-07 and 2020-12 schemas
 and final output. Tool-call responses allow intermediate empty bodies.
 `structuredOutput.schemaConstraint` describes provider-specific schema scope.

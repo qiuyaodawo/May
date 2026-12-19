@@ -62,14 +62,7 @@ export interface DesktopConfigStatus {
 }
 
 export interface DesktopOnboardingConfigInput {
-  readonly adapter:
-    | "openai-responses"
-    | "openai-chat-completions"
-    | "anthropic-messages"
-    | "google-gemini"
-    | "deepseek-chat"
-    | "kimi-chat"
-    | "zhipu-chat";
+  readonly adapter: (typeof import("@sortedyuan/providers/presets").BUILTIN_PROVIDER_PRESETS)[number]["adapter"];
   readonly baseURL: string;
   readonly model: string;
   readonly credentialMode: "env" | "key";

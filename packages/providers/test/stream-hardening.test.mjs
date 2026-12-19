@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RetryingModel } from "../dist/index.js";
-import { toAnthropicRequestParts } from "../dist/anthropic/convert.js";
-import { streamAnthropicResponse } from "../dist/anthropic/stream.js";
+import { toAnthropicRequestParts } from "../dist/internal/messages/convert.js";
+import { streamAnthropicResponse } from "../dist/internal/messages/stream.js";
 import { convertGeminiUsage, GeminiModel, GeminiProtocolError } from "../dist/gemini/index.js";
-import { parseCompletedOpenAIResponse, parseUsage } from "../dist/openai/stream.js";
+import { parseCompletedOpenAIResponse, parseUsage } from "../dist/internal/responses/stream.js";
 import { streamOpenAICompatibleResponse } from "../dist/openai-compatible/stream.js";
 
 function sseResponse(frames) {

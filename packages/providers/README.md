@@ -7,7 +7,7 @@ and configuration loading by `@sortedyuan/may/config`.
 
 ## Built-in adapters
 
-- `deepseek-chat` → [`@sortedyuan/providers/deepseek`](docs/deepseek/README.md)
+- `deepseek-chat`, `deepseek-responses`, `deepseek-messages` → [`@sortedyuan/providers/deepseek`](docs/deepseek/README.md)
 - `zhipu-chat` → [`@sortedyuan/providers/zhipu`](docs/zhipu/README.md)
 - `kimi-chat` → [`@sortedyuan/providers/kimi`](docs/kimi/README.md)
 - `anthropic-messages` → [`@sortedyuan/providers/anthropic`](docs/anthropic/README.md)

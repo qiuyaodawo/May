@@ -1,5 +1,10 @@
 import { AnthropicModel, type AnthropicModelOptions, type AnthropicThinkingConfig } from "./anthropic/index.js";
-import { DeepSeekModel, type DeepSeekModelOptions } from "./deepseek/index.js";
+import {
+  DeepSeekResponsesModel,
+  DeepSeekMessagesModel,
+  DeepSeekModel,
+  type DeepSeekModelOptions,
+} from "./deepseek/index.js";
 import { KimiModel, type KimiModelOptions, type KimiThinkingConfig } from "./kimi/index.js";
 import { OpenAIResponsesModel, type OpenAIReasoningSummary, type OpenAIResponsesModelOptions } from "./openai/index.js";
 import { OpenAIChatCompletionsModel, type OpenAIChatCompletionsModelOptions } from "./openai-compatible/index.js";
@@ -40,6 +45,8 @@ const CACHE_POLICIES = new Set(["auto", "off"] as const);
 const adapters = {
   "google-gemini": createGeminiModel,
   "deepseek-chat": createDeepSeekModel,
+  "deepseek-messages": createDeepSeekModel,
+  "deepseek-responses": createDeepSeekResponsesModel,
   "zhipu-chat": createZhipuModel,
   "kimi-chat": createKimiModel,
   "anthropic-messages": createAnthropicModel,
@@ -144,7 +151,39 @@ function createDeepSeekModel(
     maxTokens,
     fetch: dependencies.fetch,
   });
-  return attachModelLimits(new DeepSeekModel(options), selection.limits, maxTokens);
+  const model =
+    selection.adapter === "deepseek-messages"
+      ? new DeepSeekMessagesModel(
+          omitUndefined({
+            ...options,
+            apiVersion: optionalString(modelOption(selection, "apiVersion"), optionField(selection, "apiVersion")),
+          }),
+        )
+      : new DeepSeekModel(options);
+  return attachModelLimits(model, selection.limits, maxTokens);
+}
+
+function createDeepSeekResponsesModel(
+  selection: ProviderModelSelection,
+  dependencies: BuiltinProviderAdapterRegistryOptions,
+): Model {
+  validateWebSearch(selection.adapter, selectionWebSearch(selection));
+  const maxOutputTokens =
+    optionalPositiveInteger(modelOption(selection, "maxOutputTokens"), optionField(selection, "maxOutputTokens")) ??
+    selection.limits?.maxOutputTokens;
+  const model = new DeepSeekResponsesModel(
+    omitUndefined({
+      ...credentials(selection),
+      baseURL: providerBaseURL(selection),
+      maxOutputTokens,
+      reasoningEffort: optionalString(
+        modelOption(selection, "reasoningEffort"),
+        optionField(selection, "reasoningEffort"),
+      ),
+      fetch: dependencies.fetch,
+    }),
+  );
+  return attachModelLimits(model, selection.limits, maxOutputTokens);
 }
 
 function createZhipuModel(

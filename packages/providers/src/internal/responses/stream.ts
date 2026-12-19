@@ -1,6 +1,6 @@
 import type { AssistantMessage, ContentPart, ModelEvent, ServerToolCall, ToolCall, Usage } from "@sortedyuan/may/core";
 import { omitUndefined } from "@sortedyuan/may/core";
-import { readSseData } from "../http.js";
+import { readSseData } from "../../http.js";
 
 import { OpenAIResponsesError, OpenAIResponsesProtocolError } from "./errors.js";
 import { OPENAI_RESPONSES_MODEL_STATE_TYPE, type OpenAIResponsesUsage } from "./protocol.js";
@@ -26,7 +26,7 @@ export async function* streamOpenAIResponse(response: Response, signal: AbortSig
       if (delta !== "") yield { type: "text.delta", delta };
       continue;
     }
-    if (type === "response.reasoning_summary_text.delta") {
+    if (type === "response.reasoning_summary_text.delta" || type === "response.reasoning_text.delta") {
       const delta = requireString(event.delta, `${type}.delta`);
       if (delta !== "") yield { type: "reasoning.delta", delta };
       continue;
@@ -107,6 +107,11 @@ export function parseCompletedOpenAIResponse(value: unknown): {
       continue;
     }
     if (type === "reasoning") {
+      for (const rawPart of optionalArray(item.content) ?? []) {
+        const part = requireRecord(rawPart, "reasoning content");
+        if (part.type === "reasoning_text")
+          content.push({ type: "reasoning", text: requireString(part.text, "reasoning_text.text") });
+      }
       for (const rawSummary of optionalArray(item.summary) ?? []) {
         const summary = requireRecord(rawSummary, "reasoning summary");
         if (summary.type === "summary_text") {

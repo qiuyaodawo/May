@@ -27,7 +27,7 @@ export type OpenAICompatibleMessage =
     }
   | {
       role: "tool";
-      content: string;
+      content: OpenAICompatibleUserContent;
       tool_call_id: string;
       name?: string;
     };

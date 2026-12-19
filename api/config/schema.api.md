@@ -2,6 +2,6 @@
 
 Target: `./may-config.schema.json`
 
-SHA-256 (LF): `7bf045cf2eab6883e7d52421e3469897d973cee2be1896cd3d1c1d6d114d9a15`
+SHA-256 (LF): `1aec9e2ac4e28d53341faf902aa93d6bbc47cd276c992b421c83dbf7586e9581`
 
 This entrypoint has no TypeScript declarations.

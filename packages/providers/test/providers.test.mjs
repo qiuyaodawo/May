@@ -536,7 +536,7 @@ test("maps provider-specific configuration into each adapter request", async () 
   assert.equal(requests[4].url, "https://openai.test/v1/responses");
   assert.deepEqual(requests[4].body.reasoning, {
     effort: "high",
-    generate_summary: "auto",
+    summary: "auto",
   });
   assert.equal(requests[4].body.max_output_tokens, 5000);
   assert.deepEqual(requests[4].body.context_management, [

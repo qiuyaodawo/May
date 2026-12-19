@@ -1,10 +1,23 @@
 # `@sortedyuan/providers/deepseek`
 
-DeepSeek model adapter for May.
+Select a protocol with the adapter ID. Each class streams responses and accepts
+an optional `baseURL` for a compatible relay. The Flash model ID is `deepseek-flash`.
+
+| Adapter              | TypeScript class         | Default endpoint                                 |
+| -------------------- | ------------------------ | ------------------------------------------------ |
+| `deepseek-chat`      | `DeepSeekModel`          | `https://api.deepseek.com/chat/completions`      |
+| `deepseek-responses` | `DeepSeekResponsesModel` | `https://api.deepseek.com/responses`             |
+| `deepseek-messages`  | `DeepSeekMessagesModel`  | `https://api.deepseek.com/anthropic/v1/messages` |
+
+Chat supports JSON objects. Responses also supports JSON Schema and preserves
+plaintext reasoning items across function calls without storing server state.
+Messages uses `thinking` (`enabled` or `disabled`) and `reasoningEffort` without a
+token budget. For Responses, set `reasoningEffort` to `none` to disable thinking.
+Responses and Messages use the shared protocol error classes.
 
 ## Host web search
 
-`deepseek-chat` rejects `webSearch`, including `false`, with
+All three adapters reject `webSearch`, including `false`, with
 `ProviderConfigurationError`. To search, create a `web_search` tool with
 `createDeepSeekSearchBackend` and `createWebSearchTool` from
 `@sortedyuan/coding-tools`, then register it with the runtime. The backend
@@ -21,14 +34,14 @@ import { DeepSeekModel } from "@sortedyuan/providers/deepseek";
 const may = new May({
   model: new DeepSeekModel({
     apiKey: process.env.DEEPSEEK_API_KEY!,
-    model: "deepseek-v4-flash",
+    model: "deepseek-flash",
     maxTokens: 4096,
   }),
   context: new InMemoryContext(),
 });
 ```
 
-The adapter uses DeepSeek's streaming Chat Completions endpoint and preserves
+The Chat adapter uses DeepSeek's streaming Chat Completions endpoint and preserves
 `reasoning_content` across tool-call turns. It is built on
 `OpenAICompatibleChatModel` and reports failures with the shared
 [OpenAI-compatible errors](../openai-compatible/README.md) whose `provider` is
@@ -57,7 +70,7 @@ Expected configuration:
   "models": {
     "deepseek": {
       "provider": "deepseek",
-      "model": "deepseek-v4-flash"
+      "model": "deepseek-flash"
     }
   },
   "defaultModel": "deepseek"

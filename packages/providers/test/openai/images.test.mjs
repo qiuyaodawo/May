@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseCompletedOpenAIResponse, openAIResponseContent } from "../../dist/openai/stream.js";
+import { parseCompletedOpenAIResponse, openAIResponseContent } from "../../dist/internal/responses/stream.js";
 import { imageSource } from "@sortedyuan/test-support/image";
 
 test("Responses 图片转换保留图文顺序及 provider state", async () => {

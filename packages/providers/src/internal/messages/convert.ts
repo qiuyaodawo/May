@@ -215,4 +215,4 @@ function serializeJson(value: unknown): string {
   return serialized === undefined ? "null" : serialized;
 }
 
-import { isRecord } from "../protocol-guards.js";
+import { isRecord } from "../../protocol-guards.js";

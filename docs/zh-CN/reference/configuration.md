@@ -70,7 +70,7 @@ Gemini 要求同时提供两个时间端点，并按照时间顺序排列。智�
 `search_std`、`search_pro`、`search_pro_sogou`、`search_pro_quark`；
 `recencyFilter` 接受 `oneDay`、`oneWeek`、`oneMonth`、`oneYear`、`noLimit`，
 `contentSize` 接受 `medium`、`high`。无效组合抛出 `ProviderConfigurationError`。
-`deepseek-chat` 和 `kimi-chat` 拒绝 `webSearch`，包括 `false`；这些 adapter 使用宿主搜索工具。
+三个 DeepSeek 适配器和 `kimi-chat` 拒绝 `webSearch`，包括 `false`；这些 adapter 使用宿主搜索工具。
 
 能力字段为 `serverTools.webSearch`、`serverTools.webSearchWithFunctions` 和
 `serverTools.alwaysSearches`。请求校验按照 `unknownCapabilityPolicy` 检查搜索能力及其与
@@ -181,11 +181,20 @@ MaybeCode 的模型选择器可以持久化新的 `defaultModel`。它会重新�
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `openai-responses`        | `maxOutputTokens`、`reasoningEffort`、`reasoningSummary`、`serverCompactThreshold`、`store`、`responseFormat`、`webSearch` |
 | `openai-chat-completions` | `maxOutputTokens`、`reasoningEffort`、`store`、`responseFormat`、`webSearch`                                               |
-| `deepseek-chat`           | `thinking`、`reasoningEffort`、`maxTokens`                                                                                 |
+| `deepseek-chat`           | `thinking`、`reasoningEffort`、`maxTokens`、`responseFormat`                                                               |
+| `deepseek-responses`      | `reasoningEffort`、`maxOutputTokens`、`responseFormat`                                                                     |
+| `deepseek-messages`       | `thinking`、`reasoningEffort`、`maxTokens`、`apiVersion`                                                                   |
 | `zhipu-chat`              | `thinking`、`clearThinking`、`reasoningEffort`、`maxTokens`、`webSearch`                                                   |
 | `kimi-chat`               | `thinking`、`reasoningEffort`、`maxTokens`                                                                                 |
 | `anthropic-messages`      | `thinking`、`reasoningEffort`、`maxTokens`、`apiVersion`、`promptCaching`、`webSearch`                                     |
 | `google-gemini`           | `maxOutputTokens`、`reasoningEffort`、`thinkingBudget`、`includeThoughts`、`responseFormat`、`webSearch`                   |
+
+DeepSeek Chat 和 Responses 默认使用 `https://api.deepseek.com`，Messages 默认使用
+`https://api.deepseek.com/anthropic`。接入中转站时可以覆盖 `baseURL`。May 分别追加
+`/chat/completions`、`/responses` 或 `/v1/messages`。Flash 使用模型名 `deepseek-flash`。
+Chat 和 Messages 的 `thinking` 可设为 `enabled` 或 `disabled`。Responses 使用
+`reasoningEffort: "none"` 关闭思考。开启时可选 `low`、`high`、`max`。Responses
+由客户端回传历史输出，不提供服务端压缩。参阅 [DeepSeek 适配器](../../../packages/providers/docs/deepseek/README.md)。
 
 `google-gemini` 的 `baseURL` 包含 API 版本，默认使用
 `https://generativelanguage.googleapis.com/v1beta`。兼容服务可以使用
@@ -219,11 +228,11 @@ May 分别处理模型能力与 Adapter 协议级选项校验。模型能力按�
 每个内置 Adapter 都会请求模型端点。地址使用配置的 `baseURL`；没有设置 `baseURL` 时，
 使用该 Adapter 默认的服务地址：
 
-| Adapter                                                                                   | 请求                                      | 认证                               |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------- |
-| `openai-responses`、`openai-chat-completions`、`deepseek-chat`、`kimi-chat`、`zhipu-chat` | `GET {baseURL}/models?client_version=may` | `Authorization: Bearer`            |
-| `anthropic-messages`                                                                      | `GET {baseURL}/v1/models?limit=1000`      | `x-api-key` 和 `anthropic-version` |
-| `google-gemini`                                                                           | `GET {baseURL}/models/{model}`            | `x-goog-api-key`                   |
+| Adapter                                                                                                         | 请求                                      | 认证                               |
+| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------- |
+| `openai-responses`、`openai-chat-completions`、`deepseek-chat`、`deepseek-responses`、`kimi-chat`、`zhipu-chat` | `GET {baseURL}/models?client_version=may` | `Authorization: Bearer`            |
+| `anthropic-messages`、`deepseek-messages`                                                                       | `GET {baseURL}/v1/models?limit=1000`      | `x-api-key` 和 `anthropic-version` |
+| `google-gemini`                                                                                                 | `GET {baseURL}/models/{model}`            | `x-goog-api-key`                   |
 
 模型列表按 `slug` 匹配 `models[]` 中的条目（CLIProxyAPI 的 Codex 目录），或者按 `id`
 匹配 `data[]` 中的条目。May 从匹配条目的 `supported_reasoning_levels`、
@@ -303,7 +312,8 @@ May 分别处理模型能力与 Adapter 协议级选项校验。模型能力按�
 这个对象属于模型的部分配置。`unknownCapabilityPolicy` 默认使用
 `allow`；`require-known` 拒绝未知的请求要求。输入来源、附件大小和 MIME 限制
 分别检查；外部附件信息需要由宿主提供。`options.responseFormat` 为 OpenAI
-Responses 和 Chat Completions Adapter 配置默认请求格式。支持 `json` 和
+Responses、Chat Completions 和 DeepSeek Responses 配置默认请求格式。DeepSeek Chat
+仅支持 `json`。其余三者支持 `json` 和
 `jsonSchema`；后者包含 `name`、`schema` 与可选的 `strict`。JSON Schema 使用
 Ajv 验证 draft-07 和 2020-12，最终响应也需要通过验证。工具调用的中间响应允许
 空正文。`structuredOutput.schemaConstraint` 可以声明 Provider 支持的 Schema

@@ -92,6 +92,14 @@
           "then": { "properties": { "options": { "$ref": "#/$defs/deepseekOptions" } } }
         },
         {
+          "if": { "properties": { "adapter": { "const": "deepseek-responses" } } },
+          "then": { "properties": { "options": { "$ref": "#/$defs/deepseekResponsesOptions" } } }
+        },
+        {
+          "if": { "properties": { "adapter": { "const": "deepseek-messages" } } },
+          "then": { "properties": { "options": { "$ref": "#/$defs/deepseekMessagesOptions" } } }
+        },
+        {
           "if": { "properties": { "adapter": { "const": "zhipu-chat" } } },
           "then": { "properties": { "options": { "$ref": "#/$defs/zhipuOptions" } } }
         },
@@ -135,6 +143,14 @@
         {
           "if": { "properties": { "adapter": { "const": "deepseek-chat" } }, "required": ["adapter"] },
           "then": { "properties": { "options": { "$ref": "#/$defs/deepseekOptions" } } }
+        },
+        {
+          "if": { "properties": { "adapter": { "const": "deepseek-responses" } }, "required": ["adapter"] },
+          "then": { "properties": { "options": { "$ref": "#/$defs/deepseekResponsesOptions" } } }
+        },
+        {
+          "if": { "properties": { "adapter": { "const": "deepseek-messages" } }, "required": ["adapter"] },
+          "then": { "properties": { "options": { "$ref": "#/$defs/deepseekMessagesOptions" } } }
         },
         {
           "if": { "properties": { "adapter": { "const": "zhipu-chat" } }, "required": ["adapter"] },
@@ -304,9 +320,36 @@
       },
       "additionalProperties": false
     },
+    "deepseekResponsesOptions": {
+      "type": "object",
+      "properties": {
+        "unknownCapabilityPolicy": { "enum": ["allow", "require-known"] },
+        "maxOutputTokens": { "$ref": "#/$defs/positiveInteger" },
+        "reasoningEffort": { "$ref": "#/$defs/reasoningEffort" },
+        "responseFormat": { "$ref": "#/$defs/modelResponseFormat" }
+      },
+      "additionalProperties": false
+    },
+    "deepseekMessagesOptions": {
+      "type": "object",
+      "properties": {
+        "unknownCapabilityPolicy": { "enum": ["allow", "require-known"] },
+        "thinking": { "enum": ["enabled", "disabled"] },
+        "reasoningEffort": { "$ref": "#/$defs/reasoningEffort" },
+        "apiVersion": { "$ref": "#/$defs/nonEmptyString" },
+        "maxTokens": { "$ref": "#/$defs/positiveInteger" }
+      },
+      "additionalProperties": false
+    },
     "deepseekOptions": {
       "type": "object",
       "properties": {
+        "responseFormat": {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "const": "json" } },
+          "additionalProperties": false
+        },
         "unknownCapabilityPolicy": { "enum": ["allow", "require-known"] },
         "thinking": { "type": "string", "enum": ["enabled", "disabled"] },
         "reasoningEffort": { "$ref": "#/$defs/reasoningEffort" },

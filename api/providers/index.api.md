@@ -259,6 +259,21 @@ export function createKimiFormulaTools(options: KimiFormulaToolsOptions): Promis
 export function createModelCapabilityResolver(options?: ModelCapabilityResolverOptions): ModelCapabilityResolver;
 
 // @public (undocumented)
+export class DeepSeekMessagesModel implements Model {
+    constructor(options: DeepSeekMessagesModelOptions);
+    // (undocumented)
+    stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
+    // (undocumented)
+    readonly supportsRequestRecording = true;
+}
+
+// @public (undocumented)
+export interface DeepSeekMessagesModelOptions extends Omit<DeepSeekModelOptions, "webSearch"> {
+    // (undocumented)
+    apiVersion?: string;
+}
+
+// @public (undocumented)
 export class DeepSeekModel extends OpenAICompatibleChatModel {
     constructor(options: DeepSeekModelOptions);
 }
@@ -285,6 +300,31 @@ export interface DeepSeekModelOptions {
 
 // @public
 export type DeepSeekReasoningEffort = string;
+
+// @public (undocumented)
+export class DeepSeekResponsesModel implements Model {
+    constructor(options: DeepSeekResponsesModelOptions);
+    // (undocumented)
+    stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
+    // (undocumented)
+    readonly supportsRequestRecording = true;
+}
+
+// @public (undocumented)
+export interface DeepSeekResponsesModelOptions {
+    // (undocumented)
+    apiKey: string;
+    // (undocumented)
+    baseURL?: string;
+    // (undocumented)
+    fetch?: typeof globalThis.fetch;
+    // (undocumented)
+    maxOutputTokens?: number;
+    // (undocumented)
+    model: string;
+    // (undocumented)
+    reasoningEffort?: DeepSeekReasoningEffort;
+}
 
 // @public (undocumented)
 export function defaultShouldRetryModelError(error: unknown): boolean;
@@ -914,6 +954,8 @@ export interface OpenAICompatibleDialect {
     // (undocumented)
     readonly includeToolName: boolean;
     // (undocumented)
+    readonly jsonOnly?: boolean;
+    // (undocumented)
     readonly maxTokensField: "max_tokens" | "max_completion_tokens";
     readonly provider: string;
     // (undocumented)
@@ -922,6 +964,8 @@ export interface OpenAICompatibleDialect {
     readonly streamUsage: boolean;
     // (undocumented)
     readonly supportsResponseFormat: boolean;
+    // (undocumented)
+    readonly toolImages?: boolean;
 }
 
 // @public (undocumented)
@@ -960,7 +1004,7 @@ export type OpenAICompatibleMessage = {
     tool_calls?: OpenAICompatibleToolCall[];
 } | {
     role: "tool";
-    content: string;
+    content: OpenAICompatibleUserContent;
     tool_call_id: string;
     name?: string;
 };
@@ -1277,6 +1321,7 @@ export function toGeminiRequestParts(messages: readonly Message[]): Pick<GeminiG
 // @public (undocumented)
 export function toOpenAICompatibleMessages(messages: readonly Message[], options?: {
     includeToolName?: boolean;
+    toolImages?: boolean;
 }): OpenAICompatibleMessage[];
 
 // @public (undocumented)

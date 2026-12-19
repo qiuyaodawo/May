@@ -100,7 +100,7 @@ export async function openConfiguredMaybeCode(
     return {
       ...selected,
       options: disableSearch
-        ? ["deepseek-chat", "kimi-chat"].includes(selected.adapter)
+        ? ["deepseek-chat", "deepseek-responses", "deepseek-messages", "kimi-chat"].includes(selected.adapter)
           ? withoutSearch
           : { ...mergedOptions, webSearch: false }
         : mergedOptions,

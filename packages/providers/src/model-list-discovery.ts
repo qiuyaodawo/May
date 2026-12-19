@@ -18,6 +18,7 @@ const BEARER_DEFAULT_BASE_URLS: Readonly<Record<string, string>> = {
   "openai-responses": "https://api.openai.com/v1",
   "openai-chat-completions": "https://api.openai.com/v1",
   "deepseek-chat": "https://api.deepseek.com",
+  "deepseek-responses": "https://api.deepseek.com",
   "kimi-chat": "https://api.moonshot.ai/v1",
   "zhipu-chat": "https://open.bigmodel.cn/api/paas/v4",
 };
@@ -42,9 +43,11 @@ function modelEndpoint(selection: ProviderModelSelection): ModelEndpoint | undef
       entry: listEntry(model),
     };
   }
-  if (adapter === "anthropic-messages") {
+  if (adapter === "anthropic-messages" || adapter === "deepseek-messages") {
+    const defaultURL =
+      adapter === "deepseek-messages" ? "https://api.deepseek.com/anthropic" : "https://api.anthropic.com";
     return {
-      url: `${normalizeBaseURL(providerConfig.baseURL ?? "https://api.anthropic.com")}/v1/models?limit=1000`,
+      url: `${normalizeBaseURL(providerConfig.baseURL ?? defaultURL)}/v1/models?limit=1000`,
       headers: {
         "anthropic-version": typeof options.apiVersion === "string" ? options.apiVersion : "2023-06-01",
         ...(apiKey === undefined ? {} : { "x-api-key": apiKey }),
@@ -73,7 +76,10 @@ function effortNames(levels: readonly unknown[]): string[] {
   ];
 }
 /** Reads `supported_reasoning_levels`, `reasoning_levels`, `effort.supported_levels` or Gemini's `thinking: false`. */
-function entryReasoningEffort(entry: Record<string, unknown>): ReasoningEffortCapabilities | undefined {
+function entryReasoningEffort(
+  entry: Record<string, unknown>,
+  adapter: string,
+): ReasoningEffortCapabilities | undefined {
   const effort = isRecord(entry.effort) ? entry.effort : undefined;
   const levels = Array.isArray(entry.supported_reasoning_levels)
     ? entry.supported_reasoning_levels
@@ -85,6 +91,9 @@ function entryReasoningEffort(entry: Record<string, unknown>): ReasoningEffortCa
   if (levels === undefined) return entry.thinking === false ? { status: "unsupported", source: "provider" } : undefined;
   const efforts = effortNames(levels);
   if (efforts.length === 0) return undefined;
+  // DeepSeek lists active effort levels only. Responses also uses none to turn thinking off.
+  if (adapter === "deepseek-responses" && Array.isArray(effort?.supported_levels) && !efforts.includes("none"))
+    efforts.unshift("none");
   const defaultEffort = entry.default_reasoning_level ?? effort?.default_level;
   return {
     status: "known",
@@ -119,7 +128,8 @@ export class ModelListCapabilityDiscovery implements ModelCapabilityDiscovery {
     const entry = await this.fetchEntry(endpoint);
     if (entry === undefined) return {};
     const fields = needsCapabilities ? entryCapabilities(entry) : undefined;
-    const reasoningEffort = !skipReasoning && isRecord(entry) ? entryReasoningEffort(entry) : undefined;
+    const reasoningEffort =
+      !skipReasoning && isRecord(entry) ? entryReasoningEffort(entry, selection.adapter) : undefined;
     return {
       ...(fields === undefined ? {} : { fields }),
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
@@ -136,7 +146,7 @@ export class ModelListCapabilityDiscovery implements ModelCapabilityDiscovery {
     const endpoint = modelEndpoint(selection);
     if (endpoint === undefined) return undefined;
     const entry = await this.fetchEntry(endpoint);
-    return isRecord(entry) ? entryReasoningEffort(entry) : undefined;
+    return isRecord(entry) ? entryReasoningEffort(entry, selection.adapter) : undefined;
   }
   private async fetchEntry(endpoint: ModelEndpoint): Promise<unknown> {
     const response = await this.fetchImplementation(endpoint.url, {

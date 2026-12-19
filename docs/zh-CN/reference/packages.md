@@ -305,7 +305,7 @@ MaybeCode 配置。第三方应用自行校验它们的应用配置区段。参�
 | `@sortedyuan/providers/openai`            | OpenAI Responses API 和原生压缩        |
 | `@sortedyuan/providers/openai-compatible` | Chat Completions 兼容协议的共享能力    |
 | `@sortedyuan/providers/anthropic`         | Anthropic Messages API                 |
-| `@sortedyuan/providers/deepseek`          | DeepSeek Chat                          |
+| `@sortedyuan/providers/deepseek`          | DeepSeek Chat, Responses, Messages     |
 | `@sortedyuan/providers/zhipu`             | 智谱 GLM Chat                          |
 | `@sortedyuan/providers/kimi`              | Kimi Chat                              |
 | `@sortedyuan/providers/gemini`            | Google Gemini 原生流式 GenerateContent |

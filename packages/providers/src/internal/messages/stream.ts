@@ -1,5 +1,5 @@
 import type { Message, ModelEvent, ServerToolCall, Usage } from "@sortedyuan/may/core";
-import { readSseData } from "../http.js";
+import { readSseData } from "../../http.js";
 import { AnthropicFinishReasonError, AnthropicProtocolError, AnthropicStreamError } from "./errors.js";
 import { createPendingBlock, serverResult, toAssistantMessage, type PendingBlock } from "./stream-blocks.js";
 import { optionalRecord, requireRecord, requireString } from "./stream-validation.js";

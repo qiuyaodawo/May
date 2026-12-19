@@ -1,5 +1,5 @@
 import { omitUndefined } from "@sortedyuan/may/core";
-import { ProviderError } from "../errors.js";
+import { ProviderError } from "../../errors.js";
 
 /** @experimental */
 export class OpenAIResponsesError extends ProviderError {

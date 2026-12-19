@@ -13,8 +13,8 @@
     },
     {
       "heading": "Server search",
-      "en": "cca8c25a0527ebc6771fac4ce59726f49d221fb95299e35c60217177f962a6e6",
-      "zh": "d15eea1b5475db4e7cfd43086cff899ae5e0d295fa3c4d94b42dc5204a872d24"
+      "en": "628915ce23a930401709020b1d9310f2fd66dddb6fe95e521b7f97a624e45fc1",
+      "zh": "f908282225d3cd13743d85a0e159e6cf2e998268761d61d2ace74b9e140fd1de"
     },
     {
       "heading": "MaybeCode search and language servers",
@@ -28,18 +28,18 @@
     },
     {
       "heading": "Built-in adapter options",
-      "en": "f1a36a343ce405eb12bccc7262e7a4e602b30fe1f6275ef1e39de50acba0685d",
-      "zh": "43feac60a610cdbca97174add7c38ea872451f52e4457a8c16d2a2b8dedfb3fe"
+      "en": "040e940e0b348dcb9acee4f9d7bf3f79df2f0ce7e559786fbf243d69f22148b8",
+      "zh": "404cc03db2afd0c3b4e99c63bfff4a6b37d64d280272db00f306a6ecfe7ee16f"
     },
     {
       "heading": "Model capabilities",
-      "en": "475b2a3e59b02e1faff69050cde7f903113949aa00e7273e12951db8f76c0cda",
-      "zh": "27fb4e4738462f59f88583a9178c6af9939addc47ac743a2ff6bb264e24365fe"
+      "en": "eb1d02cbcd63f7e435dc1afc4143ff7d3b83c5351c3392e668c819e02e46c3ee",
+      "zh": "e7d408d9e2e13103597a122ba6afb79ddf16b9e6a3433b5390de31597f196a0f"
     },
     {
       "heading": "Capability field declarations",
-      "en": "3620d4e7681930a12e7aeb3ba2bffab8c4d2ad74d56261ed43e12522a907f93d",
-      "zh": "d7e240729808621c96171521d6368c931361033e09f10bb6f43a2ceb02e65836"
+      "en": "9c1df8a91c1d4a660761b554b396d192416ce02822c9686c7fc461b2e0ce1135",
+      "zh": "2ce8bbb73a76468de7418764f8289f76a67270cf98acd5327a8e3821d874f474"
     },
     {
       "heading": "Request and response validation",

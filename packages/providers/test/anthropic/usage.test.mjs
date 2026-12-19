@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { priceUsage, resolveUsageTotals } from "@sortedyuan/may/core";
-import { streamAnthropicResponse } from "../../dist/anthropic/stream.js";
+import { streamAnthropicResponse } from "../../dist/internal/messages/stream.js";
 
 test("Anthropic HTTP streams account for separate cache usage, cache TTLs and server tool requests", async (t) => {
   const server = createServer((request, response) => {

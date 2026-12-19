@@ -99,7 +99,7 @@ export interface AnthropicToolDefinition {
 
 /** @experimental */
 export interface AnthropicModelStateData {
-  origin?: import("../web-search.js").ServerToolOrigin;
+  origin?: import("../../web-search.js").ServerToolOrigin;
   container?: unknown;
   messageId: string;
   content: AnthropicAssistantContentBlock[];
@@ -120,7 +120,7 @@ export interface AnthropicMessagesRequest {
   thinking?:
     | {
         type: "enabled";
-        budget_tokens: number;
+        budget_tokens?: number;
         display?: "summarized" | "omitted";
       }
     | {

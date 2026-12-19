@@ -5,7 +5,7 @@ import type { OpenAICompatibleMessage, OpenAICompatibleToolCall, OpenAICompatibl
 /** @experimental */
 export function toOpenAICompatibleMessages(
   messages: readonly Message[],
-  options: { includeToolName?: boolean } = {},
+  options: { includeToolName?: boolean; toolImages?: boolean } = {},
 ): OpenAICompatibleMessage[] {
   return messages.map((message) => {
     if (message.role === "system") {
@@ -16,14 +16,16 @@ export function toOpenAICompatibleMessages(
     }
 
     if (message.role === "user") {
-      return { role: "user", content: toUserContent(message.content) };
+      return { role: "user", content: toMultipartContent(message.content, "user") };
     }
 
     if (message.role === "tool") {
       const converted: Extract<OpenAICompatibleMessage, { role: "tool" }> = {
         role: "tool",
         tool_call_id: message.toolCallId,
-        content: serializeVisibleContent(message.content, "tool"),
+        content: options.toolImages
+          ? toMultipartContent(message.content, "tool")
+          : serializeVisibleContent(message.content, "tool"),
       };
       if (options.includeToolName) converted.name = message.name;
       return converted;
@@ -69,9 +71,12 @@ function convertToolCall(call: ToolCall): OpenAICompatibleToolCall {
   };
 }
 
-function toUserContent(content: ContentPart[]): Extract<OpenAICompatibleMessage, { role: "user" }>["content"] {
+function toMultipartContent(
+  content: ContentPart[],
+  role: "user" | "tool",
+): Extract<OpenAICompatibleMessage, { role: "user" }>["content"] {
   const hasImages = content.some((part) => part.type === "image");
-  if (!hasImages) return serializeVisibleContent(content, "user");
+  if (!hasImages) return serializeVisibleContent(content, role);
 
   return content.flatMap<
     { type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail?: string } }
@@ -82,7 +87,7 @@ function toUserContent(content: ContentPart[]): Extract<OpenAICompatibleMessage,
       return [{ type: "text" as const, text: serializeJson(part.value) }];
     }
     if (part.type === "image") {
-      const imageUrl = imageSourceUrl(part.source);
+      const imageUrl = imageSourceUrl(part.source, role);
       return [
         {
           type: "image_url" as const,
@@ -90,7 +95,7 @@ function toUserContent(content: ContentPart[]): Extract<OpenAICompatibleMessage,
         },
       ];
     }
-    throw new UnsupportedContentError("OpenAI-compatible chat adapter", part.type, "user");
+    throw new UnsupportedContentError("OpenAI-compatible chat adapter", part.type, role);
   });
 }
 
@@ -105,12 +110,12 @@ function serializeVisibleContent(content: ContentPart[], role: Message["role"]):
     .join("\n");
 }
 
-function imageSourceUrl(source: MediaSource): string {
+function imageSourceUrl(source: MediaSource, role: "user" | "tool"): string {
   if (source.type === "url") return source.url;
   if (source.type === "base64") {
     return `data:${source.mediaType};base64,${source.data}`;
   }
-  throw new UnsupportedContentError("OpenAI-compatible chat adapter", "image file-id source", "user");
+  throw new UnsupportedContentError("OpenAI-compatible chat adapter", "image file-id source", role);
 }
 
 function serializeJson(value: unknown): string {

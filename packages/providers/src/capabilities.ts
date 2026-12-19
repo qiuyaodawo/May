@@ -218,7 +218,9 @@ export class ModelCapabilityResolver {
       selection.limits?.maxOutputTokens !== undefined
     ) {
       parameters[
-        ["deepseek-chat", "kimi-chat", "zhipu-chat", "anthropic-messages"].includes(selection.adapter)
+        ["deepseek-chat", "deepseek-messages", "kimi-chat", "zhipu-chat", "anthropic-messages"].includes(
+          selection.adapter,
+        )
           ? "maxTokens"
           : "maxOutputTokens"
       ] = selection.limits.maxOutputTokens;

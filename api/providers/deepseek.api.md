@@ -10,6 +10,21 @@ import { ModelRequest } from '@sortedyuan/may/core';
 import { ModelStreamOptions } from '@sortedyuan/may/core';
 
 // @public (undocumented)
+export class DeepSeekMessagesModel implements Model {
+    constructor(options: DeepSeekMessagesModelOptions);
+    // (undocumented)
+    stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
+    // (undocumented)
+    readonly supportsRequestRecording = true;
+}
+
+// @public (undocumented)
+export interface DeepSeekMessagesModelOptions extends Omit<DeepSeekModelOptions, "webSearch"> {
+    // (undocumented)
+    apiVersion?: string;
+}
+
+// @public (undocumented)
 export class DeepSeekModel extends OpenAICompatibleChatModel {
     constructor(options: DeepSeekModelOptions);
 }
@@ -36,6 +51,31 @@ export interface DeepSeekModelOptions {
 
 // @public
 export type DeepSeekReasoningEffort = string;
+
+// @public (undocumented)
+export class DeepSeekResponsesModel implements Model {
+    constructor(options: DeepSeekResponsesModelOptions);
+    // (undocumented)
+    stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent>;
+    // (undocumented)
+    readonly supportsRequestRecording = true;
+}
+
+// @public (undocumented)
+export interface DeepSeekResponsesModelOptions {
+    // (undocumented)
+    apiKey: string;
+    // (undocumented)
+    baseURL?: string;
+    // (undocumented)
+    fetch?: typeof globalThis.fetch;
+    // (undocumented)
+    maxOutputTokens?: number;
+    // (undocumented)
+    model: string;
+    // (undocumented)
+    reasoningEffort?: DeepSeekReasoningEffort;
+}
 
 // (No @packageDocumentation comment for this package)
 

@@ -1,4 +1,4 @@
-export * from "./errors.js";
+export * from "../internal/responses/errors.js";
 export * from "./openai-responses-model.js";
-export * from "./protocol.js";
-export { openAIResponseContent } from "./stream.js";
+export * from "../internal/responses/protocol.js";
+export { openAIResponseContent } from "../internal/responses/stream.js";

@@ -31,7 +31,7 @@ const add = {
 const may = new May({
   model: new DeepSeekModel({
     apiKey,
-    model: process.env.DEEPSEEK_MODEL ?? "deepseek-v4-flash",
+    model: process.env.DEEPSEEK_MODEL ?? "deepseek-flash",
   }),
   tools: [add],
   context: new InMemoryContext({

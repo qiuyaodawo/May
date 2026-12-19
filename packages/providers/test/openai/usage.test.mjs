@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { priceUsage } from "@sortedyuan/may/core";
-import { streamOpenAIResponse } from "../../dist/openai/stream.js";
+import { streamOpenAIResponse } from "../../dist/internal/responses/stream.js";
 
 test("Responses HTTP streams preserve cache and reasoning subsets for pricing", async (t) => {
   const server = createServer((request, response) => {

@@ -190,7 +190,9 @@ export class CapabilityValidatedModel implements Model {
       parameters.maxOutputTokens === undefined &&
       this.selection.limits?.maxOutputTokens !== undefined
     ) {
-      const key = ["deepseek-chat", "kimi-chat", "zhipu-chat", "anthropic-messages"].includes(this.selection.adapter)
+      const key = ["deepseek-chat", "deepseek-messages", "kimi-chat", "zhipu-chat", "anthropic-messages"].includes(
+        this.selection.adapter,
+      )
         ? "maxTokens"
         : "maxOutputTokens";
       parameters[key] = this.selection.limits.maxOutputTokens;

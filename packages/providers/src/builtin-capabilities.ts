@@ -35,6 +35,8 @@ export function builtinAdapterCapabilities(adapter: string): ModelCapabilityFiel
       "openai-responses",
       "openai-chat-completions",
       "deepseek-chat",
+      "deepseek-responses",
+      "deepseek-messages",
       "kimi-chat",
       "zhipu-chat",
       "anthropic-messages",
@@ -44,28 +46,32 @@ export function builtinAdapterCapabilities(adapter: string): ModelCapabilityFiel
   const responses = adapter === "openai-responses";
   const anthropic = adapter === "anthropic-messages";
   const openaiChat = adapter === "openai-chat-completions";
+  const dsResponses = adapter === "deepseek-responses";
   const values: Partial<Record<ModelCapabilityKey, ModelCapabilityDeclaration>> = {
     "input.text": true,
     "input.image": true,
     "input.audio": false,
     "input.file": responses || anthropic,
     "input.resource": false,
-    "input.image.sources": responses || anthropic ? ["url", "base64", "file"] : ["url", "base64"],
+    "input.image.sources":
+      responses || dsResponses || anthropic || adapter === "deepseek-messages"
+        ? ["url", "base64", "file"]
+        : ["url", "base64"],
     "input.file.sources": responses || anthropic ? ["url", "base64", "file"] : false,
     "output.text": true,
     "output.image": responses,
     "output.audio": false,
     tools: true,
     "serverTools.webSearch": responses || anthropic || openaiChat || adapter === "zhipu-chat",
-    "structuredOutput.json": responses || openaiChat,
-    "structuredOutput.jsonSchema": responses || openaiChat,
-    "structuredOutput.schemaDialects": responses || openaiChat ? ["draft-07", "2020-12"] : false,
+    "structuredOutput.json": responses || openaiChat || dsResponses || adapter === "deepseek-chat",
+    "structuredOutput.jsonSchema": responses || openaiChat || dsResponses,
+    "structuredOutput.schemaDialects": responses || openaiChat || dsResponses ? ["draft-07", "2020-12"] : false,
     contextCompaction: responses,
     "reasoning.modes": anthropic
       ? ["effort", "budget", "adaptive"]
       : responses
         ? ["effort", "summary"]
-        : openaiChat
+        : openaiChat || dsResponses
           ? ["effort"]
           : ["effort", "thinking"],
   };
@@ -85,13 +91,26 @@ const BUILTIN_REASONING_EFFORTS = new Map<string, CatalogReasoningEffort>([
         ] as const,
     ),
   ),
-  ...["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4-flash-vision-exp"].map(
-    (model) =>
-      [catalogKey("deepseek-chat", model), { efforts: ["low", "high", "max"], defaultEffort: "high" }] as const,
+  ...["deepseek-chat", "deepseek-responses", "deepseek-messages"].flatMap((adapter) =>
+    ["deepseek-flash", "deepseek-v4-pro"].map(
+      (model) =>
+        [
+          catalogKey(adapter, model),
+          {
+            efforts: adapter === "deepseek-responses" ? ["none", "low", "high", "max"] : ["low", "high", "max"],
+            defaultEffort: "high",
+          },
+        ] as const,
+    ),
   ),
 ]);
 export function builtinReasoningEffort(selection: ProviderModelSelection): ReasoningEffortCapabilities | undefined {
-  const entry = BUILTIN_REASONING_EFFORTS.get(catalogKey(selection.adapter, selection.model));
+  const entry = BUILTIN_REASONING_EFFORTS.get(
+    catalogKey(
+      selection.adapter,
+      lookupModelCatalogEntry(selection.adapter, selection.model)?.modelId ?? selection.model,
+    ),
+  );
   return entry === undefined
     ? undefined
     : omitUndefined({

@@ -54,6 +54,8 @@ export interface OpenAICompatibleDialect {
   readonly includeToolName: boolean;
   readonly requireDone: boolean;
   readonly supportsResponseFormat: boolean;
+  readonly jsonOnly?: boolean;
+  readonly toolImages?: boolean;
   /** Add provider-specific request fields after the shared fields are set. */
   readonly extendRequest?: (body: OpenAICompatibleChatRequest, request: ModelRequest) => void;
 }
@@ -107,6 +109,8 @@ export class OpenAICompatibleChatModel implements Model {
   }
 
   async *stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent> {
+    if (this.dialect.jsonOnly && request.responseFormat?.type === "jsonSchema")
+      throw new TypeError(this.dialect.provider + " adapter does not support jsonSchema");
     if (this.dialect.supportsResponseFormat) assertModelResponseFormat(request);
     else if (request.responseFormat !== undefined)
       throw new TypeError(`${this.dialect.provider} adapter does not support responseFormat`);
@@ -161,7 +165,10 @@ export class OpenAICompatibleChatModel implements Model {
   private createRequest(request: ModelRequest): OpenAICompatibleChatRequest {
     const body: OpenAICompatibleChatRequest = {
       model: this.model,
-      messages: toOpenAICompatibleMessages(request.messages, { includeToolName: this.dialect.includeToolName }),
+      messages: toOpenAICompatibleMessages(request.messages, {
+        includeToolName: this.dialect.includeToolName,
+        toolImages: this.dialect.toolImages === true,
+      }),
       stream: true,
     };
     if (this.dialect.streamUsage) body.stream_options = { include_usage: true };

@@ -30,7 +30,7 @@ provider API key。
     "deepseek": { "adapter": "deepseek-chat", "apiKeyEnv": "DEEPSEEK_API_KEY" }
   },
   "models": {
-    "deepseek": { "provider": "deepseek", "model": "deepseek-chat" }
+    "deepseek": { "provider": "deepseek", "model": "deepseek-flash" }
   },
   "defaultModel": "deepseek"
 }
@@ -214,7 +214,7 @@ retained 界面支持鼠标滚动、文本选择、剪贴板和终端 Markdown�
 
 ## 运行配置
 
-支持 `deepseek-chat`、`zhipu-chat`、`kimi-chat`、`anthropic-messages`、
+支持 `deepseek-chat`、`deepseek-responses`、`deepseek-messages`、`google-gemini`、`zhipu-chat`、`kimi-chat`、`anthropic-messages`、
 `openai-responses` 和 `openai-chat-completions` adapter。模型的
 `contextWindowTokens` 和 `maxOutputTokens` 提供 Context 预算信息。
 

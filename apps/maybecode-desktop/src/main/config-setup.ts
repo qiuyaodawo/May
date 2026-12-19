@@ -1,19 +1,12 @@
 import { lstat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { BUILTIN_PROVIDER_PRESETS } from "@sortedyuan/providers/presets";
 import { createMayConfig } from "@sortedyuan/config";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import type { DesktopConfigStatus, DesktopOnboardingConfigInput } from "../shared/types.js";
 
-const ALLOWED_ADAPTERS = new Set([
-  "openai-responses",
-  "openai-chat-completions",
-  "anthropic-messages",
-  "google-gemini",
-  "deepseek-chat",
-  "kimi-chat",
-  "zhipu-chat",
-]);
+const ALLOWED_ADAPTERS = new Set<string>(BUILTIN_PROVIDER_PRESETS.map(({ adapter }) => adapter));
 
 export function resolveDefaultMayConfigPath(): string {
   const override = process.env.MAY_CONFIG_PATH?.trim();

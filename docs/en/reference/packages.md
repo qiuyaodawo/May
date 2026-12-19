@@ -343,7 +343,7 @@ are also independently consumable:
 | `@sortedyuan/providers/openai`            | OpenAI Responses API and native compaction     |
 | `@sortedyuan/providers/openai-compatible` | Shared Chat Completions-compatible helpers     |
 | `@sortedyuan/providers/anthropic`         | Anthropic Messages API                         |
-| `@sortedyuan/providers/deepseek`          | DeepSeek Chat                                  |
+| `@sortedyuan/providers/deepseek`          | DeepSeek Chat, Responses, Messages             |
 | `@sortedyuan/providers/zhipu`             | Zhipu GLM Chat                                 |
 | `@sortedyuan/providers/kimi`              | Kimi Chat                                      |
 | `@sortedyuan/providers/gemini`            | Native Google Gemini streaming GenerateContent |

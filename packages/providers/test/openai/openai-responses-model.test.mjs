@@ -184,7 +184,7 @@ test("maps Responses requests, streaming deltas, output, tools, and usage", asyn
   assert.equal(body.max_output_tokens, 4096);
   assert.deepEqual(body.reasoning, {
     effort: "high",
-    generate_summary: "auto",
+    summary: "auto",
   });
   assert.deepEqual(body.context_management, [
     {

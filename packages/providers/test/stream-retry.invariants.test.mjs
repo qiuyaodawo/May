@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fc, pbtRuns } from "@sortedyuan/test-support";
 import { RetryingModel } from "../dist/index.js";
-import { streamAnthropicResponse } from "../dist/anthropic/stream.js";
-import { streamOpenAIResponse } from "../dist/openai/stream.js";
+import { streamAnthropicResponse } from "../dist/internal/messages/stream.js";
+import { streamOpenAIResponse } from "../dist/internal/responses/stream.js";
 import { streamOpenAICompatibleResponse } from "../dist/openai-compatible/stream.js";
 
 const MULTIBYTE_TOKENS = ["hello", "你好世界", "café", "naïve", "🚀🧪", "👨‍👩‍👧‍👦", "line\nbreak", 'quote"\\'];

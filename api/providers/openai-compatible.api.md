@@ -186,6 +186,8 @@ export interface OpenAICompatibleDialect {
     // (undocumented)
     readonly includeToolName: boolean;
     // (undocumented)
+    readonly jsonOnly?: boolean;
+    // (undocumented)
     readonly maxTokensField: "max_tokens" | "max_completion_tokens";
     readonly provider: string;
     // (undocumented)
@@ -194,6 +196,8 @@ export interface OpenAICompatibleDialect {
     readonly streamUsage: boolean;
     // (undocumented)
     readonly supportsResponseFormat: boolean;
+    // (undocumented)
+    readonly toolImages?: boolean;
 }
 
 // @public (undocumented)
@@ -232,7 +236,7 @@ export type OpenAICompatibleMessage = {
     tool_calls?: OpenAICompatibleToolCall[];
 } | {
     role: "tool";
-    content: string;
+    content: OpenAICompatibleUserContent;
     tool_call_id: string;
     name?: string;
 };
@@ -321,6 +325,7 @@ export function streamOpenAICompatibleResponse(response: Response, options: Open
 // @public (undocumented)
 export function toOpenAICompatibleMessages(messages: readonly Message[], options?: {
     includeToolName?: boolean;
+    toolImages?: boolean;
 }): OpenAICompatibleMessage[];
 
 // @public (undocumented)

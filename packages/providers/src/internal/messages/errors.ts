@@ -1,4 +1,4 @@
-import { ProviderError } from "../errors.js";
+import { ProviderError } from "../../errors.js";
 
 /** @experimental */
 export class AnthropicError extends ProviderError {}

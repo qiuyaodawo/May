@@ -43,8 +43,24 @@ export const BUILTIN_PROVIDER_PRESETS: readonly [{
     readonly url: "https://api.deepseek.com";
     readonly env: "DEEPSEEK_API_KEY";
     readonly suffix: "/chat/completions";
-    readonly defaultModel: "deepseek-chat";
-    readonly options: readonly ["thinking", "reasoningEffort", "maxTokens"];
+    readonly defaultModel: "deepseek-flash";
+    readonly options: readonly ["thinking", "reasoningEffort", "maxTokens", "responseFormat"];
+}, {
+    readonly name: "DeepSeek (Responses)";
+    readonly adapter: "deepseek-responses";
+    readonly url: "https://api.deepseek.com";
+    readonly env: "DEEPSEEK_API_KEY";
+    readonly suffix: "/responses";
+    readonly defaultModel: "deepseek-flash";
+    readonly options: readonly ["maxOutputTokens", "reasoningEffort", "responseFormat"];
+}, {
+    readonly name: "DeepSeek (Messages)";
+    readonly adapter: "deepseek-messages";
+    readonly url: "https://api.deepseek.com/anthropic";
+    readonly env: "DEEPSEEK_API_KEY";
+    readonly suffix: "/v1/messages";
+    readonly defaultModel: "deepseek-flash";
+    readonly options: readonly ["maxTokens", "thinking", "reasoningEffort", "apiVersion"];
 }, {
     readonly name: "Zhipu";
     readonly adapter: "zhipu-chat";

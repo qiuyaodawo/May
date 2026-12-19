@@ -31,7 +31,7 @@ Save this minimal configuration as `may.config.json` in your project. Set
     "deepseek": { "adapter": "deepseek-chat", "apiKeyEnv": "DEEPSEEK_API_KEY" }
   },
   "models": {
-    "deepseek": { "provider": "deepseek", "model": "deepseek-chat" }
+    "deepseek": { "provider": "deepseek", "model": "deepseek-flash" }
   },
   "defaultModel": "deepseek"
 }
@@ -550,7 +550,7 @@ pnpm maybecode 'E:\code\project'
 
 MaybeCode creates configured models through `@sortedyuan/providers`. Provider names
 identify configured connections; adapters identify protocols. Its built-in
-adapter registry supports `deepseek-chat`, `zhipu-chat`, `kimi-chat`,
+adapter registry supports `deepseek-chat`, `deepseek-responses`, `deepseek-messages`, `google-gemini`, `zhipu-chat`, `kimi-chat`,
 `anthropic-messages`, `openai-responses`, and `openai-chat-completions`.
 
 Optional model limits let MaybeCode report context-window usage:
@@ -567,7 +567,7 @@ Optional model limits let MaybeCode report context-window usage:
   "models": {
     "deepseek-chat": {
       "provider": "deepseek",
-      "model": "deepseek-chat",
+      "model": "deepseek-flash",
       "contextWindowTokens": 64000,
       "maxOutputTokens": 8192
     }

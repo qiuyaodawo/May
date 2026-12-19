@@ -18,7 +18,7 @@ Selection order:
 3. Otherwise, a single configured model profile is selected automatically.
 
 Reasoning deltas are written to stderr and answer text is written to stdout.
-The built-in registry supports `deepseek-chat`, `zhipu-chat`, `kimi-chat`,
+The built-in registry supports `deepseek-chat`, `deepseek-responses`, `deepseek-messages`, `google-gemini`, `zhipu-chat`, `kimi-chat`,
 `anthropic-messages`, `openai-responses`, and
 `openai-chat-completions`. The CLI does not yet include tools, interactive
 sessions, or persistence.

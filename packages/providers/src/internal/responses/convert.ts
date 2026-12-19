@@ -3,7 +3,7 @@ import { UnsupportedContentError, omitUndefined } from "@sortedyuan/may/core";
 
 import { OpenAIResponsesProtocolError } from "./errors.js";
 import { OPENAI_RESPONSES_MODEL_STATE_TYPE } from "./protocol.js";
-import { isRecord } from "../protocol-guards.js";
+import { isRecord } from "../../protocol-guards.js";
 
 export interface OpenAIResponsesRequestParts {
   readonly input: unknown[];

@@ -37,6 +37,8 @@ const providerAliases = new Map([
   ["google-gemini", "google"],
   ["gemini", "google"],
   ["deepseek-chat", "deepseek"],
+  ["deepseek-responses", "deepseek"],
+  ["deepseek-messages", "deepseek"],
   ["kimi-chat", "kimi"],
   ["moonshot", "kimi"],
   ["zhipu-chat", "zhipu"],
