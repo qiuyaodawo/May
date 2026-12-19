@@ -79,6 +79,7 @@ export function contextBudgetFromModel(model: Model): ContextBudget | undefined 
   if (model.limits === undefined) return undefined;
   return omitUndefined({
     contextWindowTokens: model.limits.contextWindowTokens,
+    maxInputTokens: model.limits.maxInputTokens,
     outputReserveTokens: model.limits.maxOutputTokens,
   });
 }
@@ -90,7 +91,7 @@ export function withDefaultCompactionThreshold(
   budget: ContextBudget | undefined,
   compactTriggerRatio = 0.9,
 ): ContextBudget | undefined {
-  if (budget?.contextWindowTokens === undefined) return budget;
+  if (budget === undefined || (budget.contextWindowTokens ?? budget.maxInputTokens) === undefined) return budget;
   if (budget.compactTriggerRatio !== undefined) return budget;
   if (!Number.isFinite(compactTriggerRatio) || compactTriggerRatio <= 0 || compactTriggerRatio >= 1) {
     throw new RangeError("compactTriggerRatio must be greater than 0 and less than 1");

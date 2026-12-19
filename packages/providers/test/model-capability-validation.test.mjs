@@ -42,12 +42,12 @@ test("通过本地HTTP catalog发现能力并验证缓存数量、并发请求�
   assert.deepEqual(refreshed[0].reasoningEffort.efforts, ["medium", "high"]);
   await resolver.resolve({ ...selected, model: "another-model" });
   await resolver.resolve(selected);
-  assert.equal(service.state.catalogs, 4);
+  assert.equal(service.state.catalogs, 2);
   await resolver.resolve({
     ...selected,
     providerConfig: { ...selected.providerConfig, apiKey: "rotated-service-credential" },
   });
-  assert.equal(service.state.catalogs, 5);
+  assert.equal(service.state.catalogs, 3);
   resolver.invalidate(selected);
   service.state.catalogStatus = 503;
   const failed = await resolver.resolve(selected);

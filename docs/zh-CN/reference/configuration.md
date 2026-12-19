@@ -222,7 +222,7 @@ May 分别处理模型能力与 Adapter 协议级选项校验。模型能力按�
 
 1. 模型配置中明确设置的 `capabilities`；
 2. Provider 的模型端点，见下文；
-3. 根据厂商文档维护的 May 内置模型目录；
+3. May 内置目录提供模型限制、视觉和工具能力，推理档位没有内置兜底；
 4. 无可靠来源时为 `unknown`。
 
 每个内置 Adapter 都会请求模型端点。地址使用配置的 `baseURL`；没有设置 `baseURL` 时，
@@ -235,11 +235,10 @@ May 分别处理模型能力与 Adapter 协议级选项校验。模型能力按�
 | `google-gemini`                                                                                                 | `GET {baseURL}/models/{model}`            | `x-goog-api-key`                   |
 
 模型列表按 `slug` 匹配 `models[]` 中的条目（CLIProxyAPI 的 Codex 目录），或者按 `id`
-匹配 `data[]` 中的条目。May 从匹配条目的 `supported_reasoning_levels`、
-`reasoning_levels` 或 `effort.supported_levels` 读取推理强度，从
-`default_reasoning_level` 或 `effort.default_level` 读取默认值。Gemini 模型带有
-`thinking: false` 时，推理强度为不支持。响应为 `404`，或者条目中没有这些字段时，
-交给下一个来源处理。
+匹配 `data[]` 中的条目。May 从匹配条目的 `supported_reasoning_levels`、`reasoning_levels`、`effort.supported_levels`
+或 OpenRouter 的 `reasoning.supported_efforts` 读取推理档位。默认值字段为
+`default_reasoning_level`、`effort.default_level` 和 `reasoning.default_effort`。
+显式返回 `thinking: false` 或 `reasoning: false` 表示不支持推理档位。
 
 许多模型端点只标识模型。能力记录包含经过内容限制的发现诊断，
 缓存限制数量与有效时间，并支持明确刷新。未知字段保持 `unknown`。
@@ -337,6 +336,21 @@ Ajv 验证 draft-07 和 2020-12，最终响应也需要通过验证。工具调�
 `response-validated` 和 `failed`，保存媒体数量、来源形式与已观测的字节范围，
 不会保存正文。
 
+### 模型目录元数据
+
+MaybeCode 在首次创建 Context 预算和切换配置时，先解析所选内置模型的能力。显式指定的 `contextBudget` 优先。首次查询每个接口最多等待 10 秒。查询失败时，仍可使用本地声明和内置默认值。刷新目录会更新后续请求校验和费用估算，已创建的 Context 预算保持不变。
+
+| 目录数据                                                                                                          | May 如何使用                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context_window`、`context_length`、`max_input_tokens`、`max_output_tokens`、`top_provider.max_completion_tokens` | `contextWindowTokens`、`maxInputTokens` 和 `maxOutputTokens` 用于计算 Context 预算和压缩阈值。Gemini 的 `inputTokenLimit` 和 `outputTokenLimit` 分别限制输入和输出。                                                                                |
+| `input_modalities`、`output_modalities`、`modalities`、`architecture`                                             | `inputModalities` 和 `outputModalities` 保留目录中的模态名称。各项 `input.*` 和 `output.*` 能力还受 Adapter 和连接限制。文件仅支持 PDF 时，MIME 类型限于 `application/pdf`。                                                                        |
+| `tool_call`、`supported_parameters`                                                                               | 显式工具开关优先。参数列表中的 `tools`、`response_format`、`structured_outputs` 分别表示支持工具、JSON 和 JSON Schema。仅支持 JSON 无法保证严格遵循 Schema。`supportedParameters` 供查阅，可能不完整。校验参数范围仍使用 `parameters` 中的 Schema。 |
+| `reasoning`                                                                                                       | `reasoning.mandatory`、`reasoning.defaultEnabled`、`reasoning.persistent` 和 `reasoning.supportsMaxTokens` 记录服务明确返回的开关。请求前校验会拒绝关闭强制推理，也会拒绝设置服务明确不支持的推理预算。                                             |
+| `service_tiers`、`native_endpoints`、`api_capabilities`                                                           | `serviceTiers`、`nativeEndpoints` 和 `nativeProtocols` 分别列出服务等级 ID、接口路径和协议名称。May 保持原有 Adapter 和服务配置。                                                                                                                   |
+| `pricing`                                                                                                         | `ModelCapabilities.tokenPrices` 保存目录报价，Web UI 显示基础单价。优先级与阶梯计价见[运行预算](../guides/run-budgets.md)。                                                                                                                         |
+
+使用 `models.<profile>.capabilities.fields.maxInputTokens` 单独限制输入。输入既要符合这个上限，也要能放入共享窗口扣除输出预留后的剩余空间。仅知道输入上限时，无需再从中扣除输出预留。若目录中的输出上限达到整个窗口大小且配置未指定输出量，MaybeCode 会保留窗口供输入使用。Messages 请求未指定输出上限时，按默认的 4096 个输出 Token 进行请求前校验。宿主未提供估算时，Provider 封装按每 4 个 UTF-8 字节约 1 个 Token 估算文本和工具定义，排除媒体数据。结果可能与服务端计数不同。
+
 ### 请求与响应校验
 
 `Model.preflight` 让 May 和 Model 封装在实际请求尝试和预算预留前执行请求
@@ -350,12 +364,18 @@ Model 封装的 `limits` 返回模型和连接声明中已知的最小上限。�
 计量结果。运行环境、预算和 attempt 记录保留实际用量；重试封装不会重试
 这些已完成的响应。校验错误使用固定说明，不包含响应正文。
 
-### 内置 reasoning 目录
+### 推理档位发现
 
-内置 reasoning 目录维护于
-[`packages/providers/src/capabilities.ts`](../../../packages/providers/src/capabilities.ts)。
-目录未包含的模型通过明确的能力覆盖或端点发现提供能力。所选参数需要符合账户
-支持的模型 API。
+May 精确匹配配置的模型 ID，模型选择器只显示已配置的模型。对于配置了地址的中转站，
+如果原接口返回 404、405，找不到模型、缺少窗口或输出上限或输入模态信息，或没有提供有效档位，May 会用 Bearer 认证尝试
+同源的 `/v1/models?client_version=may`。请求保留中转站路径前缀，例如
+`/team/v1beta` 对应 `/team/v1/models`。May 跳过重复请求，拒绝重定向。
+服务明确不支持推理、认证失败、限流或服务端报错时停止查询。回退结果仅补充原接口缺失的信息，
+生成请求仍使用原 Adapter。
+
+地址和请求头一致的查询默认共享五分钟的目录缓存。更换凭据后缓存隔离。
+离线或无法获得可靠列表时，推理档位为 `unknown`。需要离线切换档位时，可按上文示例设置
+`models.<profile>.capabilities.reasoning`。请确认实际调用协议支持目录声明的档位。
 
 ### Thinking 对象
 

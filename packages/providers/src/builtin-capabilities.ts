@@ -1,6 +1,5 @@
 import type { ModelCapabilityDeclaration, ModelCapabilityKey } from "@sortedyuan/config";
-import { omitUndefined } from "@sortedyuan/may/core";
-import type { CapabilityValue, ModelCapabilityFields, ReasoningEffortCapabilities } from "./capability-types.js";
+import type { CapabilityValue, ModelCapabilityFields } from "./capability-types.js";
 import { known } from "./capability-values.js";
 import { lookupModelCatalogEntry } from "./model-catalog.js";
 import type { ProviderModelSelection } from "./types.js";
@@ -77,50 +76,6 @@ export function builtinAdapterCapabilities(adapter: string): ModelCapabilityFiel
   };
   return Object.fromEntries(Object.entries(values).map(([field, value]) => [field, known(value, "adapter")]));
 }
-interface CatalogReasoningEffort {
-  readonly efforts: readonly string[];
-  readonly defaultEffort?: string;
-}
-const BUILTIN_REASONING_EFFORTS = new Map<string, CatalogReasoningEffort>([
-  ...["openai-responses", "openai-chat-completions"].flatMap((adapter) =>
-    ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"].map(
-      (model) =>
-        [
-          catalogKey(adapter, model),
-          { efforts: ["none", "low", "medium", "high", "xhigh", "max"], defaultEffort: "medium" },
-        ] as const,
-    ),
-  ),
-  ...["deepseek-chat", "deepseek-responses", "deepseek-messages"].flatMap((adapter) =>
-    ["deepseek-flash", "deepseek-v4-pro"].map(
-      (model) =>
-        [
-          catalogKey(adapter, model),
-          {
-            efforts: adapter === "deepseek-responses" ? ["none", "low", "high", "max"] : ["low", "high", "max"],
-            defaultEffort: "high",
-          },
-        ] as const,
-    ),
-  ),
-]);
-export function builtinReasoningEffort(selection: ProviderModelSelection): ReasoningEffortCapabilities | undefined {
-  const entry = BUILTIN_REASONING_EFFORTS.get(
-    catalogKey(
-      selection.adapter,
-      lookupModelCatalogEntry(selection.adapter, selection.model)?.modelId ?? selection.model,
-    ),
-  );
-  return entry === undefined
-    ? undefined
-    : omitUndefined({
-        status: "known",
-        source: "builtin",
-        efforts: [...entry.efforts],
-        defaultEffort: entry.defaultEffort,
-      });
-}
-
 export function builtinModelCapability(
   selection: ProviderModelSelection,
   field: ModelCapabilityKey,
@@ -132,7 +87,4 @@ export function builtinModelCapability(
   if (field === "input.image") return known(entry.vision, "builtin");
   if (field === "tools") return known(entry.tools, "builtin");
   return undefined;
-}
-function catalogKey(adapter: string, model: string): string {
-  return `${adapter}\u0000${model}`;
 }

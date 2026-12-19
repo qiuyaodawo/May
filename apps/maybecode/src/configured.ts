@@ -15,6 +15,7 @@ import {
 import { services } from "@sortedyuan/may/services";
 import { createMaybeCodeResourcePlugins, createMaybeCodeSharedPlugins } from "./plugins/resources.js";
 import {
+  CapabilityValidatedModel,
   createModelCapabilityResolver,
   createBuiltinProviderAdapterRegistry,
   withModelRetry,
@@ -39,7 +40,12 @@ import {
   resolveMaybeCodeSubagents,
   resolveWorkspace,
 } from "./configured-resolvers.js";
-import { createMaybeCodeModel, selectMaybeCodeModel, type SelectedMaybeCodeModel } from "./model.js";
+import {
+  configuredModelProfiles,
+  createMaybeCodeModel,
+  selectMaybeCodeModel,
+  type SelectedMaybeCodeModel,
+} from "./model.js";
 import { resolveMaybeCodeInstructionsDirectory } from "./instructions.js";
 import { readMaybeCodeSettings } from "./settings.js";
 import { MaybeCodeWorkspace } from "./workspace.js";
@@ -106,57 +112,38 @@ export async function openConfiguredMaybeCode(
         : mergedOptions,
     };
   };
-  const configureModel = (
-    profile?: string,
-    runtimeOptions: Readonly<Record<string, unknown>> = {},
-  ): MaybeCodeModelConfiguration => {
+  const prepareModel = (profile?: string, runtimeOptions: Readonly<Record<string, unknown>> = {}) => {
     const selection = selectConfiguredModel(profile, runtimeOptions);
     const baseModel =
       dependencies.createModel === undefined
         ? createMaybeCodeModel(selection, adapterRegistry)
         : dependencies.createModel(selection);
-    const model = retry === false ? baseModel : withModelRetry(baseModel, retry);
-    const contextBudget = options.contextBudget ?? createContextBudget(model, selection);
-    return omitUndefined({
-      model,
-      modelInfo: {
-        profile: selection.profile,
-        provider: selection.provider,
-        adapter: selection.adapter,
-        model: selection.model,
-        searchStatus: searchStatus(settings.webSearch, selection.adapter, selection.options, selection.model),
-      },
-      contextBudget,
-    });
-  };
-  const initialModel = pluginModel ? undefined : configureModel(options.model);
-  let searchTools: Promise<readonly Tool[]> | undefined;
-  const modelProfiles = pluginModel
-    ? []
-    : Object.entries(config.models).map(([name, profile]) => {
-        const provider = config.providers[profile.provider];
-        if (provider === undefined || !Object.hasOwn(config.providers, profile.provider)) {
-          throw new MaybeCodeConfigError(`Unknown provider "${profile.provider}"`);
-        }
-        const reasoningEffort = {
-          ...(provider.options ?? {}),
-          ...(profile.options ?? {}),
-        }.reasoningEffort;
-        return {
-          name,
-          provider: profile.provider,
-          adapter: profile.adapter ?? provider.adapter,
-          model: profile.model,
-          isDefault: config.defaultModel === name,
-          searchStatus: searchStatus(
-            settings.webSearch,
-            profile.adapter ?? provider.adapter,
-            { ...provider.options, ...profile.options },
-            profile.model,
-          ),
-          ...(typeof reasoningEffort === "string" ? { reasoningEffort } : {}),
-        };
+    const finish = (): MaybeCodeModelConfiguration => {
+      const model = retry === false ? baseModel : withModelRetry(baseModel, retry);
+      const contextBudget = options.contextBudget ?? createContextBudget(model, selection);
+      return omitUndefined({
+        model,
+        modelInfo: {
+          profile: selection.profile,
+          provider: selection.provider,
+          adapter: selection.adapter,
+          model: selection.model,
+          searchStatus: searchStatus(settings.webSearch, selection.adapter, selection.options, selection.model),
+        },
+        contextBudget,
       });
+    };
+    return { baseModel, finish };
+  };
+  const configureModel = async (profile?: string, runtimeOptions?: Readonly<Record<string, unknown>>) => {
+    const { baseModel, finish } = prepareModel(profile, runtimeOptions);
+    if (options.contextBudget === undefined && baseModel instanceof CapabilityValidatedModel)
+      await baseModel.getModelCapabilities();
+    return finish();
+  };
+  const initialModel = pluginModel ? undefined : await configureModel(options.model);
+  let searchTools: Promise<readonly Tool[]> | undefined;
+  const modelProfiles = pluginModel ? [] : configuredModelProfiles(config, settings);
   const instructionsDirectory =
     options.instructions === undefined ? resolveMaybeCodeInstructionsDirectory(config) : undefined;
   const autoCompactionMode = options.autoCompactionMode ?? resolveMaybeCodeAutoCompactionMode(config);
@@ -169,7 +156,10 @@ export async function openConfiguredMaybeCode(
   const subagentCreateModel = (role: SubagentRole): MaybeCodeModelConfiguration | undefined =>
     role.model === undefined
       ? initialModel
-      : configureModel(role.model, role.reasoningEffort === undefined ? {} : { reasoningEffort: role.reasoningEffort });
+      : prepareModel(
+          role.model,
+          role.reasoningEffort === undefined ? {} : { reasoningEffort: role.reasoningEffort },
+        ).finish();
   let mcp: McpClientPool | undefined;
   let resourceHost: PluginHost | undefined;
   const workspaceResourceHosts = new Map<string, PluginHost>();

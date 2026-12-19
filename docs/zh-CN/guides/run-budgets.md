@@ -53,6 +53,10 @@ MaybeCode 的主 Run 默认为 32，子 Agent 的子 Run 默认为 24。
 `cachedReadUsdPerMillion`、`cachedWriteUsdPerMillion` 和 `reasoningUsdPerMillion`。
 May 不猜测费率。费率必须有限且非负，单次运行不能覆盖宿主价格。切换模型保留宿主费率。
 
+估算费用时，内置 Provider 模型优先使用显式配置的 `options.tokenPrices`，其次使用目录报价，最后使用内置价格。宿主指定的价格优先于模型估价。服务端返回实际费用时，May 使用该费用。仅靠发现的价格无法启用 `maxCostUsd` 限制。
+
+May 按每个 Token 的美元单价读取 OpenRouter 格式的 `pricing.prompt`、`completion`、`input_cache_read` 和 `input_cache_write`，并换算为每百万 Token 的美元单价。输入价和输出价都必须存在，明确标明其他单位或币种的报价会被跳过。对于 `pricing.overrides`，`priceUsage` 按 `usage.inputTokens` 达到的最高 `min_prompt_tokens` 阈值为整个请求计价。TypeScript 的 `TokenPrices.tiers` 按 `minInputTokens` 递增排列，等于阈值时即使用该档。请将原始价格对象传给 `priceUsage` 以保留阶梯计价。单独调用 `resolvePriceSchedule` 时只返回基础费率。
+
 `pricing` 提供具有身份与版本的价格配置：
 
 ```ts

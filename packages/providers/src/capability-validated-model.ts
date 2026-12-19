@@ -20,6 +20,8 @@ import {
   type ModelRequestValidationResult,
 } from "./validation.js";
 import type { ProviderModelSelection } from "./types.js";
+import { DEFAULT_MESSAGES_MAX_TOKENS } from "./options.js";
+import { lookupModelCatalogEntry } from "./model-catalog.js";
 import { selectionWebSearch } from "./web-search.js";
 
 /** @experimental */
@@ -37,7 +39,11 @@ export class CapabilityValidatedModel implements Model {
   private readonly unknownPolicy: NonNullable<ModelRequestValidationOptions["unknownPolicy"]>;
 
   get tokenPrices(): Model["tokenPrices"] {
-    return this.model.tokenPrices;
+    return (
+      this.model.tokenPrices ??
+      this.capabilities?.tokenPrices ??
+      lookupModelCatalogEntry(this.selection.adapter, this.selection.model)?.pricing
+    );
   }
   constructor(
     private readonly model: Model,
@@ -125,8 +131,9 @@ export class CapabilityValidatedModel implements Model {
       };
   }
   get limits(): ModelLimits | undefined {
-    const limits: { contextWindowTokens?: number; maxOutputTokens?: number } = {};
-    for (const key of ["contextWindowTokens", "maxOutputTokens"] as const) {
+    const limits: Partial<Record<keyof ModelLimits, number>> = {};
+    const builtin = lookupModelCatalogEntry(this.selection.adapter, this.selection.model);
+    for (const key of ["contextWindowTokens", "maxInputTokens", "maxOutputTokens"] as const) {
       const declarations = [
         this.model.limits?.[key],
         this.selection.capabilities?.fields?.[key],
@@ -139,6 +146,20 @@ export class CapabilityValidatedModel implements Model {
         capability?.status === "known" && typeof capability.value === "number" ? [capability.value] : [],
       );
       const values = [...declarations, ...resolved].filter((value): value is number => typeof value === "number");
+      if (builtin && key !== "maxInputTokens") {
+        const source = this.capabilities?.layers?.model[key]?.source;
+        if (
+          (source === undefined || source === "builtin") &&
+          this.model.limits?.[key] === undefined &&
+          this.selection.capabilities?.fields?.[key] === undefined
+        ) {
+          values.push(
+            key === "maxOutputTokens"
+              ? (builtin.defaultOutputTokens ?? builtin.maxOutputTokens)
+              : builtin.contextWindowTokens,
+          );
+        }
+      }
       if (values.length > 0) limits[key] = Math.min(...values);
     }
     return Object.keys(limits).length === 0 ? undefined : limits;
@@ -185,17 +206,15 @@ export class CapabilityValidatedModel implements Model {
       ...configuredParameters
     } = this.selection.options;
     const parameters: Record<string, unknown> = configuredParameters;
-    if (
-      parameters.maxTokens === undefined &&
-      parameters.maxOutputTokens === undefined &&
-      this.selection.limits?.maxOutputTokens !== undefined
-    ) {
+    const messages = this.selection.adapter === "anthropic-messages" || this.selection.adapter === "deepseek-messages";
+    const reservation = this.selection.limits?.maxOutputTokens ?? (messages ? DEFAULT_MESSAGES_MAX_TOKENS : undefined);
+    if (parameters.maxTokens === undefined && parameters.maxOutputTokens === undefined && reservation !== undefined) {
       const key = ["deepseek-chat", "deepseek-messages", "kimi-chat", "zhipu-chat", "anthropic-messages"].includes(
         this.selection.adapter,
       )
         ? "maxTokens"
         : "maxOutputTokens";
-      parameters[key] = this.selection.limits.maxOutputTokens;
+      parameters[key] = reservation;
     }
     this.validate(request, capabilities, {
       ...this.options,
@@ -252,6 +271,21 @@ export class CapabilityValidatedModel implements Model {
     capabilities: ModelCapabilities,
     options: ModelRequestValidationOptions,
   ): ModelRequestValidationResult {
+    const fields = capabilities.fields;
+    if (
+      options.estimatedInputTokens === undefined &&
+      (fields?.maxInputTokens?.status === "known" || fields?.contextWindowTokens?.status === "known")
+    ) {
+      // Use the Context byte heuristic for text and tool definitions. Media encodings are not text tokens.
+      let bytes = request.tools.length ? Buffer.byteLength(JSON.stringify(request.tools)) : 0;
+      for (const message of request.messages) {
+        const content = message.content.filter(
+          (part) => part.type !== "image" && part.type !== "audio" && part.type !== "file",
+        );
+        bytes += Buffer.byteLength(JSON.stringify({ ...message, content }));
+      }
+      options = { ...options, estimatedInputTokens: Math.ceil(bytes / 4) };
+    }
     const validation = validateModelRequest(request, capabilities, options);
     this.validation = validation;
     if (validation.status === "invalid") throw new ModelRequestValidationError(validation);

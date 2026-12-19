@@ -11,6 +11,8 @@ export interface ContextBudget {
     // (undocumented)
     readonly contextWindowTokens?: number;
     // (undocumented)
+    readonly maxInputTokens?: number;
+    // (undocumented)
     readonly outputReserveTokens?: number;
     // (undocumented)
     readonly safetyMarginTokens?: number;

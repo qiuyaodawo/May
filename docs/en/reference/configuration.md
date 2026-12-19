@@ -246,7 +246,7 @@ protocol-level option validation. The resolution order is:
 
 1. A model profile's explicit `capabilities` override.
 2. The provider's model endpoint, described below.
-3. May's built-in model catalog, maintained from vendor documentation.
+3. May's built-in catalog for limits, vision and tools. Reasoning effort has no built-in fallback.
 4. `unknown` when no reliable source describes the model.
 
 Every built-in adapter queries its model endpoint at the configured `baseURL`,
@@ -260,11 +260,11 @@ or at the adapter's default service address when `baseURL` is unset:
 
 Model lists are matched as `models[]` entries by `slug` (CLIProxyAPI's Codex
 catalog) or `data[]` entries by `id`. May reads reasoning efforts from the
-matching entry's `supported_reasoning_levels`, `reasoning_levels`, or
-`effort.supported_levels`, with the default from `default_reasoning_level` or
-`effort.default_level`. A Gemini model with `thinking: false` reports reasoning
-effort as unsupported. A `404` response or an entry without these fields leaves
-the capability to the next source.
+matching entry's `supported_reasoning_levels`, `reasoning_levels`,
+`effort.supported_levels` or OpenRouter's `reasoning.supported_efforts`.
+Default fields are `default_reasoning_level`, `effort.default_level` and
+`reasoning.default_effort`. An explicit `thinking: false` or `reasoning: false`
+marks reasoning effort as unsupported.
 
 Many model endpoints only identify models. Capability
 snapshots include redacted discovery diagnostics and a bounded cache with
@@ -365,6 +365,21 @@ Context compaction checks its own capability and input support. Verification
 records state `request-accepted`, `response-validated`, or `failed`, with media
 counts, source forms and observed byte ranges, without storing content.
 
+### Catalog metadata
+
+MaybeCode resolves the selected built-in model before creating its initial Context budget and when switching profiles. An explicit `contextBudget` takes priority. The first lookup may wait up to 10 seconds per endpoint. A failed lookup leaves local declarations and built-in defaults available. Refreshing a catalog updates subsequent checks and price estimates. It leaves the active Context budget unchanged.
+
+| Catalog data                                                                                                      | How May uses it                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context_window`, `context_length`, `max_input_tokens`, `max_output_tokens`, `top_provider.max_completion_tokens` | `contextWindowTokens`, `maxInputTokens` and `maxOutputTokens` bound the Context budget and compaction trigger. Gemini's `inputTokenLimit` and `outputTokenLimit` are separate limits.                                                                                                                                      |
+| `input_modalities`, `output_modalities`, `modalities`, `architecture`                                             | `inputModalities` and `outputModalities` retain the catalog names. Individual `input.*` and `output.*` flags also account for adapter and connection restrictions. PDF-only file support limits the MIME type to `application/pdf`.                                                                                        |
+| `tool_call`, `supported_parameters`                                                                               | An explicit tool flag takes priority. The list can establish support for `tools`, JSON via `response_format` and JSON Schema via `structured_outputs`. A JSON format alone gives no strict schema guarantee. `supportedParameters` is informational and may be incomplete. Only `parameters` supplies a validation schema. |
+| `reasoning`                                                                                                       | `reasoning.mandatory`, `reasoning.defaultEnabled`, `reasoning.persistent` and `reasoning.supportsMaxTokens` record explicit flags. Preflight rejects attempts to disable mandatory reasoning or set an explicitly unsupported reasoning budget.                                                                            |
+| `service_tiers`, `native_endpoints`, `api_capabilities`                                                           | `serviceTiers`, `nativeEndpoints` and `nativeProtocols` expose IDs, paths and protocol names. May keeps the configured adapter and service settings.                                                                                                                                                                       |
+| `pricing`                                                                                                         | `ModelCapabilities.tokenPrices` holds catalog estimates. The Web UI shows base rates. See [run budgets](../guides/run-budgets.md) for precedence and thresholds.                                                                                                                                                           |
+
+Set `models.<profile>.capabilities.fields.maxInputTokens` for a separate prompt ceiling. The prompt must fit both this ceiling and the space left after reserving output in a shared window. When only an input ceiling is known, the output reservation does not reduce it. If a catalog output ceiling spans the entire window and the profile requests no output limit, MaybeCode keeps the window available for input. Messages preflight checks the default 4096 output tokens when no limit is set. Without a host estimate, the provider wrapper estimates text and tool definitions at four UTF-8 bytes per token, excluding media payloads. This estimate can differ from the provider's count.
+
 ### Request and response validation
 
 `Model.preflight` exposes request validation to May and model wrappers before
@@ -381,12 +396,21 @@ budget and attempt accounting preserve physical completion and actual usage;
 retry wrappers do not retry these completed responses. Validation messages
 contain fixed descriptions and exclude response content.
 
-### Built-in reasoning catalog
+### Reasoning effort discovery
 
-The built-in reasoning catalog is maintained in
-[`packages/providers/src/capabilities.ts`](../../../packages/providers/src/capabilities.ts).
-Use explicit capability overrides or endpoint discovery for a model absent from
-that catalog. Confirm the selected options against the account's supported model API.
+May matches the configured model ID exactly and keeps the model picker limited
+to configured profiles. When the native lookup returns 404 or 405, misses the
+model, lacks window, output or input modality data, or has no usable effort list, May tries a same-origin Bearer request to
+`/v1/models?client_version=may` for a configured gateway. The path keeps the
+gateway prefix. For example, `/team/v1beta` maps to `/team/v1/models`. May skips
+duplicate requests, refuses redirects and stops on explicit lack of support,
+authentication failures, rate limits and server errors. Fallback metadata fills gaps in the native result. Generation still uses the selected adapter.
+
+Matching URLs and request headers share one catalog for five minutes by default.
+Changing credentials isolates the cache. Without a reliable list, effort stays
+`unknown`, including offline. To keep offline switching, set
+`models.<profile>.capabilities.reasoning` as shown above. Verify that the selected
+generation protocol accepts the advertised values.
 
 ### Thinking objects
 

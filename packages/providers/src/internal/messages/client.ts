@@ -1,5 +1,6 @@
 import { executeRecordedRequest, omitUndefined, requestEndpoint } from "@sortedyuan/may/core";
 import type { Message, ModelEvent, ModelRequest, ModelStreamOptions } from "@sortedyuan/may/core";
+import { DEFAULT_MESSAGES_MAX_TOKENS } from "../../options.js";
 import { normalizeBaseURL, parseProviderHttpError } from "../../http.js";
 import { compileCachePolicy, type CachePolicy } from "../../cache-policy.js";
 import { toAnthropicRequestParts, toAnthropicThinking, toAnthropicTools } from "./convert.js";
@@ -64,7 +65,7 @@ export class MessagesClient {
       throw new TypeError("model must not be empty");
     }
 
-    const maxTokens = options.maxTokens ?? 4096;
+    const maxTokens = options.maxTokens ?? DEFAULT_MESSAGES_MAX_TOKENS;
     if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) {
       throw new RangeError("maxTokens must be a positive safe integer");
     }

@@ -545,3 +545,26 @@ function assistantToolMessage(id) {
 function byteLength(value) {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
+
+test("input ceilings cap the prompt independently of the combined window", async () => {
+  for (const [window, input, expected] of [
+    [undefined, 800, 725],
+    [1000, 800, 725],
+    [1000, 950, 825],
+  ]) {
+    const managed = new InMemoryContextFactory().create({
+      messages: [],
+      budget: {
+        contextWindowTokens: window,
+        maxInputTokens: input,
+        outputReserveTokens: 100,
+        toolReserveTokens: 50,
+        safetyMarginTokens: 25,
+        compactTriggerRatio: 0.9,
+      },
+    });
+    const report = await managed.controller.inspect();
+    assert.equal(report.inputBudgetTokens, expected);
+    assert.equal(report.compactTriggerTokens, Math.min((window ?? input) * 0.9, expected));
+  }
+});

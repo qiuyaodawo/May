@@ -3,6 +3,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { assistantMessage, temporaryDirectory } from "./fixtures/application.mjs";
 
+import { createModelCapabilityResolver } from "@sortedyuan/providers";
 import { MayConfigWriteError } from "@sortedyuan/config";
 import { InMemoryContextFactory } from "@sortedyuan/may/context";
 
@@ -163,6 +164,15 @@ test("switches supported reasoning effort without duplicating model profiles", a
   const app = await openConfiguredMaybeCode(
     { git: false, workspace: directory, dataDirectory: join(directory, "data"), autoResume: false },
     {
+      capabilityResolver: createModelCapabilityResolver({
+        async fetch() {
+          return Response.json({
+            data: [
+              { id: "deepseek-v4-pro", effort: { supported_levels: ["low", "high", "max"], default_level: "high" } },
+            ],
+          });
+        },
+      }),
       async loadConfig() {
         return {
           path: join(directory, "config.json"),
@@ -202,7 +212,7 @@ test("switches supported reasoning effort without duplicating model profiles", a
   const changed = await executeMaybeCodeSlashCommand("/effort m", app);
   assert.equal(changed.type, "effort.changed");
   assert.equal(changed.state.effectiveEffort, "max");
-  assert.equal(changed.state.source, "builtin");
+  assert.equal(changed.state.source, "provider");
   assert.equal(app.sessionId, sessionId);
 
   const restored = await executeMaybeCodeSlashCommand("/effort default", app);
@@ -371,6 +381,7 @@ async function openWithCapturedOpenAIContext(t, apps) {
       },
     },
     {
+      capabilityResolver: createModelCapabilityResolver({ discoveries: [] }),
       async loadConfig() {
         return {
           path: join(directory, "config.json"),
@@ -399,3 +410,54 @@ async function openWithCapturedOpenAIContext(t, apps) {
     strategyNames: contextOptions.autoCompactionStrategies.map((strategy) => strategy.name),
   };
 }
+
+test("uses catalog limits before the first Context and after switching configured profiles", async (t) => {
+  const directory = await temporaryDirectory(t);
+  let catalogs = 0;
+  const app = await openConfiguredMaybeCode(
+    { git: false, workspace: directory, dataDirectory: join(directory, "data"), autoResume: false },
+    {
+      capabilityResolver: createModelCapabilityResolver({
+        async fetch() {
+          catalogs++;
+          return Response.json({
+            data: [
+              { id: "first", context_window: 10000, max_input_tokens: 7000, max_output_tokens: 2000 },
+              { id: "second", context_length: 32000, top_provider: { max_completion_tokens: 4096 } },
+              { id: "full", context_length: 32000, max_output_tokens: 32000 },
+              { id: "extra", context_length: 128000 },
+            ],
+          });
+        },
+      }),
+      async loadConfig() {
+        return {
+          path: join(directory, "config.json"),
+          providers: { gateway: { adapter: "openai-responses", apiKey: "test", baseURL: "https://gateway.test/v1" } },
+          models: {
+            full: { provider: "gateway", model: "full" },
+            first: { provider: "gateway", model: "first" },
+            second: { provider: "gateway", model: "second" },
+          },
+          defaultModel: "first",
+        };
+      },
+    },
+  );
+  t.after(() => app.close());
+  const first = await app.inspectContext();
+  assert.equal(first.contextWindowTokens, 10000);
+  assert.equal(first.inputBudgetTokens, 7000);
+  assert.equal(first.compactTriggerTokens, 7000);
+  assert.equal(first.reservedTokens, 2000);
+  assert.equal((await app.models.listModels()).length, 3);
+  await app.models.switchModel("second");
+  const second = await app.inspectContext();
+  assert.equal(second.contextWindowTokens, 32000);
+  assert.equal(second.inputBudgetTokens, 27904);
+  await app.models.switchModel("full");
+  const full = await app.inspectContext();
+  assert.equal(full.inputBudgetTokens, 32000);
+  assert.equal(full.compactTriggerTokens, 28800);
+  assert.equal(catalogs, 1);
+});

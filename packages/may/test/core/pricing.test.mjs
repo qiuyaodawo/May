@@ -237,3 +237,22 @@ test("a pricing exception retains known tokens and marks the cost incomplete", (
   assert.equal(meter.snapshot().costComplete, false);
   assert.equal(meter.snapshot().latestCost, undefined);
 });
+
+test("uses inclusive whole-prompt tiers, keeps cached reads separate and validates overrides", () => {
+  const base = { inputUsdPerMillion: 2, outputUsdPerMillion: 4 };
+  const tier = { minInputTokens: 100, inputUsdPerMillion: 8, outputUsdPerMillion: 12, cachedReadUsdPerMillion: 1 };
+  const prices = { ...base, tiers: [tier] };
+  assert.equal(priceUsage({ inputTokens: 99, outputTokens: 1 }, prices).amount, 202 / 1e6);
+  assert.equal(
+    priceUsage(
+      { inputTokens: 100, outputTokens: 1, cachedReadTokens: 10, tokenRelations: { cachedRead: "input" } },
+      prices,
+    ).amount,
+    742 / 1e6,
+  );
+  assert.throws(() => resolveRunBudget({ tokenPrices: prices }, { tokenPrices: base }), /cannot override/);
+  assert.throws(() => priceUsage(undefined, { ...base, tiers: [tier, tier] }), /increasing/);
+  const budget = resolveRunBudget({ tokenPrices: prices });
+  tier.inputUsdPerMillion = 99;
+  assert.equal(budget.tokenPrices.tiers[0].inputUsdPerMillion, 8);
+});

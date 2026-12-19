@@ -33,8 +33,8 @@
     },
     {
       "heading": "Model capabilities",
-      "en": "eb1d02cbcd63f7e435dc1afc4143ff7d3b83c5351c3392e668c819e02e46c3ee",
-      "zh": "e7d408d9e2e13103597a122ba6afb79ddf16b9e6a3433b5390de31597f196a0f"
+      "en": "1b0cccb40eb6c535d513eeb0f1e48f0f5cdfa31b4596af1bbad7159937de8d7e",
+      "zh": "58d8fdcefd7a11a1952108eb38adb4cde7ea49ef5d70affee382d7928b007a1c"
     },
     {
       "heading": "Capability field declarations",
@@ -42,14 +42,19 @@
       "zh": "2ce8bbb73a76468de7418764f8289f76a67270cf98acd5327a8e3821d874f474"
     },
     {
+      "heading": "Catalog metadata",
+      "en": "2f73fb61ffe0df77410e103aefef71283ebf1cfe8c59bc15be9d35a3ace65230",
+      "zh": "35164bde9b7a0331e9674023442a7d2d3156e42bb3950bcdd2cbff9173908af0"
+    },
+    {
       "heading": "Request and response validation",
       "en": "657a5a62c76b1e0446563b58f5e2702f3e95b4beafef5f9af982e67694fd43b5",
       "zh": "23063b68a272fd53e248de80c6e885766a930a28b8b556eb33092aa6b8131ed9"
     },
     {
-      "heading": "Built-in reasoning catalog",
-      "en": "bb33c83e1717afe3d5e2c073b0fba4b8922fa6478b2a6e3f2b920e754564cff2",
-      "zh": "5597bd5c78373a0d66a3ff19b6b015e94aad98700a8e93069c299631c50abd9d"
+      "heading": "Reasoning effort discovery",
+      "en": "f588db76305b02e1f0ea865a67425dabc5fd5a6706428feb26371cd12294f08c",
+      "zh": "8695c6f20dfb62489f82b24f135a6da527e9a83a5ab3b5e2246fcfef4bda15f5"
     },
     {
       "heading": "Thinking objects",

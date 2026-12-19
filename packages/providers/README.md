@@ -29,15 +29,17 @@ model limits and optional capabilities such as OpenAI Responses compaction.
 
 `createModelCapabilityResolver()` resolves model capability fields and reasoning efforts in
 this order: explicit model-profile metadata, enhanced provider discovery,
-May's vendor-documented built-in catalog, then `unknown`. Its default provider
+the built-in catalog for limits, vision and tools, then `unknown`. Effort discovery skips the built-in catalog. Its default provider
 discovery queries the model endpoint of every built-in adapter at its configured
 or default base URL, with that adapter's authentication. It reads reasoning
 levels from `models[]` entries matched by `slug` (CLIProxyAPI's Codex response),
 `data[]` entries matched by `id`, or a single Gemini model resource. Entries
 without `supported_reasoning_levels`, `reasoning_levels` or
-`effort.supported_levels` leave the capability to the next source. See
+`effort.supported_levels` can also provide OpenRouter’s `reasoning.supported_efforts` and `reasoning.default_effort`. Missing effort, window, output or input modality metadata can trigger a same-origin Bearer lookup at the gateway’s `/v1/models` endpoint. May matches model IDs exactly. See
 [Model capabilities](../../docs/en/reference/configuration.md#model-capabilities)
 for the requests per adapter.
+
+The resolver reads input and output modalities, tool and structured output support, token limits, reasoning flags, service tiers, native protocols and supported parameters. Inspect `layers.model` for model declarations and `fields` for effective capabilities. `supportedParameters` may be incomplete. The `parameters` validation schema still comes from explicit declarations or custom discovery.
 
 ```ts
 import { createModelCapabilityResolver } from "@sortedyuan/providers";
@@ -82,7 +84,7 @@ reconfigure an existing Context controller's budget.
 
 `resolve(selection, { fields, refresh: true })` supports targeted queries and
 explicit refresh. Caches have a five-minute TTL and a 128-entry limit by
-default, with concurrent identical queries shared. Changing connection
+default. Model-list requests with matching URLs and request headers share cached catalogs and in-flight requests across profiles. Changing connection
 configuration, including credentials, changes its opaque hashed identity.
 `invalidate(selection)` and `invalidate()` expire cached records. Discovery
 failures appear in redacted `diagnostics` and are retried on the next query.
@@ -110,7 +112,7 @@ parameter combinations and structured output. Hosts supply
 `estimatedInputTokens` and `mediaMetadata` for external token estimates,
 attachment sizes and MIME types. Base64 bytes are measured locally; unavailable
 external metadata stays unknown. Non-empty provider parameters require a known
-`parameters` scope in strict workflows. Context limits compare estimated input
+`parameters` scope in strict workflows. The wrapper estimates serialized text and tools at four UTF-8 bytes per token when no estimate is supplied. It excludes media payloads. The separate `maxInputTokens` ceiling applies to input alone. Context limits compare estimated input
 tokens plus the requested output token reservation; missing estimates or
 reservations stay unknown. Native Context compaction uses the same input
 validation and checks `contextCompaction` before execution.
@@ -146,9 +148,7 @@ A model profile may override the provider's default adapter.
 `lookupModelCatalogEntry(providerId, modelId)` and
 `resolveModelPricing(providerId, modelId)` read a snapshot of six provider
 families. The built-in model registry fills missing limits from this catalog.
-May uses the snapshot's token prices as an estimate when the host has supplied
-neither pricing nor an authoritative provider cost. Set `options.tokenPrices`
-on a model profile or provider connection to supply different rates.
+After discovery, `ModelCapabilities.tokenPrices` exposes the catalog quote in USD per million tokens. Model estimates use explicit `options.tokenPrices` first, then the discovered quote, then built-in prices. See [run budgets](../../docs/en/guides/run-budgets.md) for cache prices, long prompts, host overrides and provider-reported costs.
 
 `withModelRetry()` retries ordinary API failures within `maxAttempts`.
 Network outage errors use `maxNetworkOutageMs` (default 30 seconds) and

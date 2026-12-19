@@ -169,7 +169,7 @@ test("DeepSeek bindings share catalog limits and support relay base URLs", async
     const selected = selection(adapter, {}, "https://relay.example/custom/");
     const caps = await resolver.resolve(selected);
     assert.equal(caps.fields.contextWindowTokens.value, 1048576);
-    assert.equal(caps.reasoningEffort.defaultEffort, "high");
+    assert.equal(caps.reasoningEffort.status, "unknown");
     assert.equal(caps.fields.contextCompaction.status, "unsupported");
     assert.throws(() => selection(adapter, { webSearch: false }));
     if (adapter === "deepseek-chat") continue;

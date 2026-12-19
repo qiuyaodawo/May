@@ -609,6 +609,8 @@ export interface ModelCapabilities {
     // (undocumented)
     readonly reasoningEffort: ReasoningEffortCapabilities;
     // (undocumented)
+    readonly tokenPrices?: TokenPrices;
+    // (undocumented)
     readonly version?: string;
 }
 

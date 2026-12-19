@@ -183,12 +183,24 @@ export function resolveDefaultModelPersistence(
 }
 
 export function createContextBudget(model: Model, selection: SelectedMaybeCodeModel): ContextBudget | undefined {
-  const contextWindowTokens = model.limits?.contextWindowTokens ?? selection.limits?.contextWindowTokens;
-  const outputReserveTokens = model.limits?.maxOutputTokens ?? selection.limits?.maxOutputTokens;
-  if (contextWindowTokens === undefined && outputReserveTokens === undefined) {
+  const limits = model.limits;
+  const contextWindowTokens = limits?.contextWindowTokens ?? selection.limits?.contextWindowTokens;
+  const maxInputTokens = limits?.maxInputTokens ?? selection.limits?.maxInputTokens;
+  const output = limits?.maxOutputTokens ?? selection.limits?.maxOutputTokens;
+  // A catalog ceiling that spans the entire window is not a requested output reservation.
+  const requested =
+    selection.options.maxTokens ?? selection.options.maxOutputTokens ?? selection.limits?.maxOutputTokens;
+  const outputReserveTokens =
+    requested === undefined &&
+    contextWindowTokens !== undefined &&
+    output !== undefined &&
+    output >= contextWindowTokens
+      ? undefined
+      : output;
+  if (contextWindowTokens === undefined && maxInputTokens === undefined && outputReserveTokens === undefined) {
     return undefined;
   }
-  return omitUndefined({ contextWindowTokens, outputReserveTokens });
+  return omitUndefined({ contextWindowTokens, maxInputTokens, outputReserveTokens });
 }
 
 export async function resolveWorkspace(workspace: string): Promise<string> {

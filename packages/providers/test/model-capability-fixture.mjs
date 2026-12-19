@@ -22,6 +22,7 @@ export async function startService(t) {
           models: [
             {
               slug: "local-echo",
+              pricing: state.pricing,
               supported_reasoning_levels: state.efforts,
               default_reasoning_level: state.efforts[0],
             },

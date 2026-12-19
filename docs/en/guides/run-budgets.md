@@ -56,6 +56,10 @@ For cost limits, set `maxCostUsd` and explicit `pricing` or legacy `tokenPrices`
 May never guesses rates. Rates are finite non-negative numbers; per-run overrides
 cannot change configured prices. Model switching retains the host's rates.
 
+For estimates, built-in provider models prefer explicit `options.tokenPrices` over catalog rates and use built-in prices as a fallback. Host prices take priority over model estimates. May uses a provider-reported cost when available. A discovered price alone cannot authorize a `maxCostUsd` limit.
+
+May interprets OpenRouter-style `pricing.prompt`, `completion`, `input_cache_read` and `input_cache_write` as USD per token and converts them to USD per million. It skips quotes with incompatible units or currencies and requires both input and output rates. For `pricing.overrides`, `priceUsage` applies the highest `min_prompt_tokens` threshold reached by `usage.inputTokens` to the whole request. The TypeScript `TokenPrices.tiers` array uses increasing, inclusive `minInputTokens` thresholds. Pass the original prices to `priceUsage` to preserve these tiers. A call to `resolvePriceSchedule` without usage returns the base rates.
+
 `pricing` adds an identifiable, versioned price schedule:
 
 ```ts

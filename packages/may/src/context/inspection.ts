@@ -4,6 +4,7 @@ import { utf8Bytes } from "../internal/utf8-bytes.js";
 /** @experimental */
 export interface ContextBudget {
   readonly contextWindowTokens?: number;
+  readonly maxInputTokens?: number;
   readonly outputReserveTokens?: number;
   readonly toolReserveTokens?: number;
   readonly safetyMarginTokens?: number;
@@ -71,10 +72,7 @@ export function inspectContextSnapshot(
     measurementDetails.measuredInputTokens === undefined
       ? estimatedTokens
       : measurementDetails.measuredInputTokens + measurementDetails.estimatedTailTokens;
-  const budgetDetails =
-    budget?.contextWindowTokens === undefined
-      ? {}
-      : createBudgetInspection(budget, budget.contextWindowTokens, effectiveTokens);
+  const budgetDetails = budget ? createBudgetInspection(budget, effectiveTokens) : {};
   return {
     instructionsBytes,
     messageBytes,
@@ -112,7 +110,6 @@ function inspectMeasurement(
 
 function createBudgetInspection(
   budget: ContextBudget,
-  contextWindowTokens: number,
   effectiveTokens: number,
 ): Pick<
   ContextInspection,
@@ -125,9 +122,14 @@ function createBudgetInspection(
   | "compactTriggerTokens"
   | "shouldCompact"
 > {
-  const reservedTokens =
-    (budget.outputReserveTokens ?? 0) + (budget.toolReserveTokens ?? 0) + (budget.safetyMarginTokens ?? 0);
-  const inputBudgetTokens = Math.max(0, contextWindowTokens - reservedTokens);
+  const contextWindowTokens = budget.contextWindowTokens ?? budget.maxInputTokens;
+  if (contextWindowTokens === undefined) return {};
+  const overhead = (budget.toolReserveTokens ?? 0) + (budget.safetyMarginTokens ?? 0);
+  const reservedTokens = (budget.contextWindowTokens === undefined ? 0 : (budget.outputReserveTokens ?? 0)) + overhead;
+  const inputBudgetTokens = Math.max(
+    0,
+    Math.min(contextWindowTokens - reservedTokens, (budget.maxInputTokens ?? Infinity) - overhead),
+  );
   const triggerTokens =
     budget.compactTriggerRatio === undefined
       ? undefined
@@ -150,6 +152,7 @@ function createBudgetInspection(
 
 export function validateBudget(budget: ContextBudget): ContextBudget {
   validateOptionalInteger(budget.contextWindowTokens, "contextWindowTokens", 1);
+  validateOptionalInteger(budget.maxInputTokens, "maxInputTokens", 1);
   validateOptionalInteger(budget.outputReserveTokens, "outputReserveTokens", 0);
   validateOptionalInteger(budget.toolReserveTokens, "toolReserveTokens", 0);
   validateOptionalInteger(budget.safetyMarginTokens, "safetyMarginTokens", 0);

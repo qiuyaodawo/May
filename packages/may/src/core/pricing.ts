@@ -5,6 +5,8 @@ import { resolveUsageTotals } from "./usage-totals.js";
 
 /** @experimental */
 export interface TokenPrices {
+  /** Whole-request USD rates at inclusive prompt length thresholds, in increasing order. */
+  readonly tiers?: readonly (Omit<TokenPrices, "tiers"> & { readonly minInputTokens: number })[];
   readonly inputUsdPerMillion: number;
   readonly outputUsdPerMillion: number;
   readonly cachedReadUsdPerMillion?: number;
@@ -57,6 +59,19 @@ export function validateTokenPrices(prices: TokenPrices): void {
     "reasoningUsdPerMillion",
   ];
   for (const [key, value] of Object.entries(prices)) {
+    if (key === "tiers") {
+      if (!Array.isArray(value)) throw new TypeError("tokenPrices.tiers must be an array");
+      let last = 0;
+      for (const tier of prices.tiers ?? []) {
+        object(tier, "tokenPrices.tiers");
+        const { minInputTokens, ...rates } = tier;
+        if ("tiers" in rates || !Number.isSafeInteger(minInputTokens) || minInputTokens <= last)
+          throw new RangeError("Token price thresholds must be positive and strictly increasing");
+        last = minInputTokens;
+        validateTokenPrices(rates);
+      }
+      continue;
+    }
     if (!fields.includes(key)) throw new TypeError(`Unknown tokenPrices field: ${key}`);
     nonnegative(value, `tokenPrices.${key}`);
   }
@@ -135,8 +150,16 @@ export function resolvePriceSchedule(
 
 /** @experimental */
 export function priceUsage(usage?: Usage, prices?: TokenPriceSchedule | TokenPrices, pricer?: UsagePricer): UsageCost {
-  const schedule = resolvePriceSchedule(prices);
   if (usage !== undefined) resolveUsageTotals(usage);
+  let schedule = resolvePriceSchedule(prices);
+  if (prices && "inputUsdPerMillion" in prices && prices.tiers && usage?.inputTokens !== undefined) {
+    const promptTokens = usage.inputTokens;
+    const tier = [...prices.tiers].reverse().find((rate) => promptTokens >= rate.minInputTokens);
+    if (tier) {
+      const { minInputTokens: _threshold, ...rates } = tier;
+      schedule = resolvePriceSchedule(rates);
+    }
+  }
   const result = pricer === undefined ? calculateUsageCost(usage, schedule) : pricer(usage, schedule);
   object(result, "usage cost");
   return validateUsageCost(

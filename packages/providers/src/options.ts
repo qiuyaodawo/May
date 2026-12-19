@@ -3,6 +3,8 @@ import { omitUndefined, type Model, type ModelLimits } from "@sortedyuan/may/cor
 import { ProviderConfigurationError } from "./errors.js";
 import type { ProviderModelSelection } from "./types.js";
 
+export const DEFAULT_MESSAGES_MAX_TOKENS = 4096;
+
 export function providerField(selection: ProviderModelSelection, name: string): string {
   return `providers.${selection.provider}.${name}`;
 }
@@ -93,6 +95,7 @@ function mergeLimits(limits: ModelLimits | undefined, maxOutputTokens: number | 
   const effectiveOutputTokens = maxOutputTokens ?? limits?.maxOutputTokens;
   return omitUndefined({
     contextWindowTokens: limits?.contextWindowTokens,
+    maxInputTokens: limits?.maxInputTokens,
     maxOutputTokens: effectiveOutputTokens,
   });
 }

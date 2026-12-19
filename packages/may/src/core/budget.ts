@@ -101,7 +101,8 @@ export function resolveRunBudget(defaults?: RunBudget, override?: RunBudget): Re
   if (
     defaultPrices !== undefined &&
     overridePrices !== undefined &&
-    priceFingerprint(defaultPrices) !== priceFingerprint(overridePrices)
+    (priceFingerprint(defaultPrices) !== priceFingerprint(overridePrices) ||
+      JSON.stringify(defaults?.tokenPrices?.tiers) !== JSON.stringify(override?.tokenPrices?.tiers))
   )
     throw new Error("Per-run pricing cannot override agent prices");
   if (
@@ -122,7 +123,13 @@ export function resolveRunBudget(defaults?: RunBudget, override?: RunBudget): Re
   const schedule = resolvePriceSchedule(result.pricing ?? result.tokenPrices);
   if (result.maxCostUsd !== undefined && schedule !== undefined && schedule.currency !== "USD")
     throw new Error("maxCostUsd requires USD pricing");
-  if (result.tokenPrices) result.tokenPrices = Object.freeze({ ...result.tokenPrices });
+  if (result.tokenPrices) {
+    const tiers = result.tokenPrices.tiers;
+    result.tokenPrices = Object.freeze({
+      ...result.tokenPrices,
+      ...(tiers ? { tiers: Object.freeze(tiers.map((tier) => Object.freeze({ ...tier }))) } : {}),
+    });
+  }
   if (result.pricing) result.pricing = resolvePriceSchedule(result.pricing) as TokenPriceSchedule;
   return Object.freeze(result);
 }

@@ -35,7 +35,7 @@ export function declaredLimit(
   selection: ProviderModelSelection,
   field: ModelCapabilityKey,
 ): CapabilityValue | undefined {
-  if (field !== "contextWindowTokens" && field !== "maxOutputTokens") return undefined;
+  if (field !== "maxInputTokens" && field !== "contextWindowTokens" && field !== "maxOutputTokens") return undefined;
   const value = selection.limits?.[field];
   return value === undefined ? undefined : known(value, "user");
 }

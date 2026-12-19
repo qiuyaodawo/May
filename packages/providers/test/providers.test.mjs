@@ -243,7 +243,7 @@ test("selects provider models once for all consuming applications", () => {
   });
 });
 
-test("resolves model capabilities by explicit, provider, builtin, then unknown priority", async () => {
+test("resolves model capabilities by explicit, provider, then unknown priority", async () => {
   let requests = 0;
   const resolver = createModelCapabilityResolver({
     async fetch(url, init) {
@@ -294,10 +294,8 @@ test("resolves model capabilities by explicit, provider, builtin, then unknown p
 
   const offline = createModelCapabilityResolver({ discoveries: [] });
   assert.deepEqual((await offline.resolve(modelSelection("deepseek-chat", "deepseek-v4-pro"))).reasoningEffort, {
-    status: "known",
-    source: "builtin",
-    efforts: ["low", "high", "max"],
-    defaultEffort: "high",
+    status: "unknown",
+    source: "unknown",
   });
   assert.deepEqual((await offline.resolve(modelSelection("deepseek-chat", "unlisted-model"))).reasoningEffort, {
     status: "unknown",
@@ -419,8 +417,10 @@ test("discovers reasoning levels through each adapter's model endpoint and authe
       ["https://api.deepseek.com/models?client_version=may", { Authorization: "Bearer key" }],
       ["https://open.bigmodel.cn/api/paas/v4/models?client_version=may", { Authorization: "Bearer key" }],
       ["https://gateway.test/v1/models?limit=1000", { "anthropic-version": "2024-01-01", "x-api-key": "key" }],
+      ["https://gateway.test/v1/models?client_version=may", { Authorization: "Bearer key" }],
       ["https://gemini.test/v1beta/models/gemini-test", { "x-goog-api-key": "key" }],
       ["https://gemini.test/v1beta/models/missing", { "x-goog-api-key": "key" }],
+      ["https://gemini.test/v1/models?client_version=may", { Authorization: "Bearer key" }],
     ],
   );
 });

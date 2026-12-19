@@ -676,6 +676,8 @@ export interface ModelLimits {
     // (undocumented)
     readonly contextWindowTokens?: number;
     // (undocumented)
+    readonly maxInputTokens?: number;
+    // (undocumented)
     readonly maxOutputTokens?: number;
 }
 
@@ -1188,6 +1190,9 @@ export interface TokenPrices {
     readonly outputUsdPerMillion: number;
     // (undocumented)
     readonly reasoningUsdPerMillion?: number;
+    readonly tiers?: readonly (Omit<TokenPrices, "tiers"> & {
+        readonly minInputTokens: number;
+    })[];
 }
 
 // @public (undocumented)

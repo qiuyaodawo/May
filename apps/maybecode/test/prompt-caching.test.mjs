@@ -4,7 +4,7 @@ import test from "node:test";
 import { createBuiltinProviderModel } from "@sortedyuan/providers";
 import { selectMaybeCodeModel } from "../dist/model.js";
 
-test("MaybeCode Anthropic caching defaults respect provider and model configuration", () => {
+test("MaybeCode Anthropic caching defaults respect provider and model configuration", async () => {
   for (const [providerCaching, modelCaching, expected] of [
     [undefined, undefined, { ttl: "5m", cacheInstructions: true }],
     [false, undefined, false],
@@ -32,13 +32,24 @@ test("MaybeCode Anthropic caching defaults respect provider and model configurat
     };
     const selection = selectMaybeCodeModel(config);
     assert.deepEqual(selection.options.promptCaching, expected);
-    const body = createBuiltinProviderModel(selection).model.createRequest({
+    let body;
+    const model = createBuiltinProviderModel(selection, {
+      async fetch(url, init) {
+        if (!url.endsWith("/v1/messages")) return Response.json({ data: [] });
+        body = JSON.parse(init.body);
+        throw new Error("request body captured");
+      },
+    });
+    const request = {
       messages: [
         { role: "system", content: [{ type: "text", text: "Instructions" }] },
         { role: "user", content: [{ type: "text", text: "Hello" }] },
       ],
       tools: [],
-    });
+    };
+    await assert.rejects(async () => {
+      for await (const event of model.stream(request, { signal: new AbortController().signal })) void event;
+    }, /request body captured/);
     assert.deepEqual(
       body.cache_control,
       expected === false ? undefined : { type: "ephemeral", ttl: expected.ttl ?? "5m" },

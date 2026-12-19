@@ -9,6 +9,7 @@ export type { ModelRequest, ModelResponseFormat, ToolDefinition } from "./model-
 /** @experimental */
 export interface ModelLimits {
   readonly contextWindowTokens?: number;
+  readonly maxInputTokens?: number;
   readonly maxOutputTokens?: number;
 }
 

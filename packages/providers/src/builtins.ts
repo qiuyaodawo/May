@@ -14,7 +14,6 @@ import { GeminiModel, type GeminiModelOptions } from "./gemini/index.js";
 
 import { ProviderConfigurationError } from "./errors.js";
 import { isLoopbackURL, normalizeBaseURL } from "./http.js";
-import { lookupModelCatalogEntry } from "./model-catalog.js";
 import { selectionWebSearch, validateWebSearch } from "./web-search.js";
 import {
   attachModelLimits,
@@ -433,18 +432,7 @@ function factory(create: (selection: ProviderModelSelection) => Model): Provider
   return {
     create(selection) {
       const model = create(selection);
-      const entry = lookupModelCatalogEntry(selection.adapter, selection.model);
-      const prices = configuredTokenPrices(selection) ?? entry?.pricing;
-      if (entry === undefined) return attachModelLimits(model, model.limits, undefined, prices);
-      return attachModelLimits(
-        model,
-        {
-          contextWindowTokens: model.limits?.contextWindowTokens ?? entry.contextWindowTokens,
-          maxOutputTokens: model.limits?.maxOutputTokens ?? entry.defaultOutputTokens ?? entry.maxOutputTokens,
-        },
-        undefined,
-        prices,
-      );
+      return attachModelLimits(model, model.limits, undefined, configuredTokenPrices(selection));
     },
   };
 }

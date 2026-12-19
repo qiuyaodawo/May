@@ -36,11 +36,12 @@ export class FallbackModel implements Model {
     this.shouldFallback = options.shouldFallback ?? defaultShouldRetryModelError;
     this.supportsRequestRecording = this.models.every((model) => model.supportsRequestRecording === true);
     const context = minimum(this.models.map((model) => model.limits?.contextWindowTokens));
+    const input = minimum(this.models.map((model) => model.limits?.maxInputTokens));
     const output = minimum(this.models.map((model) => model.limits?.maxOutputTokens));
     this.limits =
-      context === undefined && output === undefined
+      context === undefined && input === undefined && output === undefined
         ? undefined
-        : omitUndefined({ contextWindowTokens: context, maxOutputTokens: output });
+        : omitUndefined({ contextWindowTokens: context, maxInputTokens: input, maxOutputTokens: output });
   }
 
   async *stream(request: ModelRequest, options: ModelStreamOptions): AsyncIterable<ModelEvent> {

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { MODEL_CAPABILITY_KEYS, type ModelCapabilityDeclaration, type ModelCapabilityKey } from "@sortedyuan/config";
-import { omitUndefined, type ModelRequest } from "@sortedyuan/may/core";
-import { builtinAdapterCapabilities, builtinModelCapability, builtinReasoningEffort } from "./builtin-capabilities.js";
+import { omitUndefined, type ModelRequest, type TokenPrices } from "@sortedyuan/may/core";
+import { DiscoveryCache } from "./discovery-cache.js";
+import { builtinAdapterCapabilities, builtinModelCapability } from "./builtin-capabilities.js";
 import type {
   CapabilityValue,
   ModelCapabilityFields,
@@ -43,6 +44,7 @@ export interface ModelCapabilityDiagnostic {
 }
 /** @experimental */
 export interface ModelCapabilities {
+  readonly tokenPrices?: TokenPrices;
   readonly reasoningEffort: ReasoningEffortCapabilities;
   readonly fields?: ModelCapabilityFields;
   readonly layers?: Readonly<Record<ModelCapabilityLayer, ModelCapabilityFields>>;
@@ -77,6 +79,7 @@ export interface ModelCapabilityVerificationRecord {
   readonly parameters: Readonly<Record<string, string | number | boolean>>;
 }
 interface DiscoveryResult {
+  readonly tokenPrices?: TokenPrices;
   readonly fields: ModelCapabilityFields;
   readonly reasoningEffort?: ReasoningEffortCapabilities;
   readonly observedAt: number;
@@ -87,17 +90,21 @@ interface DiscoveryResult {
 export class ModelCapabilityResolver {
   private readonly discoveries: readonly ModelCapabilityDiscovery[];
   private readonly ttl: number;
-  private readonly maxEntries: number;
+  private readonly catalogs: ModelListCapabilityDiscovery | undefined;
   private readonly maxRecords: number;
   private readonly adapters: Readonly<Record<string, ModelCapabilityFields>>;
-  private readonly cache = new Map<string, DiscoveryResult>();
-  private readonly pending = new Map<string, Promise<DiscoveryResult>>();
+  private readonly cache: DiscoveryCache<DiscoveryResult>;
   private readonly records: ModelCapabilityVerificationRecord[] = [];
 
   constructor(options: ModelCapabilityResolverOptions = {}) {
-    this.discoveries = options.discoveries ?? [new ModelListCapabilityDiscovery(options.fetch ?? globalThis.fetch)];
     this.ttl = positive(options.cacheTtlMs ?? 300_000, "cacheTtlMs");
-    this.maxEntries = positive(options.maxCacheEntries ?? 128, "maxCacheEntries");
+    const maxEntries = positive(options.maxCacheEntries ?? 128, "maxCacheEntries");
+    this.cache = new DiscoveryCache(maxEntries);
+    this.catalogs =
+      options.discoveries === undefined
+        ? new ModelListCapabilityDiscovery(options.fetch ?? globalThis.fetch, this.ttl, maxEntries)
+        : undefined;
+    this.discoveries = options.discoveries ?? [];
     this.maxRecords = positive(options.maxVerificationRecords ?? 256, "maxVerificationRecords");
     this.adapters = structuredClone(options.adapterCapabilities ?? {});
     for (const fields of Object.values(this.adapters)) assertCapabilityFields(fields);
@@ -138,31 +145,23 @@ export class ModelCapabilityResolver {
       model[field] = value;
       effective[field] = intersectCapability(field, [value, adapter[field], connection[field]]);
     }
-    const reasoning = explicitReasoning ?? discovered.reasoningEffort ?? builtinReasoningEffort(selection) ?? UNKNOWN;
+    const reasoning = explicitReasoning ?? discovered.reasoningEffort ?? UNKNOWN;
     const reasoningEffort = intersectReasoning(reasoning, connectionReasoning);
     const layers = { model, adapter, connection };
     return structuredClone({
       reasoningEffort,
       fields: effective,
       layers,
-      version: digest({ reasoningEffort, fields: effective, layers }),
+      ...(discovered.tokenPrices ? { tokenPrices: discovered.tokenPrices } : {}),
+      version: digest({ reasoningEffort, fields: effective, layers, tokenPrices: discovered.tokenPrices }),
       observedAt: discovered.observedAt,
       expiresAt: discovered.expiresAt,
       diagnostics: discovered.diagnostics,
     });
   }
   invalidate(selection?: ProviderModelSelection): void {
-    if (selection === undefined) {
-      this.cache.clear();
-      this.pending.clear();
-      return;
-    }
-    const prefix = connectionIdentity(selection);
-    for (const key of [...this.cache.keys(), ...this.pending.keys()]) {
-      if (!key.startsWith(prefix)) continue;
-      this.cache.delete(key);
-      this.pending.delete(key);
-    }
+    this.catalogs?.invalidate(selection);
+    this.cache.invalidate(selection === undefined ? "" : connectionIdentity(selection));
   }
   verificationRecords(selection?: ProviderModelSelection): readonly ModelCapabilityVerificationRecord[] {
     const connectionId = selection === undefined ? undefined : connectionIdentity(selection);
@@ -287,34 +286,29 @@ export class ModelCapabilityResolver {
     skipReasoning: boolean,
     fields: readonly ModelCapabilityKey[],
   ): Promise<DiscoveryResult> {
-    const key = `${connectionIdentity(selection)}:${digest({ model: selection.model, fields: [...fields].sort(), skipReasoning })}`;
-    if (refresh) this.cache.delete(key);
-    const cached = this.cache.get(key);
-    if (cached !== undefined && cached.expiresAt > Date.now()) {
-      this.cache.delete(key);
-      this.cache.set(key, cached);
-      return cached;
+    if (this.catalogs) {
+      const result = await this.catalogs.discoverForResolve(selection, skipReasoning, refresh);
+      const { failed, ...snapshot } = result;
+      if (snapshot.reasoningEffort) assertReasoningCapabilities(snapshot.reasoningEffort);
+      if (snapshot.fields) assertCapabilityFields(snapshot.fields);
+      return {
+        fields: {},
+        ...snapshot,
+        diagnostics: failed
+          ? [{ discovery: this.catalogs.name, code: "DISCOVERY_FAILED", observedAt: Date.now() }]
+          : [],
+      };
     }
-    this.cache.delete(key);
-    const active = this.pending.get(key);
-    if (active !== undefined) return active;
-    if (this.pending.size >= this.maxEntries) throw new RangeError("Capability discovery concurrency limit exceeded");
-    const operation = this.query(selection, skipReasoning, fields);
-    this.pending.set(key, operation);
-    try {
-      const result = await operation;
-      if (this.pending.get(key) === operation && result.diagnostics.length === 0) {
-        this.cache.set(key, result);
-        while (this.cache.size > this.maxEntries) {
-          const oldest = this.cache.keys().next();
-          if (oldest.done) throw new Error("Capability cache has no entry to evict");
-          this.cache.delete(oldest.value);
-        }
-      }
-      return result;
-    } finally {
-      if (this.pending.get(key) === operation) this.pending.delete(key);
-    }
+    const key =
+      connectionIdentity(selection) +
+      ":" +
+      digest({ model: selection.model, fields: [...fields].sort(), skipReasoning });
+    return this.cache.read(
+      key,
+      refresh,
+      () => this.query(selection, skipReasoning, fields),
+      (result) => result.diagnostics.length === 0,
+    );
   }
   private async query(
     selection: ProviderModelSelection,
@@ -328,18 +322,9 @@ export class ModelCapabilityResolver {
       let found: ModelCapabilityFields | undefined;
       let foundReasoning: ReasoningEffortCapabilities | undefined;
       try {
-        if (discovery instanceof ModelListCapabilityDiscovery) {
-          const combined = await discovery.discoverForResolve(
-            selection,
-            skipReasoning || reasoningEffort !== undefined,
-          );
-          found = combined.fields;
-          foundReasoning = combined.reasoningEffort;
-        } else {
-          found = await discovery.discoverCapabilities?.(selection, requested);
-          if (!skipReasoning && reasoningEffort === undefined)
-            foundReasoning = await discovery.discoverReasoningEffort?.(selection);
-        }
+        found = await discovery.discoverCapabilities?.(selection, requested);
+        if (!skipReasoning && reasoningEffort === undefined)
+          foundReasoning = await discovery.discoverReasoningEffort?.(selection);
       } catch {
         diagnostics.push({
           discovery: discovery.name ?? `discovery-${index + 1}`,

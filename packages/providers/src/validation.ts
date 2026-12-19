@@ -134,13 +134,22 @@ export function validateModelRequest(
   if (Object.keys(parameters).length > 0) requireCapability("parameters", "parameters");
   const effort = parameters.reasoningEffort;
   const thinking = parameters.thinking;
+  const thinkingType =
+    typeof thinking === "object" && thinking !== null && "type" in thinking ? thinking.type : thinking;
   if (
-    thinking !== undefined &&
-    thinking !== "disabled" &&
-    !(typeof thinking === "object" && thinking !== null && "type" in thinking && thinking.type === "disabled")
-  ) {
+    capabilities.fields?.["reasoning.mandatory"]?.status === "known" &&
+    (effort === "none" || thinkingType === "disabled" || parameters.thinkingBudget === 0)
+  )
+    report("parameters", "reasoning.mandatory", "unsupported", "Reasoning cannot be disabled for this model");
+  if (
+    capabilities.fields?.["reasoning.supportsMaxTokens"]?.status === "unsupported" &&
+    (parameters.thinkingBudget !== undefined ||
+      (typeof thinking === "object" && thinking !== null && "budgetTokens" in thinking))
+  )
+    report("parameters", "reasoning.supportsMaxTokens", "unsupported", "Reasoning token budgets are unsupported");
+  if (thinking !== undefined && thinkingType !== "disabled") {
     const mode =
-      typeof thinking === "object" && thinking !== null && "type" in thinking && thinking.type === "adaptive"
+      thinkingType === "adaptive"
         ? "adaptive"
         : typeof thinking === "object" && thinking !== null && "budgetTokens" in thinking
           ? "budget"
@@ -199,12 +208,15 @@ export function validateModelRequest(
     const outputTokens = parameters.maxOutputTokens ?? parameters.maxTokens;
     const reservedOutput =
       typeof outputTokens === "number" && Number.isSafeInteger(outputTokens) && outputTokens >= 0 ? outputTokens : 0;
+    limit("maxInputTokens", options.estimatedInputTokens, "messages");
     limit("contextWindowTokens", options.estimatedInputTokens + reservedOutput, "messages");
     if (knownValues("contextWindowTokens").length > 0 && outputTokens === undefined)
       report("parameters", "maxOutputTokens", "unknown", "Requested output token reservation is unknown");
   } else if (knownValues("contextWindowTokens").length > 0) {
     report("messages", "contextWindowTokens", "unknown", "Input token estimate is unavailable");
   }
+  if (options.estimatedInputTokens === undefined && knownValues("maxInputTokens").length > 0)
+    report("messages", "maxInputTokens", "unknown", "Input token estimate is unavailable");
   for (const schema of knownValues("parameters")) {
     const validator = compileModelSchema(schema as JsonSchema);
     if (!validator(parameters))

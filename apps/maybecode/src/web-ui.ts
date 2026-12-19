@@ -196,10 +196,22 @@ function capabilityFields(
     "structuredOutput.json": "JSON 输出",
     "structuredOutput.jsonSchema": "JSON Schema",
     contextCompaction: "Context 压缩",
+    contextWindowTokens: "上下文窗口",
+    maxInputTokens: "最大输入 Token",
+    maxOutputTokens: "最大输出 Token",
+    inputModalities: "目录输入模态",
+    outputModalities: "目录输出模态",
+    supportedParameters: "支持的请求参数",
+    serviceTiers: "服务等级",
+    nativeEndpoints: "原生接口",
+    nativeProtocols: "原生协议",
+    "reasoning.mandatory": "强制推理",
+    "reasoning.defaultEnabled": "默认开启推理",
+    "reasoning.persistent": "持久推理",
+    "reasoning.supportsMaxTokens": "推理 Token 预算",
   };
   return [
     ...Object.entries(capabilities.fields ?? {})
-      .slice(0, 40)
       .filter((entry): entry is [string, NonNullable<(typeof entry)[1]>] => entry[1] !== undefined)
       .map(([key, field]) => ({
         label: names[key] ?? key,
@@ -207,9 +219,25 @@ function capabilityFields(
           field.status === "unknown"
             ? "能力未知"
             : field.status === "unsupported"
-              ? `不支持 · ${field.source}`
+              ? `${key.startsWith("reasoning.") && key !== "reasoning.modes" ? "否" : "不支持"} · ${field.source}`
               : `${JSON.stringify(field.value)} · ${field.source}`,
       })),
+    ...(capabilities.tokenPrices
+      ? [
+          {
+            label: "目录基础单价（美元/百万 Token）",
+            value: Object.entries({
+              输入: capabilities.tokenPrices.inputUsdPerMillion,
+              输出: capabilities.tokenPrices.outputUsdPerMillion,
+              缓存读取: capabilities.tokenPrices.cachedReadUsdPerMillion,
+              缓存写入: capabilities.tokenPrices.cachedWriteUsdPerMillion,
+            })
+              .filter(([, price]) => price !== undefined)
+              .map(([name, price]) => name + " " + price)
+              .join(" · "),
+          },
+        ]
+      : []),
     ...(capabilities.version === undefined ? [] : [{ label: "能力版本", value: capabilities.version }]),
     ...(capabilities.diagnostics?.map((item) => ({
       label: item.discovery,

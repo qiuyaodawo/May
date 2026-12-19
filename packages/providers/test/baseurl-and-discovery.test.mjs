@@ -91,6 +91,9 @@ test("PROV-13: discovery cancels non-2xx/404 response bodies, avoids stale WeakM
           data: [
             {
               id: "claude-test",
+              context_window: 32000,
+              max_output_tokens: 4096,
+              input_modalities: ["text"],
               effort: { supported_levels: anthropicCalls === 1 ? ["low"] : ["low", "high"] },
               capabilities: { server_tools: { web_search: { supported: true } } },
             },
