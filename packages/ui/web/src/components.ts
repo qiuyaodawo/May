@@ -171,6 +171,37 @@ const statusHint = (status?: string) =>
         ? "宿主记录此调用未执行。"
         : "";
 
+function copyWithFeedback(
+  text: string,
+  target: HTMLButtonElement,
+  onSuccess: () => void,
+  onFailure: () => void,
+  onReset: () => void,
+): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resetLater = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (target.isConnected) onReset();
+    }, 1_500);
+  };
+  if (!navigator.clipboard?.writeText) {
+    onFailure();
+    resetLater();
+    return;
+  }
+  navigator.clipboard.writeText(text).then(
+    () => {
+      onSuccess();
+      resetLater();
+    },
+    () => {
+      onFailure();
+      resetLater();
+    },
+  );
+}
+
 /** @experimental */
 export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}, context?: WebUiContext): HTMLElement {
   const article = element("article", `message message-${block.kind}`);
@@ -182,19 +213,32 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
     if (block.text) {
       const actions = element("div", "message-actions message-actions-user");
       const copy = button(
-        "复制",
+        "",
         () => {
-          navigator.clipboard.writeText(block.text).then(
+          copyWithFeedback(
+            block.text,
+            copy,
             () => {
-              copy.textContent = "已复制";
+              copy.replaceChildren(icon("check"));
+              copy.title = "已复制";
+              copy.setAttribute("aria-label", "已复制");
             },
             () => {
-              copy.textContent = "复制失败";
+              copy.replaceChildren(icon("close"));
+              copy.title = "复制失败";
+              copy.setAttribute("aria-label", "复制失败");
+            },
+            () => {
+              copy.replaceChildren(icon("copy"));
+              copy.title = "复制";
+              copy.setAttribute("aria-label", "复制消息");
             },
           );
         },
         "text-button message-action-btn",
       );
+      copy.append(icon("copy"));
+      copy.title = "复制";
       copy.setAttribute("aria-label", "复制消息");
       actions.append(copy);
       article.append(actions);
@@ -221,7 +265,9 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
   }
   if (block.reasoning) {
     const reasoning = element("details", "reasoning");
-    reasoning.append(element("summary", "", "思考过程"), element("div", "reasoning-text", block.reasoning));
+    const reasoningSummary = element("summary");
+    reasoningSummary.append(element("span", "", "思考过程"), icon("expand"));
+    reasoning.append(reasoningSummary, element("div", "reasoning-text", block.reasoning));
     article.append(reasoning);
   }
   if (block.content?.length || block.text) article.append(messageContent(block, context));
@@ -234,12 +280,17 @@ export function transcriptBlock(block: UiBlock, extensions: WebUiExtensions = {}
       const copy = button(
         "复制回答",
         () => {
-          navigator.clipboard.writeText(block.text).then(
+          copyWithFeedback(
+            block.text,
+            copy,
             () => {
               copy.textContent = "已复制";
             },
             () => {
               copy.textContent = "复制失败";
+            },
+            () => {
+              copy.textContent = "复制回答";
             },
           );
         },

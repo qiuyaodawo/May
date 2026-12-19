@@ -325,9 +325,11 @@
     border-color: var(--line-strong);
   }
   .workspace-patch {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.5;
+    max-height: 54vh;
+    overflow: auto;
+    margin: 0;
+    padding: 4px 0;
+    font: 12px/1.55 var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
   .diff-row {

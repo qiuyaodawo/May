@@ -19,8 +19,14 @@ export function openAttachDialog(
   );
 
   const tabs = el("div", "desktop-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "附着方式");
   const urlTab = btn("终端 /web 链接", () => setMode("url"), "desktop-tab is-active");
+  urlTab.setAttribute("role", "tab");
+  urlTab.setAttribute("aria-selected", "true");
   const tokenTab = btn("地址 + 控制令牌", () => setMode("token"), "desktop-tab");
+  tokenTab.setAttribute("role", "tab");
+  tokenTab.setAttribute("aria-selected", "false");
   tabs.append(urlTab, tokenTab);
 
   const urlField = createFormField({
@@ -65,7 +71,9 @@ export function openAttachDialog(
   const setMode = (next: "url" | "token") => {
     mode = next;
     urlTab.classList.toggle("is-active", mode === "url");
+    urlTab.setAttribute("aria-selected", String(mode === "url"));
     tokenTab.classList.toggle("is-active", mode === "token");
+    tokenTab.setAttribute("aria-selected", String(mode === "token"));
     urlField.setHidden(mode !== "url");
     tokenGroup.hidden = mode !== "token";
     errorBanner.clear();

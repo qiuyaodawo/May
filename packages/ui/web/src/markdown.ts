@@ -39,17 +39,27 @@ function renderCodeBlock(language: string, code: string): HTMLElement {
   copy.type = "button";
   copy.className = "code-copy-button";
   copy.textContent = "复制";
+  let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
   copy.onclick = () => {
+    const resetLater = () => {
+      clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        if (copy.isConnected) copy.textContent = "复制";
+      }, 1_500);
+    };
     if (!navigator.clipboard?.writeText) {
       copy.textContent = "复制失败";
+      resetLater();
       return;
     }
     navigator.clipboard.writeText(code).then(
       () => {
         copy.textContent = "已复制";
+        resetLater();
       },
       () => {
         copy.textContent = "复制失败";
+        resetLater();
       },
     );
   };

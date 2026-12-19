@@ -51,6 +51,7 @@ export function createChoiceMenu(config: ChoiceMenuConfig): ChoiceMenuHandle {
     focusIndex = -1;
     trigger.setAttribute("aria-expanded", "false");
     trigger.removeAttribute("aria-controls");
+    trigger.removeAttribute("aria-activedescendant");
     if (restoreFocus && trigger.isConnected) trigger.focus();
   };
 
@@ -60,7 +61,11 @@ export function createChoiceMenu(config: ChoiceMenuConfig): ChoiceMenuHandle {
     optionButtons.forEach((btn, idx) => {
       btn.classList.toggle("is-focused", idx === focusIndex);
     });
-    optionButtons[focusIndex]?.scrollIntoView({ block: "nearest" });
+    const activeBtn = optionButtons[focusIndex];
+    if (activeBtn) {
+      if (activeBtn.id) trigger.setAttribute("aria-activedescendant", activeBtn.id);
+      activeBtn.scrollIntoView({ block: "nearest" });
+    }
   };
 
   const choose = (value: string): void => {
@@ -112,8 +117,9 @@ export function createChoiceMenu(config: ChoiceMenuConfig): ChoiceMenuHandle {
     listbox.setAttribute("role", "listbox");
     listbox.setAttribute("aria-label", config.label);
 
-    optionButtons = config.options.map((opt) => {
+    optionButtons = config.options.map((opt, idx) => {
       const item = element("button", "choice-option");
+      item.id = `${listboxId}-opt-${idx}`;
       item.type = "button";
       item.setAttribute("role", "option");
       item.dataset.value = opt.value;

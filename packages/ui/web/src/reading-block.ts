@@ -1,5 +1,5 @@
 import type { UiBlock, UiClient, UiClientState, UiForkPoint } from "@sortedyuan/ui-client";
-import { button, element, transcriptBlock, type WebUiExtensions } from "./components.js";
+import { button, element, icon, transcriptBlock, type WebUiExtensions } from "./components.js";
 
 const preview = (text: string, limit: number) =>
   text.length > limit ? text.slice(0, limit) + "\n…（预览已截断，完整内容见详情）" : text;
@@ -83,11 +83,16 @@ export function buildBlockNodeEntry(params: RenderBlockNodeParams): BlockNodeEnt
   }
 
   if (block.kind === "tool" || block.kind === "assistant" || block.text.length > 1200 || block.diagnostic) {
-    const action = button("查看详情", () => inspect(block), "text-button inspect-tool message-action-btn");
-    action.setAttribute(
-      "aria-label",
-      `查看 ${block.title ?? (block.kind === "tool" ? "工具" : block.kind === "assistant" ? "回答" : "记录")} 详情`,
-    );
+    const label = `查看 ${block.title ?? (block.kind === "tool" ? "工具" : block.kind === "assistant" ? "回答" : "记录")} 详情`;
+    const action =
+      block.kind === "tool"
+        ? button("", () => inspect(block), "icon-button inspect-tool")
+        : button("查看详情", () => inspect(block), "text-button inspect-tool message-action-btn");
+    if (block.kind === "tool") {
+      action.append(icon("panel"));
+      action.title = "查看详情";
+    }
+    action.setAttribute("aria-label", label);
     const actionsRow = block.kind === "assistant" ? node.querySelector(".message-actions") : null;
     if (actionsRow) actionsRow.append(action);
     else node.append(action);

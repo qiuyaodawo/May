@@ -44,6 +44,15 @@ const FILE_STATUS_LABELS: Readonly<Record<UiFileDiff["status"], string>> = {
   untracked: "未跟踪",
 };
 
+const FILE_STATUS_CODES: Readonly<Record<UiFileDiff["status"], string>> = {
+  added: "A",
+  modified: "M",
+  deleted: "D",
+  renamed: "R",
+  copied: "C",
+  untracked: "U",
+};
+
 const LAZY_DIFF_THRESHOLD = 200;
 const LAZY_DIFF_CHUNK_SIZE = 80;
 
@@ -121,7 +130,7 @@ export function renderDiffView(
     const row = element("div", "diff-file-row");
     const statText = file.binary ? "二进制文件" : `+${file.additions} -${file.deletions}`;
     const item = button(
-      `${file.path} · ${file.status} · ${statText}`,
+      "",
       () => {
         viewState.selectedFile = index;
         viewState.activeCommentTarget = undefined;
@@ -129,17 +138,41 @@ export function renderDiffView(
       },
       "diff-file-item",
     );
+    const statusEl = element("span", `diff-file-status status-${file.status}`, FILE_STATUS_CODES[file.status]);
+    statusEl.setAttribute("aria-hidden", "true");
+    const pathEl = element("span", "diff-file-path");
+    const lastSlash = Math.max(file.path.lastIndexOf("/"), file.path.lastIndexOf("\\"));
+    if (lastSlash >= 0) {
+      pathEl.append(
+        element("span", "diff-file-dir", file.path.slice(0, lastSlash + 1)),
+        element("span", "diff-file-name", file.path.slice(lastSlash + 1)),
+      );
+    } else {
+      pathEl.append(element("span", "diff-file-name", file.path));
+    }
+    const metaEl = element("span", "diff-file-meta");
+    if (file.binary) {
+      metaEl.append(element("span", "diff-stat", "二进制"));
+    } else {
+      if (file.additions > 0) metaEl.append(element("span", "diff-stat diff-stat-add", `+${file.additions}`));
+      if (file.deletions > 0) metaEl.append(element("span", "diff-stat diff-stat-remove", `-${file.deletions}`));
+      if (file.additions === 0 && file.deletions === 0) metaEl.append(element("span", "diff-stat", "0"));
+    }
+    item.append(statusEl, pathEl, metaEl);
     item.setAttribute("aria-pressed", String(index === viewState.selectedFile));
+    item.setAttribute("aria-label", `${file.path} · ${FILE_STATUS_LABELS[file.status]} · ${statText}`);
     item.title = `${file.path}（${FILE_STATUS_LABELS[file.status]}）`;
     row.append(item);
 
     if (diff.runId && !diff.restorePreviewId && callbacks.hasCommand("changes.restore.preview")) {
       const runId = diff.runId;
       const restore = button(
-        `预览恢复 ${file.path}`,
+        "预览恢复",
         () => callbacks.onPreviewRestore(runId, file.path),
         "text-button diff-restore-trigger",
       );
+      restore.setAttribute("aria-label", `预览恢复 ${file.path}`);
+      restore.title = `预览恢复 ${file.path}`;
       restore.disabled = !callbacks.ready("changes.restore.preview");
       row.append(restore);
     }

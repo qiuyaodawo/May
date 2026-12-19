@@ -12,6 +12,7 @@ export interface DetailsDrawerOptions {
   readonly i18n: WebUiI18n;
   readonly extensions?: WebUiExtensions;
   readonly getTitle: () => string;
+  readonly headerAction?: HTMLElement;
   readonly hideDetails: () => void;
   readonly act: (command: string, args?: Record<string, string>) => void;
   readonly perform: (action: UiAction) => void;
@@ -80,7 +81,20 @@ function sameDetailsSlice(a: DetailsSlice, b: DetailsSlice): boolean {
 }
 
 export function mountWorkspaceDetails(options: DetailsDrawerOptions): void {
-  const { client, store, root, container, i18n, extensions, getTitle, hideDetails, act, perform, signal } = options;
+  const {
+    client,
+    store,
+    root,
+    container,
+    i18n,
+    extensions,
+    getTitle,
+    headerAction,
+    hideDetails,
+    act,
+    perform,
+    signal,
+  } = options;
 
   const openRenameDialog = () => {
     const modal = createModalDialog({
@@ -122,10 +136,10 @@ export function mountWorkspaceDetails(options: DetailsDrawerOptions): void {
       const has = (name: string) => slice.commands?.includes(name) ?? false;
       container.replaceChildren();
       const detailsHeader = element("div", "details-header");
-      detailsHeader.append(
-        element("h2", "", i18n.t("details.title")),
-        button(i18n.t("details.close"), hideDetails, "text-button"),
-      );
+      const headerActions = element("div", "details-header-actions");
+      if (headerAction) headerActions.append(headerAction);
+      headerActions.append(button(i18n.t("details.close"), hideDetails, "text-button"));
+      detailsHeader.append(element("h2", "", i18n.t("details.title")), headerActions);
       container.append(detailsHeader);
 
       for (const panel of slice.panels ?? []) {

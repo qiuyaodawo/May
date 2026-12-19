@@ -2,6 +2,7 @@ import type { UiClient, UiClientState, UiForkPoint, UiWorkspaceDiff } from "@sor
 import { button, element, icon } from "./components.js";
 import { formatDiffCommentsForPrompt, type DiffLineComment } from "./diff-comments.js";
 import { renderDiffView, type DiffViewState } from "./diff-view.js";
+import { createModalDialog } from "./primitives/index.js";
 import { createUiTasks } from "./tasks.js";
 
 /** @experimental */
@@ -15,15 +16,18 @@ export interface WorkspaceUiOptions {
  * @experimental
  */
 export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions = {}) {
-  const status = element("span", "workspace-git-status");
-  status.setAttribute("role", "status");
-  status.setAttribute("aria-label", "当前 Git branch");
+  const status = button(
+    "",
+    () => {
+      if (state.snapshot?.worktrees !== undefined) openWorktrees();
+    },
+    "workspace-git-status",
+  );
+  status.setAttribute("aria-label", "当前 Git branch，点击管理 worktree");
   const actions = element("div", "workspace-version-actions");
   const changes = button("", () => viewChanges("session"), "topbar-action");
   changes.append(icon("diff"), element("span", "", "查看文件变化"));
-  const worktrees = button("", () => openWorktrees(), "topbar-action");
-  worktrees.append(icon("worktree"), element("span", "", "管理 worktree"));
-  actions.append(changes, worktrees);
+  actions.append(changes);
   const dialog = element("dialog", "workspace-dialog");
   dialog.setAttribute("aria-label", "工作区版本与分支");
   const content = element("div", "workspace-dialog-body");
@@ -162,8 +166,32 @@ export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions 
       );
       open.disabled = !ready("worktree.open") || item.status !== "ready";
       const remove = button("删除 worktree", () => {
-        if (!confirm(`删除 worktree ${item.path}？宿主将检查关联会话、进程及需要保留的修改。`)) return;
-        tasks.run(client.command("worktree.delete", { id: item.id }).then(renderWorktrees));
+        const modal = createModalDialog({ title: "删除 worktree", container: dialog.parentElement ?? document.body });
+        const confirmBtn = element("button", "button primary danger", "删除 worktree");
+        confirmBtn.type = "submit";
+        modal.insert(element("p", "", `确定删除 worktree ${item.path}？宿主将检查关联会话、进程及需要保留的修改。`));
+        modal.actions.append(
+          button("取消", () => modal.close()),
+          confirmBtn,
+        );
+        modal.form.onsubmit = (event) => {
+          event.preventDefault();
+          modal.clearError();
+          confirmBtn.disabled = true;
+          tasks.run(
+            client.command("worktree.delete", { id: item.id }).then(
+              () => {
+                modal.close();
+                renderWorktrees();
+              },
+              (reason) => {
+                modal.setError(reason, "删除失败。");
+                confirmBtn.disabled = false;
+              },
+            ),
+          );
+        };
+        modal.open();
       });
       remove.disabled = !ready("worktree.delete");
       rowActions.append(open, remove);
@@ -215,8 +243,8 @@ export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions 
         content.replaceChildren();
       }
       const workspace = state.snapshot?.workspace;
-      status.hidden = !workspace;
-      status.textContent = !workspace
+      const hasWorktrees = state.snapshot?.worktrees !== undefined;
+      const branchText = !workspace
         ? ""
         : workspace.status === "error"
           ? "Git 状态读取失败"
@@ -225,12 +253,19 @@ export function createWorkspaceUI(client: UiClient, options: WorkspaceUiOptions 
             : workspace.detached
               ? `detached HEAD · ${workspace.commit?.slice(0, 12) ?? "无 commit"}`
               : (workspace.branch ?? "Git 尚无 commit");
-      status.title = workspace?.error ?? workspace?.path ?? "";
+      status.hidden = !workspace;
+      status.textContent = branchText;
+      status.disabled = !hasWorktrees || state.connection !== "connected" || state.busy || state.selecting;
+      status.title = [workspace?.error ?? workspace?.path, hasWorktrees ? "点击管理 worktree" : ""]
+        .filter(Boolean)
+        .join("\n");
+      status.setAttribute(
+        "aria-label",
+        hasWorktrees ? `${branchText || "Git branch"}（点击管理 worktree）` : branchText || "当前 Git branch",
+      );
       status.dataset.status = workspace?.status ?? "";
       actions.hidden = !workspace;
       changes.disabled = !ready("changes.view");
-      worktrees.hidden = state.snapshot?.worktrees === undefined;
-      worktrees.disabled = state.connection !== "connected" || state.busy || state.selecting;
       if (state.diff !== diff) {
         diff = state.diff;
         const targetIndex = diffState.highlightedLine

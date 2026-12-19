@@ -248,6 +248,16 @@
   .button.danger:hover:not(:disabled) {
     background: var(--danger-soft);
   }
+  .button.danger.primary {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--danger-fg);
+  }
+  .button.danger.primary:hover:not(:disabled) {
+    background: var(--danger);
+    border-color: var(--danger);
+    opacity: 0.9;
+  }
 
   .error-banner {
     background: var(--danger-soft);

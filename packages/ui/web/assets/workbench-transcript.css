@@ -45,22 +45,20 @@
     display: none;
   }
   .suggestion {
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: var(--radius-sm);
-    padding: 6px 10px;
+    padding: 5px 10px;
     text-align: left;
     font-size: 13px;
     color: var(--ink-secondary);
-    background: transparent;
+    background: var(--surface);
     max-width: 100%;
     transition:
       background-color 120ms ease,
-      border-color 120ms ease,
       color 120ms ease;
   }
   .suggestion:hover {
     background: var(--hover);
-    border-color: var(--line-strong);
     color: var(--ink);
   }
 
@@ -156,6 +154,11 @@
   }
   .message-actions-user .message-action-btn {
     background: var(--card);
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
   }
   .message-action-btn {
     font-size: 12px;
@@ -325,9 +328,25 @@
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     padding: 3px 6px;
     border-radius: var(--radius-sm);
+    list-style: none;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+  .reasoning summary::-webkit-details-marker {
+    display: none;
+  }
+  .reasoning summary svg {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+    transition: transform 140ms ease;
+  }
+  .reasoning[open] summary svg {
+    transform: rotate(180deg);
   }
   .reasoning summary:hover {
     background: var(--hover);
@@ -362,12 +381,13 @@
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    padding: 5px 8px;
+    padding: 5px 34px 5px 8px;
     border-radius: var(--radius-sm);
     list-style: none;
     color: var(--ink);
     transition: background-color 120ms ease;
   }
+  .message-tool:hover > .tool-card > summary,
   .tool-card summary:hover {
     background: var(--surface);
   }
@@ -441,20 +461,25 @@
   }
   .message-tool > .inspect-tool {
     position: absolute;
-    top: 2px;
-    right: 4px;
+    top: 3px;
+    right: 5px;
+    width: 24px;
+    height: 24px;
     margin: 0;
-    padding: 3px 8px;
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    color: var(--ink-secondary);
+    color: var(--muted);
     opacity: 0;
-    white-space: nowrap;
     z-index: var(--z-raised);
-    transition: opacity 120ms ease;
+    transition:
+      opacity 120ms ease,
+      background-color 120ms ease,
+      color 120ms ease;
   }
   .message-tool:is(:hover, :focus-within) > .inspect-tool {
     opacity: 1;
+  }
+  .message-tool > .inspect-tool:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--ink);
   }
   .message-assistant .inspect-tool {
     margin: 0;
@@ -710,11 +735,6 @@
 
   @media (hover: none) {
     .message-tool > .inspect-tool {
-      position: static;
-      margin-top: 2px;
-      padding: 3px 6px;
-      background: transparent;
-      border-color: transparent;
       opacity: 1;
     }
     .message-actions-user {

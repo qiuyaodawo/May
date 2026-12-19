@@ -185,7 +185,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     readMedia: client.readMedia.bind(client),
   });
 
-  const theme = createThemeController(options.storage);
+  const theme = createThemeController(options.storage, i18n.locale);
   const dialog = createConnectionDialog(client, options, tasks, i18n, controller.signal);
 
   const triggerNew = () => {
@@ -224,6 +224,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     has,
     hideSidebar: () => shellView.hideSidebar(),
     onDeleted: (id) => composer.forget(id),
+    locale: i18n.locale,
   });
 
   const navComponent = options.navigation
@@ -260,7 +261,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     snapshot: getState().snapshot,
     blocks: reader.getLoadedBlocks(),
   }));
-  shellView.headerRight.append(versionUI.actions, sessionExport.root, shellView.detailButton);
+  shellView.headerRight.append(versionUI.actions, shellView.detailButton);
 
   const composer = createComposer(client, tasks, {
     getState,
@@ -270,6 +271,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     submit: (text) => commandUI.submit(text),
     reviewComments,
     onJumpToReviewComment: (comment) => versionUI.jumpToReviewComment(comment),
+    locale: i18n.locale,
     ...(options.attachments ? { attachments: options.attachments } : {}),
     ...(options.suggestFiles ? { suggestFiles: options.suggestFiles } : {}),
   });
@@ -306,6 +308,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     (block) => inspector.inspect(block),
     showError,
     { fork: (point) => versionUI.fork(point), changes: (runId) => versionUI.changes(runId) },
+    i18n.locale,
   );
 
   const commandUI = createCommandUI(
@@ -349,6 +352,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     i18n,
     ...(options.extensions ? { extensions: options.extensions } : {}),
     getTitle: () => shellView.title.textContent ?? "",
+    headerAction: sessionExport.root,
     hideDetails: () => shellView.hideDetails(),
     act,
     perform: (action) => commandUI.perform(action),

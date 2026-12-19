@@ -1,6 +1,9 @@
 import type { UiClient, UiClientState, UiResource } from "@sortedyuan/ui-client";
 import { button, element, icon, statusLabel } from "./components.js";
+import { createModalDialog } from "./primitives/index.js";
 import type { createUiTasks } from "./tasks.js";
+import type { WebUiLocale } from "./types.js";
+import { resourceText } from "./ui-text.js";
 
 export function createResourceList(
   client: UiClient,
@@ -12,20 +15,22 @@ export function createResourceList(
     readonly has: (name: string) => boolean;
     readonly hideSidebar: () => void;
     readonly onDeleted: (id: string) => void;
+    readonly locale?: WebUiLocale;
   },
 ) {
   const { pending, has, hideSidebar } = host;
+  const copy = resourceText(host.locale);
   const searchLabel = element("label", "search-field");
   searchLabel.append(icon("search"));
   const search = element("input");
   search.type = "search";
-  search.placeholder = "搜索历史";
-  search.setAttribute("aria-label", "搜索会话或任务");
+  search.placeholder = copy.searchPlaceholder;
+  search.setAttribute("aria-label", copy.searchAriaLabel);
   searchLabel.append(search);
-  const listTitle = element("div", "sidebar-label", "最近记录");
+  const listTitle = element("div", "sidebar-label", copy.recentSessions);
   const list = element("nav", "resource-list");
-  list.setAttribute("aria-label", "会话与任务");
-  const resourceMore = button("加载更多记录", () => {
+  list.setAttribute("aria-label", copy.listAriaLabel);
+  const resourceMore = button(copy.loadMore, () => {
     tasks.run(loadResources(true));
   });
   resourceMore.hidden = true;
@@ -50,7 +55,7 @@ export function createResourceList(
     const id = ++resourceRequest,
       hostId = state.snapshot.hostId,
       query = search.value.trim();
-    resourceInfo.textContent = "正在读取…";
+    resourceInfo.textContent = copy.loading;
     resourceMore.disabled = true;
     try {
       const items = append ? [...(resourceItems ?? [])] : [];
@@ -88,50 +93,40 @@ export function createResourceList(
     const state = host.getState();
     const hostId = state.snapshot?.hostId,
       currentId = state.snapshot?.activeId;
-    const confirmation = element("dialog", "connect-dialog"),
-      form = element("form");
-    const titleId = "delete-session-title-" + Math.random().toString(36).slice(2, 9);
-    confirmation.setAttribute("role", "dialog");
-    confirmation.setAttribute("aria-modal", "true");
-    confirmation.setAttribute("aria-labelledby", titleId);
-    const heading = element("h2", "", "删除会话");
-    heading.id = titleId;
-    const error = element("p", "dialog-error");
-    error.setAttribute("role", "alert");
-    const remove = element("button", "button primary", "删除会话");
+    const modal = createModalDialog({
+      title: copy.deleteTitle,
+      container: root,
+    });
+    const remove = element("button", "button primary danger", copy.deleteTitle);
     remove.type = "submit";
-    form.append(
-      heading,
-      element("p", "", `确定删除“${resource.title}”及其历史记录？此操作无法撤销。`),
-      error,
-      button("取消", () => confirmation.close()),
+    modal.insert(element("p", "", copy.deleteMessage(resource.title)));
+    modal.actions.append(
+      button(copy.cancel, () => modal.close()),
       remove,
     );
-    confirmation.append(form);
-    root.append(confirmation);
-    form.onsubmit = (event) => {
+    modal.form.onsubmit = (event) => {
       event.preventDefault();
-      const state = host.getState();
-      if (state.snapshot?.hostId !== hostId || state.snapshot?.activeId !== currentId) {
-        error.textContent = "当前会话已改变，请关闭后重新选择删除操作。";
+      const latest = host.getState();
+      if (latest.snapshot?.hostId !== hostId || latest.snapshot?.activeId !== currentId) {
+        modal.setError(copy.deleteChanged);
         return;
       }
+      modal.clearError();
       remove.disabled = true;
       tasks.run(
         client.command("session.delete", {}, resource.id).then(
           () => {
             host.onDeleted(resource.id);
-            confirmation.close();
+            modal.close();
           },
           (reason) => {
-            error.textContent = reason instanceof Error ? reason.message : "删除失败。";
+            modal.setError(reason, copy.deleteFailed);
             remove.disabled = false;
           },
         ),
       );
     };
-    confirmation.onclose = () => confirmation.remove();
-    confirmation.showModal();
+    modal.open();
   }
 
   function renderList(): void {
@@ -181,8 +176,8 @@ export function createResourceList(
       if (resource.kind === "session" && resource.id !== snapshot?.activeId) {
         const remove = button("", () => deleteSession(resource), "resource-delete icon-button");
         remove.append(icon("trash"));
-        remove.title = "删除会话";
-        remove.setAttribute("aria-label", `删除会话：${resource.title}`);
+        remove.title = copy.deleteTitle;
+        remove.setAttribute("aria-label", copy.deleteAriaLabel(resource.title));
         remove.disabled = pending() || state.connection !== "connected" || !has("session.delete");
         row.append(remove);
       }
@@ -190,7 +185,7 @@ export function createResourceList(
     }
     if (!resources.length)
       list.append(
-        element("p", "list-empty", query ? "没有匹配的记录" : snapshot ? "你的工作会保存在这里" : "连接后查看历史记录"),
+        element("p", "list-empty", query ? copy.emptyNoMatch : snapshot ? copy.emptyConnected : copy.emptyDisconnected),
       );
   }
 
@@ -222,7 +217,7 @@ export function createResourceList(
       const state = host.getState();
       const snapshot = state.snapshot,
         connected = state.connection === "connected";
-      listTitle.textContent = isTask ? "最近任务" : "最近会话";
+      listTitle.textContent = isTask ? copy.recentTasks : copy.recentSessions;
       const snapshotResources = snapshot?.resources ?? [];
       const nextResourceVersion =
         snapshot?.resourcesVersion ??

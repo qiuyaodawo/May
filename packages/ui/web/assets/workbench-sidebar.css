@@ -56,6 +56,13 @@
     background: var(--hover);
     color: var(--ink);
   }
+  .new-shortcut {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
 
   /* Whisper-quiet inline search: visually clean at rest, reveals surface only on hover/focus */
   .search-field {

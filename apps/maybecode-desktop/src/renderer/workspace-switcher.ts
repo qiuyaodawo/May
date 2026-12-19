@@ -243,7 +243,10 @@ export function createWorkspaceSwitcher(callbacks: WorkspaceSwitcherCallbacks): 
 
       const classified = classifyInboxWorkspaces(workspaces, runtimes);
       inboxBadge.hidden = classified.attentionCount === 0;
-      inboxBadge.textContent = classified.attentionCount > 0 ? formatBadgeCount(classified.attentionCount) : "";
+      const inboxLabel =
+        classified.attentionCount > 0 ? `多工作区收件箱（${classified.attentionCount} 项待处理）` : "多工作区收件箱";
+      inboxToggle.title = inboxLabel;
+      inboxToggle.setAttribute("aria-label", classified.attentionCount > 0 ? inboxLabel : "切换多工作区收件箱");
       inboxView.update(workspaces, runtimes, activeId);
       if (popover) refreshPopover(popover);
     },

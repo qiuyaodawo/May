@@ -1,4 +1,6 @@
 import { button, element, icon, type WebUiPreferenceStorage } from "./dom.js";
+import type { WebUiLocale } from "./types.js";
+import { themeToggleTitle } from "./ui-text.js";
 
 export type ThemeMode = "system" | "dark" | "light";
 
@@ -31,18 +33,13 @@ function writePreferences(prefs: ThemePreferences, storage?: WebUiPreferenceStor
 }
 
 const MODE_ORDER: readonly ThemeMode[] = ["system", "dark", "light"];
-const MODE_LABELS: Readonly<Record<ThemeMode, string>> = {
-  system: "跟随系统",
-  dark: "深色",
-  light: "浅色",
-};
 const MODE_ICONS: Readonly<Record<ThemeMode, "monitor" | "moon" | "sun">> = {
   system: "monitor",
   dark: "moon",
   light: "sun",
 };
 
-export function createThemeController(storage?: WebUiPreferenceStorage) {
+export function createThemeController(storage?: WebUiPreferenceStorage, locale?: WebUiLocale) {
   const root = document.documentElement;
   const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : undefined;
   let prefs = readPreferences(storage);
@@ -82,10 +79,10 @@ export function createThemeController(storage?: WebUiPreferenceStorage) {
   controls.append(modeButton);
 
   function updateControls(): void {
-    const modeLabel = MODE_LABELS[prefs.mode];
+    const label = themeToggleTitle(prefs.mode, locale);
     modeButton.replaceChildren(icon(MODE_ICONS[prefs.mode]));
-    modeButton.setAttribute("aria-label", `外观模式：${modeLabel}（点击切换）`);
-    modeButton.title = `外观模式：${modeLabel}（点击切换）`;
+    modeButton.setAttribute("aria-label", label);
+    modeButton.title = label;
   }
 
   media?.addEventListener(

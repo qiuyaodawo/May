@@ -80,7 +80,11 @@ export function createWorkbenchShell(config: WorkbenchShellOptions): WorkbenchSh
 
   const newButton = button("", onNewClick, "new-button");
   const newButtonLabel = element("span", "", options.newLabel ?? i18n.t("sidebar.new"));
-  newButton.append(icon("plus"), newButtonLabel);
+  const isMac =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+  const newShortcut = element("span", "new-shortcut", isMac ? "⌘N" : "Ctrl N");
+  newShortcut.setAttribute("aria-hidden", "true");
+  newButton.append(icon("plus"), newButtonLabel, newShortcut);
 
   const footer = element("div", "sidebar-footer");
   const connectionButton = button("", onOpenConnection, "connection-button");

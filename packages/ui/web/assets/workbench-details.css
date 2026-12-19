@@ -29,6 +29,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .details-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
   .detail-section {
     padding: 14px 0;
     border-bottom: 1px solid var(--line);

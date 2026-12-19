@@ -7,6 +7,8 @@ import { createReviewCommentChipBar, type DiffCommentStore, type DiffLineComment
 import type { WebUiAttachmentProvider } from "./dom.js";
 import { createFileAutocomplete, type WebUiFileSuggestionProvider } from "./file-autocomplete.js";
 import type { createUiTasks } from "./tasks.js";
+import type { WebUiLocale } from "./types.js";
+import { composerText } from "./ui-text.js";
 
 function extractImageFiles(list: FileList | null | undefined): File[] {
   if (!list) return [];
@@ -26,16 +28,18 @@ export function createComposer(
     readonly suggestFiles?: WebUiFileSuggestionProvider;
     readonly reviewComments?: DiffCommentStore;
     readonly onJumpToReviewComment?: (comment: DiffLineComment) => void;
+    readonly locale?: WebUiLocale;
   },
 ) {
   const { pending, has, act } = host;
+  const copy = composerText(host.locale);
   const composerArea = element("div", "composer-area");
   const form = element("form", "composer");
   const composer = element("textarea");
   composer.rows = 2;
   composer.maxLength = 16_384;
-  composer.placeholder = "描述任务或输入 / 命令 · Enter 发送";
-  composer.setAttribute("aria-label", "消息输入");
+  composer.placeholder = copy.placeholder;
+  composer.setAttribute("aria-label", copy.inputAriaLabel);
 
   const images = createComposerImageManager();
   const fileAutocomplete = createFileAutocomplete(composer, host.suggestFiles);
@@ -50,7 +54,7 @@ export function createComposer(
   const send = element("button", "send-button");
   send.type = "submit";
   send.append(icon("send"));
-  send.setAttribute("aria-label", "发送消息");
+  send.setAttribute("aria-label", copy.sendAriaLabel);
   const cancel = button(
     "",
     () => {
@@ -62,7 +66,7 @@ export function createComposer(
     "send-button stop-button",
   );
   cancel.append(icon("stop"));
-  cancel.setAttribute("aria-label", "取消当前运行");
+  cancel.setAttribute("aria-label", copy.cancelAriaLabel);
   cancel.hidden = true;
   rightActions.append(contextRing.root, cancel, send);
   const leftControls = element("div", "composer-left");

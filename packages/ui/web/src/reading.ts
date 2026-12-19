@@ -12,6 +12,8 @@ import {
   isExceptionalBlock,
 } from "./reading-model.js";
 import { createUiTasks } from "./tasks.js";
+import type { WebUiLocale } from "./types.js";
+import { readingText } from "./ui-text.js";
 import {
   createExplorationGroupNode,
   formatExplorationGroupSummary,
@@ -29,8 +31,10 @@ export function createTranscriptReader(
   inspect: (block: UiBlock) => void,
   showError: (error: unknown) => void,
   versions?: { fork(point: UiForkPoint): void; changes(runId: string): void },
+  locale?: WebUiLocale,
 ) {
   const { scroll, messages, approvals } = elements;
+  const copy = readingText(locale);
   const tasks = createUiTasks(showError);
   const controller = new AbortController();
 
@@ -73,6 +77,7 @@ export function createTranscriptReader(
       renderWindowSize += WINDOW_STEP;
       render();
     },
+    ...(locale ? { locale } : {}),
   });
   scroll.prepend(historyControls);
 
@@ -132,17 +137,19 @@ export function createTranscriptReader(
   function updateControls() {
     more.hidden = !state.snapshot?.reads?.history || !cursor;
     more.disabled = loading || state.connection !== "connected" || state.selecting;
-    more.textContent = query ? "加载更多匹配记录" : "加载更早记录";
+    more.textContent = query ? copy.loadMoreMatches : copy.loadMore;
     submit.disabled = loading || !state.snapshot?.selectedId || state.connection !== "connected" || state.selecting;
     searchForm.hidden = !state.snapshot?.reads?.history || (!visible.length && !query);
     clear.hidden = !query;
     latest.hidden = following || !state.snapshot?.blocks.length;
-    latest.textContent = unread ? "有新内容 · 回到最新" : "回到最新";
+    latest.textContent = unread ? copy.latestUnread : copy.latest;
     jumpApproval.hidden = !state.snapshot?.interactions.length;
-    jumpApproval.textContent = `定位待审批（${state.snapshot?.interactions.length ?? 0}）`;
+    jumpApproval.textContent = copy.jumpApproval(state.snapshot?.interactions.length ?? 0);
     const noTools = !visible.some((block) => block.kind === "tool") && !onlyErrors.checked;
     for (const control of toolControls) control.hidden = noTools;
     toolbar.hidden = [...toolbar.children].every((child) => (child as HTMLElement).hidden);
+    info.hidden = !info.textContent;
+    historyControls.hidden = [...historyControls.children].every((child) => (child as HTMLElement).hidden);
   }
 
   async function loadHistory(append: boolean) {
@@ -150,7 +157,7 @@ export function createTranscriptReader(
     const id = ++requestId;
     const selection = scope;
     loading = true;
-    info.textContent = "正在读取…";
+    info.textContent = copy.loading;
     updateControls();
     try {
       const page = await client.readHistory(requestedQuery, append ? (cursor ?? undefined) : undefined);
@@ -241,7 +248,12 @@ export function createTranscriptReader(
     previousInteractions = currentInteractions;
 
     const stats = computeReadingStats(visible, snapshot?.interactions ?? []);
-    summary.textContent = `已载入 ${stats.toolCount} 次工具调用 · 运行中 ${stats.runningTools} · 待审批 ${stats.pendingApprovals} · 异常 ${stats.exceptionalTools}`;
+    summary.textContent = copy.summary(
+      stats.toolCount,
+      stats.runningTools,
+      stats.pendingApprovals,
+      stats.exceptionalTools,
+    );
 
     const windowSlice = computeTranscriptWindow(visible, renderWindowSize, {
       disableWindowing: Boolean(query) || onlyErrors.checked,

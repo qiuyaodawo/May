@@ -137,7 +137,7 @@ export function createWebUiI18n(options?: {
 
 // @public
 export function createWorkspaceUI(client: UiClient, options?: WorkspaceUiOptions): {
-    status: HTMLSpanElement;
+    status: HTMLButtonElement;
     actions: HTMLDivElement;
     dialog: HTMLDialogElement;
     fork(point: UiForkPoint): void;
