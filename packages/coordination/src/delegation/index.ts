@@ -4,5 +4,6 @@ export * from "./subagent-host.js";
 export * from "./subagent-budget.js";
 export * from "./subagent-files.js";
 export * from "./subagent-instructions.js";
+export * from "./subagent-messaging.js";
 export * from "./subagents.js";
 export * from "./plugin.js";

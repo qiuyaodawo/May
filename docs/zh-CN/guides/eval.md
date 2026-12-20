@@ -49,6 +49,10 @@ SIGINT 和 SIGTERM 请求取消，并保留已经开始的执行记录。
 评估 Agent 完成任务的能力时，通过 Application 或 Coordination 适配器接入
 宿主配置的模型和权限策略。
 
+[五组协作对照实验](../../../apps/eval/examples/README.zh-CN.md)将单 Agent 与
+委派指导和同级通信的四种组合进行比较。先运行离线测试。真实实验调用已配置
+的模型并消耗 provider 额度。
+
 宿主可以通过以下函数运行已经注册的实验，参数包括 `EvalExperiment`、匹配的
 `EvalRegistry`、宿主管理的存储目录和取消信号：
 

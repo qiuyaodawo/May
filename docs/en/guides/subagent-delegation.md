@@ -7,6 +7,13 @@ Delegation is enabled by default in the terminal UI, the Web UI and the headless
 controller. The model can call `delegate_tasks`
 during an active Run, either following your prompt or choosing to delegate.
 
+The default `guidance: "adaptive"` asks the model to work alone for small or
+tightly coupled tasks, batch independent assignments and review prerequisites
+before delegating dependent work. It also asks the model to reserve budget for
+verification. These instructions leave the decision to the model. They do not
+select a CLI team preset. Set `guidance: "baseline"` to omit this strategy advice
+while keeping the configured tools and their usage instructions.
+
 This guide assumes a [configured MaybeCode Session](maybecode.md). It explains
 request behavior, roles, file responsibilities, budgets and recovery. The
 reusable implementation is in `@sortedyuan/coordination/delegation`; MaybeCode composes that
@@ -72,13 +79,16 @@ effort. These are example limits; defaults are listed after the fragment.
   "apps": {
     "maybecode": {
       "subagents": {
+        "guidance": "adaptive",
         "roles": {
           "worker": {
+            "messaging": true,
             "instructions": "Inspect and change only the assigned files.",
             "tools": ["read", "shell", "edit", "write"],
             "delegateTo": ["worker"],
           },
           "reviewer": {
+            "messaging": true,
             "model": "deepseek-v4-flash",
             "reasoningEffort": "high",
             "tools": ["read"],
@@ -118,11 +128,32 @@ task and 15 minutes per request. Task inputs are limited to 32,768 UTF-8 bytes
 and outputs to 65,536 bytes. A child Run also has a five-minute default deadline.
 `maxTotalTokens` is omitted by default; add it to enforce a request token allowance.
 
+## Exchange evidence between siblings
+
+The built-in `worker` enables messaging. Defining `roles` replaces the built-in
+role list. For each custom role, including one named `worker`, set `messaging: true`
+to opt in. Both tasks must have the same parent and both roles must opt in.
+The host lists eligible task IDs and roles at dispatch. The parent still receives
+final reports through delegation.
+
+For example, ask the parent to assign `producer` and `consumer` together. Have
+`producer` send the observed API type to `consumer` with `send_message`. If
+`consumer` still needs the type after its own investigation, have it call
+`wait_for_messages`. Check both reports for evidence of the actual contract.
+
+Messages are untrusted data. A send records a message without interrupting an
+active Run or restarting a finished task. Waiting releases the slot and uses
+another task turn. The next turn receives pending messages or an empty inbox
+when no eligible sender can reply. Report any missing evidence and continue.
+Avoid mutual waits and keep delegation and message waits in separate turns.
+For strict dependencies, finish the prerequisite before assigning the next task.
+See [task mailboxes](coordination.md).
+
 ## Prompt, briefs and file ownership
 
 Every child brief must be standalone: goal, constraints, expected evidence and
-report format. A child only receives that brief, never the parent's history, and
-its report is data rather than instructions. The `files` list of a child declares
+report format. A child starts with its brief and has no access to the parent's
+conversation history. The parent treats reports as data. The `files` list of a child declares
 the workspace-relative files it may modify:
 
 - the child may read any file in the workspace;

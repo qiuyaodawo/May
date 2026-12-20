@@ -26,6 +26,8 @@ export interface SubagentRole {
   readonly tools: readonly SubagentToolName[];
   /** 本角色可以通过 delegate_tasks 创建的角色。 */
   readonly delegateTo: readonly string[];
+  /** Allow messages with active siblings whose roles also opt in. */
+  readonly messaging?: boolean;
   readonly runBudget?: RunBudget;
 }
 
@@ -46,6 +48,7 @@ export interface SubagentLimits {
 
 /** @experimental */
 export interface SubagentConfiguration {
+  readonly guidance?: "adaptive" | "baseline";
   readonly roles: readonly SubagentRole[];
   readonly defaultRole: string;
   readonly limits: SubagentLimits;
@@ -63,6 +66,7 @@ export interface SubagentConfiguration {
  */
 export interface SubagentSettings {
   readonly enabled?: boolean;
+  readonly guidance?: "adaptive" | "baseline";
   readonly roles?: Readonly<Record<string, Omit<Partial<SubagentRole>, "name">>>;
   readonly defaultRole?: string;
   readonly limits?: Partial<SubagentLimits>;
@@ -102,9 +106,11 @@ export const DEFAULT_SUBAGENT_ROLE = "worker";
  */
 export function defaultSubagentConfiguration(): SubagentConfiguration {
   return Object.freeze({
+    guidance: "adaptive",
     roles: Object.freeze([
       Object.freeze({
         name: DEFAULT_SUBAGENT_ROLE,
+        messaging: true,
         tools: Object.freeze([...SUBAGENT_TOOL_NAMES]) as readonly SubagentToolName[],
         delegateTo: Object.freeze([DEFAULT_SUBAGENT_ROLE]) as readonly string[],
       }),
@@ -158,6 +164,7 @@ export function resolveSubagentConfiguration(
   }
   return Object.freeze(
     omitUndefined({
+      guidance: settings.guidance ?? base.guidance,
       roles,
       defaultRole,
       limits: Object.freeze({ ...base.limits, ...settings.limits }),

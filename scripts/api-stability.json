@@ -2266,6 +2266,14 @@
   {
     "package": "@sortedyuan/coordination",
     "entrypoint": "./delegation",
+    "symbol": "canMessageSibling",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation",
     "symbol": "createDelegationPlugin",
     "stability": "experimental",
     "since": "0.5.0",
@@ -2469,6 +2477,14 @@
     "symbol": "SharedWorkspaceFileGuard",
     "stability": "experimental",
     "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation",
+    "symbol": "siblingInstructions",
+    "stability": "experimental",
+    "since": "0.7.0",
     "docs": "docs/en/reference/stability.md"
   },
   {

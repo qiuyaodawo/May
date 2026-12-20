@@ -170,6 +170,12 @@
               "default": true,
               "description": "Sub-agent delegation for ordinary requests. Enabled by default."
             },
+            "guidance": {
+              "type": "string",
+              "enum": ["adaptive", "baseline"],
+              "default": "adaptive",
+              "description": "Use adaptive collaboration guidance or the baseline delegation instructions."
+            },
             "roles": {
               "type": "object",
               "minProperties": 1,
@@ -293,6 +299,11 @@
           "maxItems": 15,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/nonEmptyString" }
+        },
+        "messaging": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow messages between active siblings when both roles opt in. The built-in worker opts in."
         },
         "delegateTo": {
           "type": "array",

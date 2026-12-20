@@ -529,8 +529,10 @@ HTML 转换为便于阅读的文字，文字和 JSON 保留内容，其他类型
   [Skills 发现与路径](../guides/skills.md)。
 - `runBudget`：每次 Run 的时长、Step、模型及工具调用、token 和估算成本限制，
   见[Run 预算](../guides/run-budgets.md)。
-- `subagents`：默认启用，`false` 或 `{ "enabled": false }` 关闭。字段包含 `roles`
-  （`model`、`reasoningEffort`、`instructions`、`tools`、`delegateTo`、`runBudget`）、
+- `subagents`：默认启用，`false` 或 `{ "enabled": false }` 关闭。委派指导 `guidance`
+  可选 `adaptive`（默认）或 `baseline`。内置 worker 允许同级消息，自定义角色需
+  双方显式开启。字段包含 `roles`（`model`、`reasoningEffort`、`instructions`、
+  `tools`、`messaging`、`delegateTo`、`runBudget`）、
   `defaultRole`、`limits`（`maxConcurrent`、`maxTasks`、`maxDepth`、`maxTaskTurns`、
   `maxDurationMs`、`maxInputBytes`、`maxOutputBytes`）、子任务 `runBudget`，以及请求
   限制 `maxModelCalls`、`maxTotalTokens`、`reservationTokens`。没有 `roles` 时注册

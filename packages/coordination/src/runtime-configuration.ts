@@ -48,6 +48,7 @@ export function snapshotPolicy(policy: CoordinationPolicy): CoordinationPolicy {
       authorize: policy.authorize.bind(policy),
       authorizeDelegation: policy.authorizeDelegation?.bind(policy),
       authorizeMessage: policy.authorizeMessage?.bind(policy),
+      canSendToWaitingTask: policy.canSendToWaitingTask?.bind(policy),
       authorizeSteering: policy.authorizeSteering?.bind(policy),
       authorizeHandoff: policy.authorizeHandoff?.bind(policy),
       authorizeRetry: policy.authorizeRetry?.bind(policy),

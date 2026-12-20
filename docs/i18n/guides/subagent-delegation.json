@@ -8,8 +8,8 @@
     },
     {
       "heading": "Delegate work to sub-agents",
-      "en": "200768ed7eae45038640174a012f5694bbf75974504c5922ff745376f0ec4e7f",
-      "zh": "4afdc3c58f8b462a58ba54a1ecbaa3d42ff4ef56160df0c003a458145b4d6c3f"
+      "en": "621d6351a37ad3e15467579f57312cd3743d97d4928881c6ba09cc524df2edf6",
+      "zh": "6f2dba6e562a64152312468c89a71312f8fc9b58763e94f621e0717385d240f1"
     },
     {
       "heading": "Request delegated work",
@@ -23,13 +23,18 @@
     },
     {
       "heading": "Configuration",
-      "en": "e47c533be852f3c16222258d3149dd46c6806e7156c8bd62f7dc28a56d1dfb32",
-      "zh": "8c8af6cc4f28fdb2a8e3bd8578ab6a2624afee82756e03e67e05a008fefa86b9"
+      "en": "1f5a5820e003e3a40623df1c7a48170cfaf16aa6910e3bcd8c11904adab5d0eb",
+      "zh": "0a8d6604c5cf3e954779f9d63ff69d0fef352af472370d15bb913d80d1700a3e"
+    },
+    {
+      "heading": "Exchange evidence between siblings",
+      "en": "25fbd746f0b1090e09fab89f2c093eb5dc3549d691a97b4829310fd174858bc1",
+      "zh": "a237f4565b51493434dfe07532bb354c705d714e10e2df61efcc3dc29069d593"
     },
     {
       "heading": "Prompt, briefs and file ownership",
-      "en": "1564cab53c123886cf985389bb09b18cdadbd233cd63c31d6d99e9c4d5b530b9",
-      "zh": "1a29bb3bba51f5d01d8b3b8e1c652d3865928a61e65b05446ca32521dfa01a48"
+      "en": "b8085f67a517734bde4e3df7799c060d01d8db71c4e3a0ef140b595fcf59d2fd",
+      "zh": "db309a866d901e4494a4ba83693a884a9fd65bb752df5c46adc130693ca2dfd8"
     },
     {
       "heading": "Budget",

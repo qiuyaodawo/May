@@ -13,6 +13,7 @@ export function delegationInstructions(configuration: SubagentConfiguration, ava
 export function subagentInstructions(options: {
     readonly base: string;
     readonly role: SubagentRole;
+    readonly configuration?: SubagentConfiguration;
     readonly workspace: string;
     readonly maxDepthReached: boolean;
     readonly files?: readonly string[];
