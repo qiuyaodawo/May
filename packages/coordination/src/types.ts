@@ -27,9 +27,18 @@ export interface TaskSpec {
  */
 export interface TaskOutput {
   readonly text: string;
+  /** A voluntary stage result, not a final answer. Only a verified boundary can be continued. */
+  readonly partial?: true;
   readonly runId?: string;
   readonly usage?: Usage;
   readonly budget?: RunBudgetSnapshot;
+}
+
+/** @experimental */
+export interface DelegationWaitOptions {
+  readonly waitPolicy?: "all" | "any" | "first-success" | "batch";
+  /** Milliseconds after the first terminal result. Batch only, default 5000, maximum 60000. */
+  readonly batchWindowMs?: number;
 }
 
 /** @experimental */
@@ -100,7 +109,7 @@ export interface TaskGraphRevision {
 }
 
 /** @experimental */
-export interface CoordinationTask extends TaskSpec {
+export interface CoordinationTask extends TaskSpec, DelegationWaitOptions {
   /** 本轮执行前保存的 adapter 恢复协议版本；旧记录可以省略。 */
   readonly recoveryVersion?: number;
   /** Zero-based attempt; absent in older journals means zero. */
@@ -122,6 +131,18 @@ export interface CoordinationTask extends TaskSpec {
   readonly steeringTurn?: number;
   /** Persisted before yielding; only direct children may be waited on. */
   readonly waitFor?: readonly string[];
+  /** Absolute time persisted when the first member of a batch finishes. */
+  readonly batchDeadline?: number;
+  /** Children not included in the last wakeup. Explicitly wait for them to collect their results. */
+  readonly pendingChildren?: readonly string[];
+  /** Earlier stage results and the parent instructions that resumed this Session. */
+  readonly continuations?: readonly {
+    readonly commandId: string;
+    readonly parentTurn: number;
+    readonly turn: number;
+    readonly input: string;
+    readonly output: TaskOutput;
+  }[];
   /** An explicit peer-message wait; mutually exclusive with a child wait. */
   readonly waitForMessages?: boolean;
   /** Reserved once before this turn's dispatch, including an empty inbox. */
@@ -136,6 +157,7 @@ export interface CoordinationTask extends TaskSpec {
   readonly cancelRequested?: boolean;
   readonly output?: TaskOutput;
   readonly detail?: string;
+  readonly limitedBy?: string;
 }
 
 /** @experimental */
@@ -188,6 +210,7 @@ export interface TaskExecution {
     readonly status: TaskStatus;
     readonly output?: TaskOutput;
     readonly detail?: string;
+    readonly limitedBy?: string;
   }[];
 }
 
@@ -199,8 +222,14 @@ export interface TaskExecutionContext {
   delegate?(
     commandId: string,
     tasks: readonly TaskSpec[],
-    options?: { readonly background?: boolean },
-  ): Promise<{ readonly taskIds: readonly string[] }>;
+    options?: DelegationWaitOptions & { readonly background?: boolean },
+  ): Promise<{
+    readonly taskIds: readonly string[];
+    readonly deferred?: readonly { readonly id: string; readonly reason: string }[];
+    readonly rejected?: readonly { readonly id: string; readonly reason: string }[];
+  }>;
+  waitForDelegatedTasks?(commandId: string, taskIds: readonly string[], options?: DelegationWaitOptions): Promise<void>;
+  continueDelegatedTask?(commandId: string, taskId: string, input: string): Promise<void>;
   checkDelegatedTask?(taskId: string): Promise<DelegatedTaskStatus>;
   steerDelegatedTask?(commandId: string, taskId: string, input: string): Promise<{ readonly accepted: boolean }>;
   sendMessage?(commandId: string, message: TaskMessageSpec): Promise<{ readonly messageId: string }>;
@@ -209,7 +238,7 @@ export interface TaskExecutionContext {
 }
 
 /** @experimental */
-export type DelegatedTaskStatus = Pick<CoordinationTask, "id" | "status" | "output" | "detail" | "turn">;
+export type DelegatedTaskStatus = Pick<CoordinationTask, "id" | "status" | "output" | "detail" | "turn" | "limitedBy">;
 
 /** @experimental */
 export interface TaskYield {
@@ -221,7 +250,7 @@ export type TaskRecovery =
   | { readonly status: "not-started" }
   | { readonly status: "completed"; readonly output: TaskOutput }
   | { readonly status: "yielded" }
-  | { readonly status: "failed"; readonly detail: string }
+  | { readonly status: "failed"; readonly detail: string; readonly limitedBy?: string }
   | { readonly status: "cancelled"; readonly detail: string }
   | { readonly status: "recovery-required"; readonly detail: string };
 
@@ -247,6 +276,18 @@ export interface CoordinationPolicy {
   /** Bump whenever execution authority or task routing changes. Checked on resume. */
   readonly version: string;
   authorize(task: Readonly<TaskSpec>, coordinationId: string): boolean | Promise<boolean>;
+  /** Return a refusal reason to fail a queued turn before invoking its adapter. */
+  checkDispatch?(
+    task: Readonly<CoordinationTask>,
+    coordinationId: string,
+  ): string | undefined | Promise<string | undefined>;
+  /** Default deny. Only direct children with a verified stage result may continue. */
+  authorizeContinuation?(
+    parent: Readonly<CoordinationTask>,
+    child: Readonly<CoordinationTask>,
+    input: string,
+    coordinationId: string,
+  ): boolean | Promise<boolean>;
   /** Default deny. Approval of a delegation tool does not bypass this policy. */
   authorizeDelegation?(
     parent: Readonly<CoordinationTask>,

@@ -34,9 +34,12 @@ export interface ApplicationAgentOptions {
         readonly execution: TaskExecution;
     }) => AgentDefinition);
     readonly delegation?: boolean;
+    // (undocumented)
+    readonly delegationOptions?: DelegationToolOptions;
     readonly handoff?: boolean;
     readonly messaging?: boolean;
     readonly onOpen?: (application: AgentApplication, execution: TaskExecution) => void;
+    readonly partialResults?: boolean;
     readonly store: SessionStore;
     // (undocumented)
     readonly version: string;
@@ -158,6 +161,7 @@ export interface CoordinationLimits {
 export interface CoordinationPolicy {
     // (undocumented)
     authorize(task: Readonly<TaskSpec>, coordinationId: string): boolean | Promise<boolean>;
+    authorizeContinuation?(parent: Readonly<CoordinationTask>, child: Readonly<CoordinationTask>, input: string, coordinationId: string): boolean | Promise<boolean>;
     authorizeDelegation?(parent: Readonly<CoordinationTask>, child: Readonly<TaskSpec>, coordinationId: string): boolean | Promise<boolean>;
     authorizeGraphRewrite?(change: Readonly<TaskGraphChange>, snapshot: CoordinationSnapshot): boolean | Promise<boolean>;
     authorizeHandoff?(source: Readonly<TaskController_2>, target: Readonly<TaskSpec>, input: string, coordinationId: string): boolean | Promise<boolean>;
@@ -166,6 +170,7 @@ export interface CoordinationPolicy {
     // (undocumented)
     authorizeSteering?(parent: Readonly<CoordinationTask>, child: Readonly<CoordinationTask>, input: string, coordinationId: string): boolean | Promise<boolean>;
     canSendToWaitingTask?(sender: Readonly<CoordinationTask>, recipient: Readonly<CoordinationTask>): boolean;
+    checkDispatch?(task: Readonly<CoordinationTask>, coordinationId: string): string | undefined | Promise<string | undefined>;
     readonly version: string;
 }
 
@@ -240,7 +245,7 @@ export interface CoordinationStore {
 }
 
 // @public (undocumented)
-export interface CoordinationTask extends TaskSpec {
+export interface CoordinationTask extends TaskSpec, DelegationWaitOptions {
     // (undocumented)
     readonly agentVersion: string;
     readonly attempt?: number;
@@ -249,8 +254,16 @@ export interface CoordinationTask extends TaskSpec {
     // (undocumented)
     readonly attemptStartTurn?: number;
     readonly backgroundFromTurn?: number;
+    readonly batchDeadline?: number;
     // (undocumented)
     readonly cancelRequested?: boolean;
+    readonly continuations?: readonly {
+        readonly commandId: string;
+        readonly parentTurn: number;
+        readonly turn: number;
+        readonly input: string;
+        readonly output: TaskOutput;
+    }[];
     // (undocumented)
     readonly createdByCommand?: string;
     // (undocumented)
@@ -263,9 +276,12 @@ export interface CoordinationTask extends TaskSpec {
     readonly handoffs?: readonly TaskHandoff[];
     readonly inbox?: readonly string[];
     // (undocumented)
+    readonly limitedBy?: string;
+    // (undocumented)
     readonly output?: TaskOutput;
     // (undocumented)
     readonly parentTaskId?: string;
+    readonly pendingChildren?: readonly string[];
     readonly pendingHandoff?: HandoffSpec & {
         readonly commandId: string;
         readonly agentVersion: string;
@@ -305,6 +321,9 @@ export function createCoordinationTools(context: TaskExecutionContext, onYield: 
 export function createDelegatedTaskTools(context: TaskExecutionContext): readonly Tool[];
 
 // @public
+export function createDelegationControlTools(context: TaskExecutionContext, yielded: () => void, options?: DelegationToolOptions): Tool[];
+
+// @public
 export function createDelegationTool(context: TaskExecutionContext, yielded: () => void, options?: DelegationToolOptions): Tool;
 
 // @public (undocumented)
@@ -314,15 +333,22 @@ export function createStreamConcurrencyLimiter(limit: number): StreamConcurrency
 export function createStreamConcurrencyModel(model: Model, limit: number | StreamConcurrencyLimiter): Model;
 
 // @public (undocumented)
-export type DelegatedTaskStatus = Pick<CoordinationTask, "id" | "status" | "output" | "detail" | "turn">;
+export type DelegatedTaskStatus = Pick<CoordinationTask, "id" | "status" | "output" | "detail" | "turn" | "limitedBy">;
 
 // @public (undocumented)
-export interface DelegationToolOptions {
+export interface DelegationToolOptions extends DelegationWaitOptions {
     readonly agents?: readonly string[];
     // (undocumented)
     readonly background?: boolean;
     readonly guidance?: string;
     readonly maxInputBytes?: number;
+}
+
+// @public (undocumented)
+export interface DelegationWaitOptions {
+    readonly batchWindowMs?: number;
+    // (undocumented)
+    readonly waitPolicy?: "all" | "any" | "first-success" | "batch";
 }
 
 // @public
@@ -383,6 +409,12 @@ export interface ModelReservation {
     // (undocumented)
     readonly costUsd?: number;
     // (undocumented)
+    readonly retainCostUsd?: number;
+    readonly retainModelCalls?: number;
+    // (undocumented)
+    readonly retainTokens?: number;
+    readonly taskId?: string;
+    // (undocumented)
     readonly totalTokens: number;
 }
 
@@ -419,8 +451,7 @@ export interface SharedBudgetCall {
 export interface SharedBudgetLimits {
     // (undocumented)
     readonly maxCostUsd?: number;
-    // (undocumented)
-    readonly maxModelCalls: number;
+    readonly maxModelCalls: number | null;
     // (undocumented)
     readonly maxTotalTokens?: number;
     // (undocumented)
@@ -534,6 +565,7 @@ export interface TaskExecution {
         readonly status: TaskStatus;
         readonly output?: TaskOutput;
         readonly detail?: string;
+        readonly limitedBy?: string;
     }[];
 }
 
@@ -541,10 +573,20 @@ export interface TaskExecution {
 export interface TaskExecutionContext {
     // (undocumented)
     checkDelegatedTask?(taskId: string): Promise<DelegatedTaskStatus>;
-    delegate?(commandId: string, tasks: readonly TaskSpec[], options?: {
+    // (undocumented)
+    continueDelegatedTask?(commandId: string, taskId: string, input: string): Promise<void>;
+    delegate?(commandId: string, tasks: readonly TaskSpec[], options?: DelegationWaitOptions & {
         readonly background?: boolean;
     }): Promise<{
         readonly taskIds: readonly string[];
+        readonly deferred?: readonly {
+            readonly id: string;
+            readonly reason: string;
+        }[];
+        readonly rejected?: readonly {
+            readonly id: string;
+            readonly reason: string;
+        }[];
     }>;
     // (undocumented)
     handoff?(commandId: string, handoff: HandoffSpec): Promise<{
@@ -563,6 +605,8 @@ export interface TaskExecutionContext {
     steerDelegatedTask?(commandId: string, taskId: string, input: string): Promise<{
         readonly accepted: boolean;
     }>;
+    // (undocumented)
+    waitForDelegatedTasks?(commandId: string, taskIds: readonly string[], options?: DelegationWaitOptions): Promise<void>;
     // (undocumented)
     waitForMessages?(commandId: string): Promise<void>;
 }
@@ -622,6 +666,7 @@ export interface TaskMessageSpec {
 export interface TaskOutput {
     // (undocumented)
     readonly budget?: RunBudgetSnapshot;
+    readonly partial?: true;
     // (undocumented)
     readonly runId?: string;
     // (undocumented)
@@ -641,6 +686,7 @@ export type TaskRecovery = {
 } | {
     readonly status: "failed";
     readonly detail: string;
+    readonly limitedBy?: string;
 } | {
     readonly status: "cancelled";
     readonly detail: string;

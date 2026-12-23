@@ -35,6 +35,11 @@ MaybeCode 的主 Run 默认为 32，子 Agent 的子 Run 默认为 24。
 整个工具批次开始执行前会预留调用额度，包括并行调度。模型计数统计获准进入的循环步骤，
 不统计 provider HTTP 重试。
 
+在 May 或 MaybeCode 中将顶层 `maxSteps` 设为 `null` 可以取消宿主的步数上限。
+显式指定的 `runBudget.maxSteps` 仍须为正整数，且继续生效。如果两处都没有步数上限，
+模型钩子会省略 `remaining.steps`。无人值守时建议另设时间、token 或费用上限。
+[委派预算](subagent-delegation.md)按多个 Run 的真实调用尝试计数，也包括压缩请求。
+
 可用限制字段如下：
 
 | 字段             | 单位与统计边界                               |
@@ -98,6 +103,19 @@ OpenAI Responses 与兼容 adapter 保存缓存和 reasoning 明细，并注明�
 使计价结果不完整。Provider 上报金额保留币种与来源，May 不进行汇率转换。
 
 ## 检查结果与预算错误
+
+在 `runtimeHooks.modelBefore` 处理函数中读取 `context.budget`，可以取得
+`RunBudgetProgress` 快照。`used` 已计入本次模型请求，`remaining.steps` 使用较小的步数上限。
+其他剩余额度仅在配置了对应限制且可以计量时提供。任一额度剩余不超过 10%，或步数、
+模型调用、工具调用中任一项剩余不超过两次时，`finalizing` 为真。该信号不会增加时间或调用额度。
+
+开启 `apps.maybecode.budgetAwareness` 后，MaybeCode 会在主模型输入中附加提醒。
+第一步之后进入收尾阶段时，系统会拒绝新委派、子任务续跑和后台 Shell 启动。
+在最后一次请求前仍可检查或停止已有任务。到达最后一步或最后一次模型调用时，
+主 Agent 只能直接回答，单步 Run 也遵循此规则。工具调用次数用完后，模型同样无法使用工具。
+服务端工具续接会保留原输入。同一工具多次成功返回完全相同的文本或
+JSON 时，如果工具名和内容序列化后达到 4,096 个字符，后续副本可改为引用请求中仍然存在的
+第一份结果。Session 历史保留原始结果。
 
 `RunResult.budget` 报告耗时、获准步骤／模型调用、预留工具调用、已知 token、成本、
 `usageComplete`、`costComplete`、`costKind` 和 `latestCost`。`latestCost` 保留价格

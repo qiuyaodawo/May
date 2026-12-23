@@ -31,6 +31,8 @@ export type DelegationEvent = {
 // @public
 export interface DelegationRequest {
     // (undocumented)
+    readonly budget?: DelegationState["budget"];
+    // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
     readonly mainRunIds: readonly string[];
@@ -69,7 +71,10 @@ export interface DelegationState {
     readonly budget?: {
         readonly modelCalls: number;
         readonly totalTokens: number;
-        readonly maxModelCalls: number;
+        readonly maxModelCalls: number | null;
+        readonly costUsd?: number;
+        readonly costComplete?: boolean;
+        readonly maxCostUsd?: number;
         readonly maxTotalTokens?: number;
         readonly usageComplete: boolean;
     };
@@ -91,6 +96,12 @@ export type DelegationStatus = "running" | "completed" | "failed" | "cancelled" 
 
 // @public (undocumented)
 export interface DelegationTask {
+    readonly accounting?: {
+        readonly modelCalls: number;
+        readonly totalTokens: number;
+        readonly usageComplete: boolean;
+        readonly costUsd?: number;
+    };
     // (undocumented)
     readonly budget?: {
         readonly modelCalls: number;
@@ -104,9 +115,14 @@ export interface DelegationTask {
     readonly files?: readonly string[];
     // (undocumented)
     readonly id: string;
+    // (undocumented)
+    readonly limitedBy?: string;
     readonly output?: string;
     // (undocumented)
     readonly parentTaskId?: string;
+    // (undocumented)
+    readonly partial?: boolean;
+    readonly progress?: string;
     readonly role: string;
     readonly runId?: string;
     // (undocumented)

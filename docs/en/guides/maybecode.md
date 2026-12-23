@@ -102,6 +102,41 @@ integration over stdio JSON-RPC, run `maybecode acp`; protocol output stays stri
 on `stdout` while console logs are redirected to `stderr`, supporting session lifecycle,
 `build`/`plan` modes, and `_session/steering`.
 
+## Preserve work during a long Run
+
+For an editor session that needs more than 32 steps per Run, use
+`maybecode acp --max-steps 64`. Check [Run budgets](run-budgets.md) for
+tighter limits. Ask the Agent to write a usable version to the requested
+paths early and run the task's checks against those files.
+
+With budget awareness on, the main Agent must return text on its last model
+request. Use `/delegations` to inspect the shared budget and distinguish a
+child's `partial` report from a `limited` stop. See
+[staged delegation](subagent-delegation.md) to enable early wake-ups and
+continue a verified partial result within the same request.
+
+With the default writable tools and policy, the Agent can use `delivery` to
+protect a working version before experimenting. Plan mode blocks this tool.
+
+1. Call `save` with `paths` and an optional `note` describing the checks. Keep
+   the returned `id`. Use `list` to find it again.
+2. Call `verify` with that `id` and the same ordered paths. Inspect `changed`
+   and the files before allowing a restore. This compares contents only.
+3. To replace those files, call `restore` with the same arguments and the
+   `current` digest from verification. A changed digest blocks the restore.
+   Check the files if rollback reports an error, then rerun the task's checks.
+
+The tool keeps the six most recent snapshots in memory, each with up to
+16 UTF-8 text files totaling 2 MiB. Closing the tool loses the snapshots.
+Keep the best version on disk. The Agent decides which version to keep.
+
+Only `restore` prepares a Git checkpoint when Git management is enabled.
+It checks contents again just before replacing each file. Pause external
+writers during recovery. They do not share the workspace locks, and a
+multi-file restore can fail partway through. Existing files retain their
+permissions. On POSIX, recreated files use owner-only permissions. Reapply
+any required executable bits after inspecting the restored content.
+
 ## First-run setup
 
 When `~/.may/config.json` is missing, an interactive terminal opens an English

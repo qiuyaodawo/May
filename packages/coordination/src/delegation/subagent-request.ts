@@ -1,7 +1,9 @@
+import { admissionFor, admissions, DelegationAdmission } from "./subagent-admission.js";
 import { randomUUID } from "node:crypto";
 import type { AgentApplicationEvent } from "@sortedyuan/may";
 import { BackgroundTaskGroup, RunCancelledError, omitUndefined, type RunResult } from "@sortedyuan/may/core";
-import { CoordinationRuntime, type CoordinationSnapshot, type CoordinationTask } from "../index.js";
+import { CoordinationRuntime, sharedBudgetTotals, type CoordinationSnapshot, type CoordinationTask } from "../index.js";
+import { RequestReport, failure, statusOf } from "./subagent-report.js";
 import type { SessionSubmitOptions } from "@sortedyuan/may/session";
 import type { DelegationRequest, DelegationRequestRun, DelegationRun, DelegationState } from "./delegation.js";
 import type { SubagentFileGuard } from "./subagent-files.js";
@@ -20,7 +22,9 @@ interface MainRunRecord {
 /** 一次用户请求：主 Session、它的子任务与请求额度账本。 */
 export class SubagentRequest {
   readonly requestId = `req-${randomUUID()}`;
+  readonly stop = new AbortController();
   readonly run: DelegationRun;
+  readonly report: RequestReport;
   state: DelegationState | undefined;
   settled: Promise<void> = Promise.resolve();
   runtime: CoordinationRuntime | undefined;
@@ -36,6 +40,7 @@ export class SubagentRequest {
   /** 账本中每一次调用都按 provider 上报的 usage 结账时为 true。 */
   private usageComplete = true;
   private readonly guards = new Map<string, SubagentFileGuard>();
+  private readonly previousFiles = new Map<string, readonly string[]>();
   private readonly records: MainRunRecord[] = [];
   private readonly startedAt = Date.now();
   private firstRunId: string | undefined;
@@ -61,6 +66,7 @@ export class SubagentRequest {
     private readonly plan: SubagentRequestPlan,
     private readonly mode: "submit" | "continue",
   ) {
+    this.report = new RequestReport(host.options.configuration, this.startedAt);
     this.firstRun = new Promise<string>((resolve, reject) => {
       this.resolveFirstRun = resolve;
       this.rejectFirstRun = reject;
@@ -85,15 +91,35 @@ export class SubagentRequest {
   }
 
   changedFiles(): Map<string, readonly string[]> {
-    return new Map([...this.guards].map(([id, guard]) => [id, guard.changedFiles()]));
+    return new Map([...this.guards].map(([id, guard]) => [id, this.files(id, guard)]));
+  }
+
+  private files(id: string, guard: SubagentFileGuard) {
+    return [...new Set([...(this.previousFiles.get(id) ?? []), ...guard.changedFiles()])];
   }
 
   registerGuard(taskId: string, guard: SubagentFileGuard): void {
+    const previous = this.guards.get(taskId);
+    if (previous) this.previousFiles.set(taskId, this.files(taskId, previous));
     this.guards.set(taskId, guard);
   }
 
   guard(taskId: string): SubagentFileGuard | undefined {
     return this.guards.get(taskId);
+  }
+
+  recordProgress(taskId: string, summary: string): void {
+    this.report.progress.set(taskId, summary);
+    this.refresh(this.runtime?.snapshot());
+  }
+
+  async currentStatus(taskId = MAIN_TASK_ID) {
+    const admission = admissionFor(this.ledger);
+    return admission.serial.run(async () => {
+      await this.checkBudget();
+      this.refresh(this.runtime?.snapshot());
+      return { tasks: this.state?.tasks ?? [], totals: this.totals, capacity: admission.capacity(this.totals, taskId) };
+    });
   }
 
   /** 一轮主会话的 submit 选项；身份与取消由 agent 负责。 */
@@ -123,7 +149,7 @@ export class SubagentRequest {
         async (value) => {
           record.settled = { ok: true, value };
           await this.checkBudget();
-          this.refresh();
+          this.refresh(this.runtime?.snapshot());
         },
         (error: unknown) => {
           record.settled = { ok: false, error };
@@ -168,6 +194,7 @@ export class SubagentRequest {
   /** 停止请求：主 Run、全部子任务及其后代。 */
   async cancel(reason: string): Promise<boolean> {
     this.cancelling ??= reason;
+    this.stop.abort(reason);
     const runtime = this.runtime;
     if (runtime === undefined) {
       const error = new RunCancelledError(reason);
@@ -190,18 +217,24 @@ export class SubagentRequest {
   private async checkBudget(): Promise<void> {
     const ledger = this.ledger;
     if (ledger === undefined) return;
-    const totals = await ledger.totals();
+    const snapshot = await ledger.snapshot();
+    this.report.update(snapshot);
+    const totals = sharedBudgetTotals(snapshot);
     this.totals = totals;
     // usage 完整性直接来自账本：没有上报 usage 的调用与按预留值计账的估计值都使它为 false。
     this.usageComplete = totals.usageComplete;
     if (!totals.blocked || this.cancelling !== undefined) return;
     const configuration = this.host.options.configuration;
     this.budgetReason ??=
-      totals.modelCalls > configuration.maxModelCalls
+      configuration.maxModelCalls !== null && totals.modelCalls > configuration.maxModelCalls
         ? `Request model call budget exhausted: ${totals.modelCalls}/${configuration.maxModelCalls}`
         : configuration.maxTotalTokens !== undefined && totals.totalTokens > configuration.maxTotalTokens
           ? `Request token budget exhausted: ${totals.totalTokens}/${configuration.maxTotalTokens} tokens`
-          : "Request model usage is unknown; the request stops before the next model call";
+          : configuration.maxCostUsd !== undefined && totals.costUsd > configuration.maxCostUsd
+            ? `Request cost budget exhausted: ${totals.costUsd}/${configuration.maxCostUsd} USD`
+            : snapshot.calls.some((call) => call.exceededReservation)
+              ? "A request exceeded its per-call budget reservation"
+              : "Request model usage or cost is unknown; the request stops before the next model call";
     this.failure ??= new Error(this.budgetReason);
   }
 
@@ -233,18 +266,30 @@ export class SubagentRequest {
         omitUndefined({
           maxModelCalls: configuration.maxModelCalls,
           maxTotalTokens: configuration.maxTotalTokens,
+          maxCostUsd: configuration.maxCostUsd,
+          tokenPrices: configuration.tokenPrices,
+          reservationCostUsd: configuration.reservationCostUsd,
+          reserveMainCostUsd: configuration.reserveMainCostUsd,
           reservationTokens: configuration.reservationTokens,
+          reserveMainCalls: configuration.reserveMainCalls,
+          reserveMainTokens: configuration.reserveMainTokens,
         }),
       );
       checkNotCancelled();
-      this.totals = await this.ledger.totals();
+      const admission = new DelegationAdmission(
+        this.ledger,
+        configuration,
+        this.report,
+        () => this.runtime?.snapshot().tasks ?? [],
+      );
+      admissions.set(this.ledger, admission);
       await this.checkBudget();
       checkNotCancelled();
       runtime = await CoordinationRuntime.create({
         id: this.requestId,
         store: this.host.coordinationStore(this.requestId),
         agents: host.agents(this.mode),
-        policy: host.policy(),
+        policy: { ...host.policy(), checkDispatch: (task) => admission.checkDispatch(task) },
         limits: host.limits(),
         tasks: [
           {
@@ -314,7 +359,10 @@ export class SubagentRequest {
       await this.checkBudget();
       this.state = this.project(snapshot);
       const main = snapshot.tasks.find((task) => task.id === MAIN_TASK_ID);
-      outcome = main?.status === "completed" ? this.resultOf(main) : failure(main, this.failure, this.cancelling);
+      outcome =
+        main?.status === "completed" && this.state.status !== "recovery-required"
+          ? this.resultOf(main)
+          : failure(main, this.failure, this.cancelling, snapshot);
     } catch (error) {
       outcome = asError(error);
     }
@@ -386,6 +434,7 @@ export class SubagentRequest {
   private async relayEvents(runtime: CoordinationRuntime): Promise<void> {
     for await (const event of runtime.events) {
       if (event.type === "state.changed") {
+        admissionFor(this.ledger).observe(event.snapshot.tasks);
         this.refresh(event.snapshot);
       } else if (event.type === "agent.event") {
         this.relayAgentEvent(event.taskId, event.sessionId, event.event);
@@ -426,16 +475,19 @@ export class SubagentRequest {
     const changedFiles = this.changedFiles();
     return {
       requestId: this.requestId,
-      status: statusOf(snapshot, this.cancelling, this.budgetReason),
+      status: statusOf(snapshot.tasks, this.cancelling, this.budgetReason, !!configuration.scheduling),
       mainRunIds: this.records.map((record) => record.runId),
       startedAt: this.startedAt,
       updatedAt: Date.now(),
-      tasks: snapshot.tasks.map((task) => this.host.projectTask(task, snapshot, changedFiles)),
+      tasks: snapshot.tasks.map((task) => this.report.project(this.host.projectTask(task, snapshot, changedFiles))),
       budget: omitUndefined({
         modelCalls: this.totals.modelCalls,
         totalTokens: this.totals.totalTokens,
         maxModelCalls: configuration.maxModelCalls,
         maxTotalTokens: configuration.maxTotalTokens,
+        maxCostUsd: configuration.maxCostUsd,
+        costUsd: this.totals.costComplete ? this.totals.costUsd : undefined,
+        costComplete: this.totals.costComplete,
         usageComplete: this.usageComplete,
       }),
     };
@@ -451,6 +503,7 @@ export class SubagentRequest {
       ...(this.ended ? { finishedAt: this.state.updatedAt } : {}),
       mainRunIds: this.state.mainRunIds,
       tasks: this.state.tasks,
+      ...omitUndefined({ budget: this.state.budget }),
     };
     host.requests = [record, ...host.requests.filter((request) => request.requestId !== this.requestId)].slice(
       0,
@@ -458,37 +511,6 @@ export class SubagentRequest {
     );
     await host.options.saveRequests(host.requests);
   }
-}
-
-function statusOf(
-  snapshot: CoordinationSnapshot,
-  cancelling: string | undefined,
-  budgetReason: string | undefined,
-): DelegationState["status"] {
-  const tasks = snapshot.tasks;
-  if (tasks.some((task) => task.status === "recovery-required")) return "recovery-required";
-  if (tasks.some((task) => ["queued", "running", "waiting", "cancelling"].includes(task.status))) return "running";
-  if (budgetReason !== undefined) return "failed";
-  if (cancelling !== undefined) return "cancelled";
-  if (tasks.some((task) => task.status === "failed")) return "failed";
-  if (tasks.some((task) => task.status === "cancelled")) return "cancelled";
-  return "completed";
-}
-
-function failure(
-  main: CoordinationTask | undefined,
-  runtimeFailure: Error | undefined,
-  cancelling: string | undefined,
-): Error {
-  if (runtimeFailure !== undefined) return runtimeFailure;
-  if (main === undefined) return new Error("The request has no main task record");
-  if (main.status === "cancelled") return new RunCancelledError(cancelling ?? main.detail ?? "Request cancelled");
-  if (main.status === "recovery-required") {
-    return new Error(
-      `Sub-agent work needs verified recovery before it can continue: ${main.detail ?? "unknown interrupted tool effects"}`,
-    );
-  }
-  return new Error(`The main request task is ${main.status}: ${main.detail ?? "no durable result"}`);
 }
 
 function asError(error: unknown): Error {

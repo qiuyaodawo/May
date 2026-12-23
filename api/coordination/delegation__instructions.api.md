@@ -5,6 +5,7 @@
 ```ts
 
 import { RunBudget } from '@sortedyuan/may/core';
+import { TokenPrices } from '@sortedyuan/may/core';
 
 // @public
 export function delegationInstructions(configuration: SubagentConfiguration, available: boolean): string;

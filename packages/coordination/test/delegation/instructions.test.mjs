@@ -43,6 +43,24 @@ test("baseline keeps the existing parent and child prompts without strategy guid
   assert.doesNotMatch(baseline, /Choosing how to collaborate/u);
 });
 
+test("uncapped requests describe the same limits to parents and delegating children", () => {
+  const configuration = resolveSubagentConfiguration({
+    maxModelCalls: null,
+    maxTotalTokens: 60000,
+    scheduling: { strategy: "competing", waitPolicy: "first-success" },
+  });
+  const role = configuration.roles[0];
+  const parent = delegationInstructions(configuration, true);
+  const child = subagentInstructions({ base: "", workspace: ".", configuration, role, maxDepthReached: false });
+  for (const prompt of [parent, child]) {
+    assert.equal(prompt.match(/uncapped model calls and 60000 tokens/gu)?.length, 1);
+    assert.doesNotMatch(prompt, /null model|undefined model/u);
+    assert.match(prompt, /Messaging between children/u);
+  }
+  assert.match(parent, /Compare distinct hypotheses/u);
+  assert.match(parent, /Default wait policy: first-success/u);
+});
+
 test("messaging guidance follows authorized child roles independently of the strategy selection", () => {
   const roles = {
     worker: { delegateTo: ["reviewer", "reader"], messaging: true },

@@ -10,6 +10,7 @@ import {
   type UsagePricer,
 } from "@sortedyuan/may/core";
 import { amount, count, resourceId } from "./resource-journal.js";
+import { MAX_JOURNAL_CALLS } from "./shared-budget-types.js";
 import type {
   ModelReservation,
   SharedBudgetCall,
@@ -18,9 +19,37 @@ import type {
   SharedBudgetSnapshot,
 } from "./shared-budget-types.js";
 
+/** Delegation and direct request-ledger callers use the same upfront validation. */
+export function requestCostError(
+  limits: Pick<SharedBudgetLimits, "maxCostUsd"> & {
+    readonly reservationCostUsd?: number;
+    readonly reserveMainCostUsd?: number;
+  },
+): string | undefined {
+  const { maxCostUsd, reservationCostUsd, reserveMainCostUsd } = limits;
+  if (maxCostUsd === undefined) {
+    if (reservationCostUsd !== undefined || reserveMainCostUsd !== undefined)
+      return "cost reservations require maxCostUsd";
+    return;
+  }
+  if (
+    !Number.isFinite(maxCostUsd) ||
+    maxCostUsd <= 0 ||
+    reservationCostUsd === undefined ||
+    !Number.isFinite(reservationCostUsd) ||
+    reservationCostUsd <= 0 ||
+    reservationCostUsd > maxCostUsd
+  )
+    return "maxCostUsd requires a positive reservationCostUsd within the limit";
+  if (
+    reserveMainCostUsd !== undefined &&
+    (!Number.isFinite(reserveMainCostUsd) || reserveMainCostUsd < 0 || reserveMainCostUsd >= maxCostUsd)
+  )
+    return "reserveMainCostUsd must be nonnegative and below maxCostUsd";
+}
+
 export function validateLimits(limits: SharedBudgetLimits, options: SharedBudgetOptions): void {
-  count(limits.maxModelCalls, "maxModelCalls");
-  if (limits.maxModelCalls > 10_000) throw new RangeError("maxModelCalls exceeds the local ledger bound of 10000");
+  if (limits.maxModelCalls !== null) count(limits.maxModelCalls, "maxModelCalls");
   if (limits.maxTotalTokens !== undefined) count(limits.maxTotalTokens, "maxTotalTokens");
   if (limits.tokenPrices !== undefined && limits.pricing !== undefined)
     throw new TypeError("Configure pricing or tokenPrices independently");
@@ -38,9 +67,21 @@ export function validateLimits(limits: SharedBudgetLimits, options: SharedBudget
 
 export function validateReservation(reservation: ModelReservation, limits: SharedBudgetLimits): void {
   count(reservation.totalTokens, "reservation.totalTokens");
+  if (reservation.taskId !== undefined) resourceId(reservation.taskId, "reservation.taskId");
+  if (reservation.retainModelCalls !== undefined && reservation.retainModelCalls !== 0)
+    count(reservation.retainModelCalls, "reservation.retainModelCalls");
+  if (reservation.retainTokens !== undefined && reservation.retainTokens !== 0) {
+    count(reservation.retainTokens, "reservation.retainTokens");
+    if (limits.maxTotalTokens === undefined) throw new Error("retainTokens requires maxTotalTokens");
+  }
   if (reservation.costUsd !== undefined) amount(reservation.costUsd, "reservation.costUsd");
-  if (limits.maxCostUsd !== undefined && reservation.costUsd === undefined)
-    throw new Error("A shared cost budget requires a per-call cost reservation");
+  if (reservation.retainCostUsd !== undefined) {
+    amount(reservation.retainCostUsd, "reservation.retainCostUsd");
+    if (reservation.retainCostUsd > 0 && limits.maxCostUsd === undefined)
+      throw new Error("retainCostUsd requires maxCostUsd");
+  }
+  if (limits.maxCostUsd !== undefined && !reservation.costUsd)
+    throw new Error("A shared cost budget requires a positive per-call cost reservation");
 }
 
 export function usageTotals(
@@ -98,7 +139,8 @@ export function validateBudgetSnapshot(
     state.id !== id ||
     !isDeepStrictEqual(state.limits, limits) ||
     !Array.isArray(state.calls) ||
-    state.calls.length > limits.maxModelCalls
+    state.calls.length > MAX_JOURNAL_CALLS ||
+    (limits.maxModelCalls !== null && state.calls.length > limits.maxModelCalls)
   )
     throw new Error("Invalid shared budget journal or changed limits");
   const ids = new Set<string>();

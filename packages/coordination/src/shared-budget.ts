@@ -1,10 +1,19 @@
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
-import { resolvePriceSchedule, type TokenPriceSchedule, type UsageCost, type UsagePricer } from "@sortedyuan/may/core";
+import {
+  deepFreeze,
+  MayError,
+  resolvePriceSchedule,
+  type TokenPriceSchedule,
+  type UsageCost,
+  type UsagePricer,
+} from "@sortedyuan/may/core";
 import type { Model, Usage } from "@sortedyuan/may/core";
 import { ResourceJournal, resourceId } from "./resource-journal.js";
 import { wrapBudgetModel } from "./shared-budget-model.js";
 import {
+  exceedsUsd,
+  MAX_JOURNAL_CALLS,
   sharedBudgetTotals,
   type ExternalCallResult,
   type ModelReservation,
@@ -69,7 +78,7 @@ export class FileSharedBudget {
     validateLimits(limits, options);
     const frozen = Object.freeze({
       ...limits,
-      ...(limits.tokenPrices ? { tokenPrices: Object.freeze({ ...limits.tokenPrices }) } : {}),
+      ...(limits.tokenPrices ? { tokenPrices: deepFreeze(structuredClone(limits.tokenPrices)) } : {}),
       ...(limits.pricing === undefined ? {} : { pricing: resolvePriceSchedule(limits.pricing) as TokenPriceSchedule }),
     });
     const initial: SharedBudgetSnapshot = { format: 1, revision: 0, id, limits: frozen, calls: [] };
@@ -188,7 +197,7 @@ export class FileSharedBudget {
     const actual = usageTotals(usage, this.limits, this.usagePricer);
     await this.journal.transact((state) => {
       const call = state.calls.find((candidate) => candidate.id === callId);
-      if (!call || (call.status !== "unknown" && !call.exceededReservation))
+      if (!call || (call.status !== "unknown" && !call.exceededReservation && !call.estimated))
         throw new Error("Only unknown usage or an exceeded reservation can be reconciled");
       return {
         ...state,
@@ -223,39 +232,73 @@ export class FileSharedBudget {
   private async reserve(id: string, reservation: ModelReservation): Promise<void> {
     if (this.failed) throw new Error("Shared budget write outcome unknown; reopen before continuing");
     resourceId(id, "model call id");
+    reservation = Object.freeze({ ...reservation });
+    validateReservation(reservation, this.limits);
     await this.journal.transact((state) => {
       if (state.calls.some((call) => call.id === id))
         throw new Error("Model call already reserved; inspect/reconcile instead of replaying it");
       const totals = sharedBudgetTotals(state);
       if (totals.blocked) throw new Error(budgetBlockedMessage(state, totals));
-      if (state.limits.maxCostUsd !== undefined && reservation.costUsd === undefined)
-        throw new Error("A shared cost budget requires a per-call cost reservation");
+      if (state.calls.length + (reservation.retainModelCalls ?? 0) >= MAX_JOURNAL_CALLS)
+        throw new MayError("SHARED_BUDGET_STORAGE_FULL", "Shared budget journal reached its local storage limit");
+      // The comparison and the append must use the same journal revision, including concurrent reservations.
       if (
-        totals.modelCalls + 1 > state.limits.maxModelCalls ||
+        state.limits.maxModelCalls !== null &&
+        reservation.retainModelCalls &&
+        totals.modelCalls + 1 > state.limits.maxModelCalls - reservation.retainModelCalls
+      )
+        throw new MayError(
+          "DELIVERY_RESERVE_CALLS",
+          "Shared budget capacity reserved for final delivery (model calls)",
+        );
+      if (
+        reservation.retainTokens &&
+        state.limits.maxTotalTokens !== undefined &&
+        totals.totalTokens + reservation.totalTokens > state.limits.maxTotalTokens - reservation.retainTokens
+      )
+        throw new MayError("DELIVERY_RESERVE_TOKENS", "Shared budget capacity reserved for final delivery (tokens)");
+      if (
+        reservation.retainCostUsd &&
+        state.limits.maxCostUsd !== undefined &&
+        exceedsUsd(totals.costUsd + (reservation.costUsd ?? 0) + reservation.retainCostUsd, state.limits.maxCostUsd)
+      )
+        throw new MayError("DELIVERY_RESERVE_COST", "Shared budget capacity reserved for final delivery (USD)");
+      if (
+        (state.limits.maxModelCalls !== null && totals.modelCalls + 1 > state.limits.maxModelCalls) ||
         (state.limits.maxTotalTokens !== undefined &&
           totals.totalTokens + reservation.totalTokens > state.limits.maxTotalTokens) ||
         (state.limits.maxCostUsd !== undefined &&
           reservation.costUsd !== undefined &&
-          totals.costUsd + reservation.costUsd > state.limits.maxCostUsd)
+          exceedsUsd(totals.costUsd + reservation.costUsd, state.limits.maxCostUsd))
       )
-        throw new Error("Shared budget has insufficient unreserved capacity");
+        throw new MayError("SHARED_BUDGET_EXHAUSTED", "Shared budget has insufficient unreserved capacity");
       return { ...state, calls: [...state.calls, { id, status: "pending", reservation }] };
     });
   }
 
-  private settle(
+  private async settle(
     id: string,
     usage?: Usage,
     estimated = false,
     preparedCost?: UsageCost,
   ): Promise<SharedBudgetSnapshot> {
-    return this.journal.transact((state) => ({
+    let refused: { cause: unknown } | undefined;
+    const snapshot = await this.journal.transact((state) => ({
       ...state,
       calls: state.calls.map((call) => {
         if (call.id !== id) return call;
-        const actual = estimated
-          ? estimatedTotals(call.reservation)
-          : usageTotals(usage, this.limits, this.usagePricer, preparedCost);
+        let actual: ReturnType<typeof usageTotals>;
+        try {
+          actual = estimated
+            ? estimatedTotals(call.reservation)
+            : usageTotals(usage, this.limits, this.usagePricer, preparedCost);
+        } catch (error) {
+          if (this.limits.maxCostUsd === undefined || call.status !== "pending") throw error;
+          // Persist the failed receipt before accepting another reservation, including
+          // when a caller manages reserveCall/settleCall directly.
+          refused = { cause: error };
+          return { id, status: "unknown" as const, reservation: call.reservation };
+        }
         return {
           id: call.id,
           status: "settled" as const,
@@ -265,10 +308,12 @@ export class FileSharedBudget {
           ...(estimated ? { estimated: true } : {}),
           exceededReservation:
             actual.totalTokens > call.reservation.totalTokens ||
-            (call.reservation.costUsd !== undefined && actual.costUsd > call.reservation.costUsd),
+            (call.reservation.costUsd !== undefined && exceedsUsd(actual.costUsd, call.reservation.costUsd)),
         };
       }),
     }));
+    if (refused) throw refused.cause;
+    return snapshot;
   }
 
   private async markUnknown(id: string): Promise<void> {
@@ -285,11 +330,17 @@ function budgetBlockedMessage(state: SharedBudgetSnapshot, totals: SharedBudgetT
   if (state.calls.some((call) => call.status === "unknown")) {
     return "Shared budget has unknown model usage; reconcile it before continuing";
   }
-  if (totals.modelCalls > state.limits.maxModelCalls) {
+  if (state.limits.maxModelCalls !== null && totals.modelCalls > state.limits.maxModelCalls) {
     return `Shared budget model call limit reached (${totals.modelCalls}/${state.limits.maxModelCalls})`;
   }
   if (state.limits.maxTotalTokens !== undefined && totals.totalTokens > state.limits.maxTotalTokens) {
     return `Shared budget token limit reached (${totals.totalTokens}/${state.limits.maxTotalTokens} tokens)`;
   }
-  return `Shared budget cost limit reached (${totals.costUsd}/${state.limits.maxCostUsd} USD)`;
+  if (state.limits.maxCostUsd !== undefined) {
+    if (state.calls.some((call) => call.estimated))
+      return "Shared budget has an unknown cost; reconcile it before continuing";
+    if (exceedsUsd(totals.costUsd, state.limits.maxCostUsd))
+      return `Shared budget cost limit reached (${totals.costUsd}/${state.limits.maxCostUsd} USD)`;
+  }
+  return "Shared budget reservation limit reached; reconcile the overrun before continuing";
 }

@@ -173,7 +173,7 @@ export interface AgentApplicationRuntimeOptions {
     // (undocumented)
     readonly instructions?: string;
     // (undocumented)
-    readonly maxSteps?: number;
+    readonly maxSteps?: number | null;
     // (undocumented)
     readonly model?: Model;
     // (undocumented)

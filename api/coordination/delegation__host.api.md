@@ -15,7 +15,7 @@ import { CodingToolsOptions } from '@sortedyuan/coding-tools';
 import type { ContextBudget } from '@sortedyuan/may/context';
 import type { ContextCompactionStrategy } from '@sortedyuan/may/context';
 import type { FetchToolOptions } from '@sortedyuan/coding-tools';
-import { Model } from '@sortedyuan/may/core';
+import type { Model } from '@sortedyuan/may/core';
 import type { ModelEvent } from '@sortedyuan/may/core';
 import type { ModelStreamOptions } from '@sortedyuan/may/core';
 import type { PermissionPolicy } from '@sortedyuan/may/permissions';
@@ -28,7 +28,7 @@ import type { SkillRegistry } from '@sortedyuan/may/skills';
 import { TelemetryCorrelation } from '@sortedyuan/may/core';
 import { TokenPrices } from '@sortedyuan/may/core';
 import { TokenPriceSchedule } from '@sortedyuan/may/core';
-import { Tool } from '@sortedyuan/may/core';
+import type { Tool } from '@sortedyuan/may/core';
 import type { TraceAttributes } from '@sortedyuan/may/core';
 import { Tracer } from '@sortedyuan/may/core';
 import type { Usage } from '@sortedyuan/may/core';
@@ -89,19 +89,7 @@ export class SubagentHost {
     readonly options: SubagentHostOptions;
     ownedSessions(): readonly string[];
     // @internal
-    policy(): {
-        authorizeMessage: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
-        canSendToWaitingTask: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
-        version: string;
-        authorize: (task: {
-            agent: string;
-        }) => boolean;
-        authorizeDelegation: (parent: {
-            agent: string;
-        }, child: {
-            agent: string;
-        }) => boolean;
-    };
+    policy(): CoordinationPolicy;
     // @internal (undocumented)
     projectTask(task: CoordinationTask, snapshot: CoordinationSnapshot, changedFiles: ReadonlyMap<string, readonly string[]>): DelegationTask;
     reconcile(): Promise<void>;
@@ -160,7 +148,7 @@ export interface SubagentHostOptions extends DelegationHostBehavior {
     // (undocumented)
     readonly loadRequests: () => Promise<readonly DelegationRequest[]>;
     // (undocumented)
-    readonly maxSteps?: number;
+    readonly maxSteps?: number | null;
     // (undocumented)
     readonly model: Model;
     // (undocumented)

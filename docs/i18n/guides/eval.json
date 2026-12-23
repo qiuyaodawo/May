@@ -60,6 +60,21 @@
       "heading": "Package scope and verification",
       "en": "10919b0776e91d6199d47bcbebf883c7745fbf2f0bf588c8746c27510f8b8e45",
       "zh": "6366ec869863b1e5688bf3a801dccbe626379f410fd4ec0548b0201355cc5673"
+    },
+    {
+      "heading": "Run MaybeCode in Terminal-Bench",
+      "en": "aeb89eda62300fad09c8f8a963d2914d142b4aac80484b745829162dc5f6b6e8",
+      "zh": "1d3e230e884dae6fb9a198a45170420eb1c26370edfe1c202890251755a49d35"
+    },
+    {
+      "heading": "Compare resource limits and delegation",
+      "en": "5ce1c2b638f419f86b5fbabcb09ff8e2a0df5fef69a8bcac8376a25eee4fc59f",
+      "zh": "6a4a141f9a30b8a82a7ae2fa668a83c2b746f869ee9acda44d4415d59f7e0bcb"
+    },
+    {
+      "heading": "Check delegation and read the report",
+      "en": "23d859e387e60a9a1cdab5a868cdccc28a860f1ab998b20853f2c5c63c588397",
+      "zh": "d5743caeb023a82738345b919851fdec85090a3a242ad3878091eb200bb7b955"
     }
   ]
 }

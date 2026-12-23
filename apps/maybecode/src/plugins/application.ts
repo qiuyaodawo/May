@@ -1,4 +1,6 @@
 import { dirname } from "node:path";
+import { createShellJobsPlugin } from "./shell-jobs.js";
+import { createDeliveryTool } from "@sortedyuan/coding-tools";
 import { composeDefaultPlugins, pluginsProvide, type AnyPlugin } from "@sortedyuan/may/plugin";
 import type { CodingExecutionEnvironment, WorkspaceFileGuard } from "@sortedyuan/coding-tools";
 import { createLspTools, type LanguageServerManager } from "@sortedyuan/lsp-tools";
@@ -64,6 +66,15 @@ export function createMaybeCodePlugins(
   const lsp = environment.lsp;
   const lspNames = lsp ? createLspTools(lsp).map((tool) => tool.name) : [];
   const toolFactories: Record<string, (guard: WorkspaceFileGuard) => Tool> = {};
+  const writableDefaults =
+    options.tools === undefined &&
+    options.permissionPolicy === undefined &&
+    !options.gitWorkspace?.readOnly &&
+    !pluginsProvide(options.plugins ?? [], services.permissionPolicy) &&
+    !pluginsProvide(options.plugins ?? [], workspaceFilesService) &&
+    !options.plugins?.some((plugin) => plugin.id === "may.workspace-files");
+  const delivery = options.delivery !== false && writableDefaults;
+  if (delivery) toolFactories.delivery = (guard) => createDeliveryTool({ cwd: workspace, guard });
   if (lsp)
     for (const name of lspNames)
       toolFactories[name] = (guard) => {
@@ -135,6 +146,7 @@ export function createMaybeCodePlugins(
       }),
     }),
   ];
+  if (writableDefaults) defaults.push(createShellJobsPlugin(workspace, environment.execution));
   const createSearchTools = options.searchToolsForModel;
   if (createSearchTools)
     defaults.push(
@@ -143,6 +155,17 @@ export function createMaybeCodePlugins(
         create: async () => {
           searchTools = await createSearchTools(options.modelInfo);
           return () => searchTools;
+        },
+      }),
+    );
+  if (delivery)
+    defaults.push(
+      createToolsPlugin({
+        id: "maybecode.delivery",
+        requires: [{ service: workspaceFilesService }],
+        create: (context) => {
+          const { tools } = context.get(workspaceFilesService).create({ names: ["delivery"], requireRead: false });
+          return () => tools;
         },
       }),
     );

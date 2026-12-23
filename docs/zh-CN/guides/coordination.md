@@ -103,9 +103,9 @@ export async function compareApproaches(
 任务总数。`parallelTasks(workers, reducer)` 要求**全部** worker 成功；尚不支持
 首个成功、quorum 或投票。
 
-`create()` 和 `resume()` 不启动模型或工具执行。`start()` 开始调度；`wait()`
-在必要时启动调度，并等待没有活动执行。没有活动执行不一定表示成功：需要恢复的
-任务可以让下游继续保持 queued。`snapshot()` 返回不可变副本。失败不阻止独立
+`create()` 和 `resume()` 不启动模型或工具执行。`start()` 开始调度。`wait()`
+在必要时启动调度，等到没有活动执行和批量等待计时器时返回。需要恢复的任务仍可能
+让下游保持 `queued`。`snapshot()` 返回不可变副本。失败不阻止独立
 分支继续；失败或取消任务的下游会直接失败，不执行模型。
 
 ## 动态委派、yield 与唤醒
@@ -158,7 +158,7 @@ try {
 工具参数为 `{ tasks: [{ id, agent, input }, ...] }`。子任务 id 必须在整个图中唯一。
 模型不能指定子任务依赖、发送者身份或命令 id。宿主 capability 将调用者绑定到一个
 活动父任务及其当前轮次；命令 id 来自工具调用的幂等键。失效 capability 不能在之后
-的轮次创建工作。同一步内多次成功委派，会将子任务合并到同一个“等待全部终态”条件。
+的轮次创建工作。同一步内多次成功委派会共用一个等待条件，因此必须使用相同的等待策略。
 
 子任务、等待条件和命令收据在一次持久化提交中写入。工具返回任务句柄，不通过
 长期阻塞的 Promise 等待子任务。当前步骤的全部工具结束后，Core 持久化
@@ -166,7 +166,7 @@ try {
 Yield 不等于完成或取消，也不会中断当前批次已启动的其他工具。等待中的父任务不
 占用执行名额，因此 `maxConcurrent: 1` 也能完成嵌套委派。
 
-全部等待的子任务进入 completed、failed 或 cancelled 后，调度器先提交父任务的
+默认情况下，全部等待的子任务进入 completed、failed 或 cancelled 后，调度器先提交父任务的
 新轮次，再注入一次带身份标识的唤醒输入，包含子任务状态和答案文本。与静态
 `dependsOn` 不同，子任务失败不会自动使等待它的父任务失败，管理 Agent 可以决定
 后续处理。需要恢复的子任务会让父任务继续等待。子任务结果等待仅支持直接子任务，
@@ -181,6 +181,46 @@ Yield 不等于完成或取消，也不会中断当前批次已启动的其他�
 没有剩余轮次接收结果时，委派会在创建前被拒绝。`maxTasks` 包含所有动态子任务；
 `runBudget` 仍按单 Run 限制。可显式接入 `FileSharedBudget` 对这些轮次统一预留和
 计账，参阅[共享资源](coordination-resources.md)。
+
+### 分阶段收集结果
+
+为已开启 `delegation: true` 的管理 Agent 设置 `delegationOptions.waitPolicy`，
+即可启用下表中的选项。模型每次调用前台 `delegate_tasks` 或
+`wait_for_delegated_tasks` 时都可以覆盖默认策略。请在创建 definition 的函数中
+加入收到的工具，并授予相应的工具权限。
+
+| `waitPolicy`    | 调度器将父任务放回队列的时机                                                 |
+| --------------- | ---------------------------------------------------------------------------- |
+| `all`           | 全部选定的子任务均已完成、失败或取消。这是默认策略。                         |
+| `any`           | 至少一个选定的子任务进入终态。                                               |
+| `first-success` | 有子任务成功返回最终答案，或所有选定的子任务都已进入终态。                   |
+| `batch`         | 所有结果均已返回，或从第一个终态结果开始计时的等待窗口到期，以先发生者为准。 |
+
+`delegationOptions.batchWindowMs` 可以设置为 1 到 60,000 之间的整数，单位为毫秒，
+默认值为 5,000。调度器保存截止时间，恢复后沿用。关闭运行时会清除本地计时器。
+父任务重新入队后仍需等待可用的执行名额。`recovery-required` 子任务尚无终态结果。
+
+唤醒输入包含已返回的结果和 `pendingChildren` 中尚未收集结果的子任务 ID。
+要继续收集，请将这些 ID 传给 `wait_for_delegated_tasks({ taskIds, waitPolicy: "all" })`。
+每次等待都会消耗父任务的一个新轮次。父任务完成后，调度器会取消未完成的前台子任务
+及其后代。后台子任务可以继续运行。取消不会撤销已有的操作。
+
+为使用 definition 创建函数的工作 Agent 设置 `partialResults: true`，并加入收到的
+`submit_result` 工具。子任务应单独调用它，提供非空、最多 4,096 个字符的
+`summary`。默认的 `partial: true` 会在 `output.partial` 中标记已完成的阶段，
+该结果不计为最终成功。提交最终答案时使用 `partial: false`。
+
+父任务可通过 `continue_delegated_task({ taskId, input })` 让子任务继续下一阶段。
+宿主的 `authorizeContinuation(parent, child, input, coordinationId)` 必须在接受请求
+及派发时都允许此次操作。运行时核对持久化的 Session 历史和上一个 Run，遇到影响尚未
+确认的操作、尚未结束的后代任务或最终答案时拒绝继续。运行时将上次结果及新指令保存到
+`continuations`。子任务保留原 ID、文件范围、派发身份和 Session，并在新的轮次中接收
+指令。父子任务都需要有剩余轮次。
+
+由宿主管理的适配器可将 `createDelegationControlTools(context, onYield, options)`
+与 `createDelegationTool` 配合使用。前者还提供由 `authorizeMessage` 控制的
+`send_message`。每轮排队任务启动前，可选的策略回调 `checkDispatch(task, coordinationId)`
+可以返回拒绝原因。此时任务失败，运行时不会为该轮打开 Session。返回 `undefined` 表示允许派发。
 
 ## 平级消息与任务邮箱
 
@@ -244,8 +284,9 @@ Application adapter 将发送者 id、消息 id 和文本作为明确标记的�
 唤醒，yield 前到达的新消息也不会丢失。单独发送不会 yield、打断其他 Run、
 继续执行结果未知的 Run 或重新启动已结束任务。若接收者先结束，待收消息可能始终未投递。
 
-同一轮不能同时使用消息等待与 `delegate_tasks` 子任务等待，后执行的冲突命令
-会被拒绝。发给正在等待子任务的父任务的消息，不会跳过原等待条件，而是在父任务
+同一轮不能同时等待消息和子任务结果。这条规则适用于前台 `delegate_tasks`、
+`wait_for_delegated_tasks` 和 `continue_delegated_task`。后执行的冲突命令会被拒绝。
+发给正在等待子任务的父任务的消息，不会跳过原等待条件，而是在父任务
 下次运行时加入输入。默认整个图最多保留 1,024 条消息，每条文本最多 16,384 个
 UTF-8 字节。消息唤醒也受既有轮次上限约束，没有剩余轮次时拒绝等待。
 完整快照日志的大小上限可能更早触发限制。
@@ -477,11 +518,11 @@ await runtime.resolveRecovery("verified-task-a", "task-a", "已检查外部记�
 自定义存储必须保证独占写入、修订版本检查和持久化确认。运行时拥有日志句柄期间，
 该句柄必须保持独占。
 
-自定义 adapter 可使用 `TaskExecutionContext.delegate()`、`sendMessage()`、
+自定义 adapter 可使用 `TaskExecutionContext.delegate()`、`waitForDelegatedTasks()`、`continueDelegatedTask()`、`sendMessage()`、
 `waitForMessages()`、`handoff()`，并读取 `TaskExecution.messages`，但必须在建立可持久化
 安全边界后才能返回 `{ yielded: true }`，并将该边界恢复为
 `{ status: "yielded" }`。Application adapter 通过 Session checkpoint 实现此协议；
-Runtime 会拒绝既无等待记录也无移交意图的 yield。父任务进入终态时，会取消尚未结束的自有后代。
+Runtime 会拒绝既无等待记录也无移交意图的 yield。父任务失败或取消时，也会取消后台后代任务。
 
 ## 相关指南
 

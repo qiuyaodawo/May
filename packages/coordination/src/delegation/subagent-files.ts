@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, posix, relative as relativePath, resolve, sep } from "node:path";
+import { isAbsolute, relative as relativePath, resolve, sep } from "node:path";
+import { normalizeRelative } from "./subagent-path.js";
 import type { Tool } from "@sortedyuan/may/core";
 import { hasErrorCode } from "@sortedyuan/may/storage";
 import {
@@ -243,10 +244,4 @@ function contentOf(value: unknown): string | undefined {
 
 function digest(content: string | undefined): string {
   return content === undefined ? MISSING : createHash("sha256").update(content).digest("hex");
-}
-
-/** 统一的相对路径写法：规范化正斜杠、无前导 "./"；Windows 上比较不区分大小写。 */
-function normalizeRelative(path: string): string {
-  const normalized = posix.normalize(path.replace(/\\/gu, "/")).replace(/^\.\//u, "");
-  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }

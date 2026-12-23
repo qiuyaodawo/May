@@ -694,6 +694,7 @@ export type SessionRunOutcome = {
 } | {
     readonly status: "failed" | "cancelled" | "recovery-required";
     readonly detail: string;
+    readonly limitedBy?: string;
 };
 
 // @public (undocumented)

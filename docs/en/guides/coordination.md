@@ -113,8 +113,8 @@ before being stored. `parallelTasks(workers, reducer)` requires **all** workers
 to succeed; it does not implement first-success/quorum joins or voting.
 
 `create()` and `resume()` do not start model/tool execution. `start()` starts the
-scheduler; `wait()` starts it if needed and waits for quiescence. Quiescence is
-not necessarily success: a recovery-required task can leave its descendants
+scheduler. `wait()` starts it if needed and waits until no execution or batch timer
+remains active. A recovery-required task can still leave its descendants
 queued. `snapshot()` returns an immutable copy. Independent branches continue
 after failure; dependants of failed/cancelled tasks fail without executing.
 
@@ -172,7 +172,7 @@ in this graph. Child dependencies, sender identities and command ids are not
 model-controlled. A host-stamped capability binds the caller to one active
 parent/turn; a command id is derived from the tool call's idempotency key. Stale
 capabilities cannot create work in a later turn. Multiple successful delegation
-calls in the same step add their children to the same all-outcomes wait.
+calls in the same step share one wait condition and must use the same wait policy.
 
 Creation of children, the wait condition and the command receipt is one durable
 commit. The tool returns handles, not a long-lived blocking Promise. Once all
@@ -182,7 +182,7 @@ completion nor cancellation; already-started sibling tools are not interrupted.
 A waiting parent occupies no execution slot, so nested delegation also works
 with `maxConcurrent: 1`.
 
-When all waited children are completed, failed or cancelled, the scheduler
+By default, when all waited children are completed, failed or cancelled, the scheduler
 commits a new parent turn and injects one identified wakeup input with their
 statuses and answer text. Unlike static `dependsOn`, a child's failure does not
 automatically fail its waiting parent: the manager can decide how to proceed.
@@ -201,6 +201,52 @@ the initial Run). A delegation is rejected before creation if there is no turn
 left to receive its results. `maxTasks` includes every dynamically created child;
 `runBudget` remains per Run. Opt into `FileSharedBudget` to reserve and account
 usage across those turns; see [Shared resources](coordination-resources.md).
+
+### Collect results in stages
+
+On a manager with `delegation: true`, set `delegationOptions.waitPolicy` to
+enable the following choices. The model can override the configured default
+on each foreground `delegate_tasks` or `wait_for_delegated_tasks` call.
+Include the supplied tools in the definition factory and grant the relevant tool permissions.
+
+| `waitPolicy`    | When the scheduler queues the parent                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `all`           | Every selected child has completed, failed or been cancelled. This is the default.                          |
+| `any`           | At least one selected child has reached a terminal state.                                                   |
+| `first-success` | A child has completed with a final answer, or all children have reached terminal states.                    |
+| `batch`         | All outcomes have arrived or the window after the first terminal result has expired, whichever comes first. |
+
+Set `delegationOptions.batchWindowMs` to an integer from 1 through 60,000 ms.
+The default is 5,000 ms. The scheduler saves the deadline and restores it on
+resume. Closing the runtime clears the local timer. A queued parent still needs
+an execution slot. A child with `recovery-required` has no terminal outcome.
+
+The wakeup input includes the available outcomes and the IDs of outstanding
+children in `pendingChildren`. To collect more results, call
+`wait_for_delegated_tasks({ taskIds, waitPolicy: "all" })` with those IDs.
+Each wait uses another parent turn. Completing the parent cancels unfinished
+foreground children and their descendants. Background tasks can continue.
+Cancellation leaves earlier side effects in place.
+
+On a worker with a definition factory, set `partialResults: true` and include
+the supplied `submit_result` tool. A child calls it alone with a nonempty
+`summary` of at most 4,096 characters. The default `partial: true` marks a
+completed stage in `output.partial`. It does not count as a final success.
+Use `partial: false` to submit a final answer.
+
+To resume a partial stage, the parent calls `continue_delegated_task({ taskId, input })`.
+The host must allow `authorizeContinuation(parent, child, input, coordinationId)`
+at acceptance and dispatch. The runtime verifies the prior Run against durable
+Session history and rejects unconfirmed effects, unfinished descendants and
+final answers. It saves the previous output and instruction in `continuations`.
+The same child keeps its ID, file scope, dispatch and Session. It receives the new
+instruction under a fresh turn identity. Both tasks need a remaining turn.
+
+Host-managed adapters can use `createDelegationControlTools(context, onYield, options)`
+alongside `createDelegationTool`. The controls also expose `send_message` under
+`authorizeMessage`. Before each queued turn starts, the optional policy hook
+`checkDispatch(task, coordinationId)` can return a refusal reason. The task fails
+without opening a Session for that turn. Returning `undefined` allows dispatch.
 
 ## Peer messages and task mailboxes
 
@@ -278,8 +324,9 @@ it again. Messages arriving before the yield are retained. Sending alone does
 not yield, interrupt another Run, resume an uncertain Run or revive a terminal
 task. A pending message may remain undelivered if its recipient finishes first.
 
-Message waits and `delegate_tasks` child waits cannot be combined in one turn;
-the later conflicting command is rejected. A message to a parent waiting for
+Message waits and child waits cannot be combined in one turn. This applies to
+foreground `delegate_tasks`, `wait_for_delegated_tasks` and `continue_delegated_task`.
+The later conflicting command is rejected. A message to a parent waiting for
 children does not bypass that wait; it is included when the parent next runs.
 Defaults allow 1,024 total retained messages and 16,384 UTF-8 bytes of text per
 message. The existing turn limit also bounds message wakeups, and a wait with no
@@ -564,13 +611,12 @@ opens no Agent resources and schedules no execution.
 Custom stores must provide exclusive ownership, revision checks and durable
 acknowledgement. Keep the acquired journal handle exclusive while a runtime owns it.
 
-A custom adapter can use `TaskExecutionContext.delegate()`, `sendMessage()`,
+A custom adapter can use `TaskExecutionContext.delegate()`, `waitForDelegatedTasks()`, `continueDelegatedTask()`, `sendMessage()`,
 `waitForMessages()` and `handoff()`, and read `TaskExecution.messages`. It may return
 `{ yielded: true }` only after establishing a durable safe boundary. It must
 recover that boundary as `{ status: "yielded" }`. The Application adapter handles
 this protocol with Session checkpoints; the runtime rejects yields without a
-recorded wait or handoff intent. Terminal parents cancel unfinished owned descendants rather than
-leaving orphan work running.
+recorded wait or handoff intent. A failed or cancelled parent also cancels background descendants.
 
 ## Related guides
 

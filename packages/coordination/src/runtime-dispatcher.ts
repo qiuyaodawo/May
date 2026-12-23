@@ -8,6 +8,7 @@ import {
   type Tracer,
 } from "@sortedyuan/may/core";
 import type { RuntimeTaskCommands } from "./runtime-commands.js";
+import { advanceWait } from "./runtime-child-waits.js";
 import {
   cancelTasks,
   deadlineExceeded,
@@ -58,27 +59,31 @@ interface DispatchHost {
   applyRecovery(taskId: string, result: TaskRecovery, allowNotStarted: boolean): Promise<void>;
 }
 
-function messageWaitReady({ state, policy }: DispatchHost, recipient: CoordinationTask): boolean {
-  if (pendingMessages(state, recipient.id).length) return true;
-  const eligible = policy.canSendToWaitingTask;
-  if (!eligible) return false;
-  if ((state.messages?.length ?? 0) >= (state.limits.maxMessages ?? 1024)) return true;
-  // A peer waiting for children or with mail of its own can still reply. Peers
-  // blocked on empty inboxes cannot. Recheck after each durable wake so the
-  // first task released from a mutual wait can reply to the others.
-  return !state.tasks.some((sender) => {
-    if (sender.id === recipient.id || sender.cancelRequested) return false;
-    if (sender.status === "running" || sender.status === "queued") return eligible(sender, recipient);
-    return (
-      sender.status === "waiting" &&
-      eligible(sender, recipient) &&
-      (!sender.waitForMessages || pendingMessages(state, sender.id).length > 0)
-    );
-  });
-}
-
 export class RuntimeDispatcher {
+  private batchTimer: ReturnType<typeof setTimeout> | undefined;
+
   constructor(private readonly host: DispatchHost) {}
+
+  get awaitingBatch(): boolean {
+    return this.batchTimer !== undefined;
+  }
+
+  clearBatchTimer(): void {
+    if (this.batchTimer !== undefined) clearTimeout(this.batchTimer);
+    this.batchTimer = undefined;
+  }
+
+  private scheduleBatch(deadline: number | undefined): void {
+    this.clearBatchTimer();
+    const host = this.host;
+    if (deadline === undefined || host.closing || host.fatal || host.state.stopReason) return;
+    this.batchTimer = setTimeout(
+      () => {
+        void host.serial.run(() => this.pump()).catch((error: unknown) => host.fail(error));
+      },
+      Math.max(0, Math.min(60_000, deadline - Date.now())),
+    );
+  }
 
   async pump(): Promise<void> {
     const host = this.host;
@@ -124,47 +129,39 @@ export class RuntimeDispatcher {
       }
     }
 
+    let nextBatch: number | undefined;
     for (const task of host.state.tasks) {
       if (task.status !== "waiting") continue;
-      const ready =
-        task.waitForMessages === true
-          ? messageWaitReady(host, task)
-          : task.waitFor?.every((id) => ["completed", "failed", "cancelled"].includes(taskById(host.state, id).status));
-      if (!ready) continue;
-      if ((task.turn ?? 0) + 1 >= (host.state.limits.maxTaskTurns ?? 16)) {
-        await host.save(replaceTask(host.state, { ...task, status: "failed", detail: "Task turn limit reached" }));
+      const next = advanceWait(host.state, task, host.policy.canSendToWaitingTask);
+      if (next !== task) await host.save(replaceTask(host.state, next));
+      if (next.status === "failed") {
         await this.pump();
         return;
       }
-      const { waitFor, waitForMessages: _messages, inbox: _inbox, wakeFrom: _wake, ...rest } = task;
-      await host.save(
-        replaceTask(host.state, {
-          ...rest,
-          status: "queued",
-          turn: (task.turn ?? 0) + 1,
-          ...omitUndefined({ wakeFrom: waitFor }),
-        }),
-      );
+      if (next.status === "waiting" && next.batchDeadline !== undefined)
+        nextBatch = Math.min(nextBatch ?? Infinity, next.batchDeadline);
     }
+    this.scheduleBatch(nextBatch);
 
     while (!host.state.stopReason && host.active.size < host.state.limits.maxConcurrent) {
       const task = host.state.tasks.find(
         (task) =>
           task.status === "queued" &&
           task.dependsOn.every((id) => taskById(host.state, id).status === "completed") &&
-          (task.parentTaskId === undefined ||
-            ["running", "waiting"].includes(taskById(host.state, task.parentTaskId).status) ||
-            (task.backgroundFromTurn !== undefined && taskById(host.state, task.parentTaskId).status === "completed")),
+          this.parentReady(task),
       );
       if (!task) break;
-      const allowed = await this.authorize(task);
+      const refusal = await this.dispatchRefusal(task);
       if (host.closing) break;
       if (deadlineExceeded(host.state)) {
         await host.stopAll("Coordination deadline exceeded");
         return;
       }
-      if (!allowed) {
-        await host.save(replaceTask(host.state, { ...task, status: "failed", detail: "Task authorization denied" }));
+      if (refusal !== undefined) {
+        const limitedBy = /^(?:DELEGATION_|DELIVERY_RESERVE_|SHARED_BUDGET_)[A-Z_]+\b/u.exec(refusal)?.[0];
+        await host.save(
+          replaceTask(host.state, { ...task, status: "failed", detail: refusal, ...omitUndefined({ limitedBy }) }),
+        );
         await this.pump();
         return;
       }
@@ -183,7 +180,15 @@ export class RuntimeDispatcher {
     host.notifyIdle();
   }
 
-  private async authorize(task: CoordinationTask): Promise<boolean> {
+  private parentReady(task: CoordinationTask): boolean {
+    if (task.parentTaskId === undefined) return true;
+    const parent = taskById(this.host.state, task.parentTaskId);
+    if (parent.status === "waiting") return true;
+    if (parent.status === "running") return !parent.waitFor?.includes(task.id);
+    return task.backgroundFromTurn !== undefined && parent.status === "completed";
+  }
+
+  private async dispatchRefusal(task: CoordinationTask): Promise<string | undefined> {
     const { policy, state } = this.host;
     try {
       let allowed = (await policy.authorize(freeze(copy(task)), state.id)) === true;
@@ -194,9 +199,26 @@ export class RuntimeDispatcher {
         allowed &&= (await policy.authorizeHandoff?.(handoff.from, taskSpec(task), handoff.input, state.id)) === true;
       const retry = task.attempts?.at(-1);
       if (retry) allowed &&= (await policy.authorizeRetry?.(retry.task, retry.finding, state.id)) === true;
-      return allowed;
+      const stage = task.continuations?.at(-1);
+      if (stage && stage.turn === task.turn && task.parentTaskId !== undefined) {
+        const { continuations, ...current } = task;
+        const source: CoordinationTask = freeze({
+          ...current,
+          status: "completed",
+          turn: stage.turn - 1,
+          output: stage.output,
+          ...(continuations && continuations.length > 1 ? { continuations: continuations.slice(0, -1) } : {}),
+        });
+        allowed &&=
+          (await policy.authorizeContinuation?.(taskById(state, task.parentTaskId), source, stage.input, state.id)) ===
+          true;
+      }
+      if (!allowed) return "Task authorization denied";
+      const reason = await policy.checkDispatch?.(task, state.id);
+      if (reason === undefined) return undefined;
+      return typeof reason === "string" && reason.trim() ? reason.slice(0, 4096) : "Task dispatch refused";
     } catch {
-      return false;
+      return "Task authorization denied";
     }
   }
 
@@ -240,7 +262,7 @@ export class RuntimeDispatcher {
               ? { status: "yielded" }
               : { status: "completed", output: validateOutput(output as TaskOutput, host.state.limits.maxOutputBytes) };
         } catch (error) {
-          outcome = await host.recover(task);
+          outcome = await host.recover(taskById(host.state, task.id));
           if (outcome.status === "not-started")
             outcome = {
               status: controller.signal.aborted ? "cancelled" : "failed",

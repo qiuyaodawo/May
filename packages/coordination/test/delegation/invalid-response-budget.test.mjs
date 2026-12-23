@@ -12,6 +12,7 @@ import {
 } from "@sortedyuan/providers";
 import { FileSharedBudget } from "../../../coordination/dist/index.js";
 import { SubagentRequestLedger, withRequestBudget } from "../../dist/delegation/subagent-budget.js";
+import { delegate, response, runDelegation, usage } from "./delivery-fixture.mjs";
 
 const pricing = {
   id: "invalid-response-prices",
@@ -126,7 +127,71 @@ test("shared budget settles schema-invalid final usage and forwards its single c
   }
 });
 
-test("request budget settles schema-invalid final and an unpriced ledger preserves host pricing", async (t) => {
+test("a cheaper shared estimate cannot bypass the child's independent Run limit", async (t) => {
+  let main = 0;
+  const { run, host } = await runDelegation(
+    t,
+    {
+      tokenPrices: { inputUsdPerMillion: 10_000, outputUsdPerMillion: 10_000 },
+      runBudget: {
+        maxCostUsd: 0.2,
+        tokenPrices: { inputUsdPerMillion: 100_000, outputUsdPerMillion: 100_000 },
+      },
+    },
+    async function* () {
+      yield ++main === 1 ? delegate() : response("done");
+    },
+    async function* () {
+      yield response("expensive");
+    },
+  );
+  await run.result;
+  const child = host.requestState().tasks[1];
+  assert.equal(child.accounting.costUsd, 0.05);
+  assert.equal(child.status, "failed");
+  const events = await host.options.store.read(child.sessionId);
+  const exceeded = events.find((event) => event.type === "run.budget.exceeded");
+  assert.equal(exceeded.dimension, "costUsd");
+  assert.equal(exceeded.limit, 0.2);
+  assert.equal(exceeded.consumed, 0.5);
+  assert.equal(events.find((event) => event.type === "run.failed").error.code, "RUN_BUDGET_EXCEEDED");
+});
+
+test("a request ledger keeps its own estimate and preserves prepared model receipts for success and failure", async (t) => {
+  const ledger = await SubagentRequestLedger.open(await directory(t), "prepared", {
+    maxModelCalls: 2,
+    reservationTokens: 10,
+    tokenPrices: { inputUsdPerMillion: 10_000, outputUsdPerMillion: 10_000 },
+  });
+  t.after(() => ledger.close());
+  const tokenPrices = { inputUsdPerMillion: 100_000, outputUsdPerMillion: 100_000 };
+  const cost = priceUsage(usage, tokenPrices);
+  const event = { ...response("ok"), cost };
+  const invalid = new ModelResponseValidationError("invalid", { usage, cost });
+  const model = withRequestBudget(
+    {
+      tokenPrices,
+      async *stream(_request, options) {
+        if (options.modelCallId === "invalid") throw invalid;
+        yield event;
+      },
+    },
+    () => ledger,
+  );
+  assert.equal(model.tokenPrices, tokenPrices);
+  const events = await Array.fromAsync(
+    model.stream(request, { modelCallId: "ok", signal: new AbortController().signal }),
+  );
+  assert.equal(events[0], event);
+  await assert.rejects(collect(model, "invalid"), (error) => error === invalid && error.cost.amount === 0.5);
+  const snapshot = await ledger.snapshot();
+  assert.deepEqual(
+    snapshot.calls.map((call) => call.costUsd),
+    [0.05, 0.05],
+  );
+});
+
+test("request budget settles schema-invalid final without replacing the Run price", async (t) => {
   const endpoint = await service(t),
     path = await directory(t);
   for (const priced of [true, false]) {
@@ -152,12 +217,17 @@ test("request budget settles schema-invalid final and an unpriced ledger preserv
       assert.equal(snapshot.calls[0].status, "settled");
       assert.equal(snapshot.calls[0].totalTokens, 5);
       assert.equal((await ledger.totals()).usageComplete, true);
-      if (priced) assert.deepEqual(failure.cost, snapshot.calls[0].cost);
-      else assert.equal(failure.cost, undefined);
-      const meter = new RunBudgetMeter(resolveRunBudget({ maxCostUsd: 1, pricing }));
-      meter.recordUsage(failure.usage, failure.cost);
+      assert.equal(failure.cost, undefined);
+      assert.equal(snapshot.calls[0].costUsd, priced ? 0.000028 : 0);
+      const meter = new RunBudgetMeter(
+        resolveRunBudget({
+          maxCostUsd: 0.2,
+          tokenPrices: { inputUsdPerMillion: 100_000, outputUsdPerMillion: 100_000 },
+        }),
+      );
+      assert.throws(() => meter.recordUsage(failure.usage, failure.cost), { code: "RUN_BUDGET_EXCEEDED" });
       assert.equal(meter.snapshot().costComplete, true);
-      assert.equal(meter.snapshot().costUsd, 0.000028);
+      assert.equal(meter.snapshot().costUsd, 0.5);
     } finally {
       await ledger.close();
     }

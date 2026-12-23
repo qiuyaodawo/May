@@ -62,7 +62,7 @@ export interface OpenConfiguredMaybeCodeOptions extends MaybeCodeModelSelector {
   readonly autoCompactionMode?: MaybeCodeAutoCompactionMode;
   readonly contextSummarizer?: ContextSummarizer;
   readonly instructions?: string;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number | null;
   readonly runBudget?: RunBudget;
   readonly skills?: SkillRegistry | false;
   readonly goals?: false;

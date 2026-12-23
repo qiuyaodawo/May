@@ -33,7 +33,8 @@ import {
   taskExecution,
   taskSpecOf,
 } from "./runtime-state.js";
-import { RuntimeTaskCommands, type RuntimeCommandHost } from "./runtime-commands.js";
+import { RuntimeTaskCommands } from "./runtime-commands.js";
+import type { RuntimeCommandHost } from "./runtime-command-host.js";
 import { RuntimeHostCommands } from "./runtime-host-commands.js";
 import { coordinationErrorMessage as message, RuntimeDispatcher, type ActiveTask } from "./runtime-dispatcher.js";
 import { captureOptions, snapshotAgent, snapshotPolicy } from "./runtime-configuration.js";
@@ -268,7 +269,7 @@ export class CoordinationRuntime {
       void this.serial
         .run(() => {
           this.assertOpen();
-          if (this.active.size === 0) resolve(this.snapshot());
+          if (this.active.size === 0 && !this.dispatcher.awaitingBatch) resolve(this.snapshot());
           else this.waiters.add({ resolve, reject });
         })
         .catch(reject);
@@ -308,6 +309,7 @@ export class CoordinationRuntime {
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closing = true;
+    this.dispatcher.clearBatchTimer();
     this.closePromise = (async () => {
       if (this.deadline !== undefined) clearTimeout(this.deadline);
       await this.serial
@@ -373,6 +375,7 @@ export class CoordinationRuntime {
 
   private async stopAll(reason: string): Promise<void> {
     if (this.fatal || this.closing || this.state.stopReason) return;
+    this.dispatcher.clearBatchTimer();
     await this.save(this.cancelState(undefined, reason));
     this.abortCancelled();
     await this.cancelDetachedExecutions();
@@ -444,6 +447,7 @@ export class CoordinationRuntime {
   private fail(error: unknown): void {
     if (this.fatal) return;
     this.fatal = error instanceof Error ? error : new Error(String(error));
+    this.dispatcher.clearBatchTimer();
     if (this.deadline !== undefined) clearTimeout(this.deadline);
     for (const active of this.active.values()) active.controller.abort("Coordination persistence/control failure");
     this.queue.push({ type: "runtime.failed", message: this.fatal.message });
@@ -452,7 +456,7 @@ export class CoordinationRuntime {
   }
 
   private notifyIdle(): void {
-    if (this.active.size !== 0) return;
+    if (this.active.size !== 0 || this.dispatcher.awaitingBatch) return;
     for (const waiter of this.waiters) this.fatal ? waiter.reject(this.fatal) : waiter.resolve(this.snapshot());
     this.waiters.clear();
     if (

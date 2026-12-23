@@ -1,4 +1,5 @@
 import type { ContextSnapshot } from "./context.js";
+import type { RunBudgetProgress } from "./budget.js";
 import type { RunResult, SerializedError } from "./events.js";
 import type { ModelEvent, ModelRequest, ToolDefinition } from "./model.js";
 import type { ToolProgressUpdate } from "./tool.js";
@@ -6,6 +7,7 @@ import type { ContentPart, Message, ToolCall, UserMessage } from "./types.js";
 
 /** @experimental */
 export interface HookContext {
+  readonly budget?: RunBudgetProgress;
   readonly signal: AbortSignal;
   readonly runId?: string;
   readonly step?: number;

@@ -1,34 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
-import { type ApplicationExecution } from "@sortedyuan/may";
 import { AsyncEventQueue, omitUndefined } from "@sortedyuan/may/core";
-import { type ContextBudget, type ContextCompactionStrategy } from "@sortedyuan/may/context";
-import {
-  type Model,
-  type RunBudget,
-  type Tool,
-  type TraceAttributes,
-  type Tracer,
-  type UserMessage,
-} from "@sortedyuan/may/core";
-import { createCodingTools, type CodingExecutionEnvironment, type FetchToolOptions } from "@sortedyuan/coding-tools";
+import type { Model, Tool } from "@sortedyuan/may/core";
 import {
   CoordinationRuntime,
   createAttachedApplicationAgent,
-  createDelegationTool,
   type CoordinationAgent,
   type CoordinationLimits,
   type CoordinationSnapshot,
   type CoordinationTask,
-  type TaskExecution,
   type TaskExecutionContext,
   type TaskOutput,
 } from "../index.js";
 import { taskTurnInputId } from "../index.js";
 import { FileCoordinationStore } from "../file-store.js";
-import type { ApprovalDecision, PermissionPolicy } from "@sortedyuan/may/permissions";
-import type { SessionEvent, SessionStore } from "@sortedyuan/may/session";
-import type { SkillRegistry } from "@sortedyuan/may/skills";
+import type { ApprovalDecision } from "@sortedyuan/may/permissions";
+import type { SessionEvent } from "@sortedyuan/may/session";
 import type {
   DelegationEvent,
   DelegationRequest,
@@ -39,13 +26,13 @@ import type {
   DelegationToolRecords,
 } from "./delegation.js";
 import { delegationInstructions } from "./subagent-instructions.js";
-import { canMessageSibling } from "./subagent-messaging.js";
 import { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import type { SubagentRequestLedger } from "./subagent-budget.js";
 import type { SubagentRole } from "./subagents.js";
 import { createChildAgent } from "./subagent-child-agent.js";
 import {
   MAIN_AGENT,
+  MAIN_TASK_ID,
   MAX_INDEXED_REQUESTS,
   MAX_TOOL_RECORDS,
   OUTPUT_LIMIT,
@@ -53,6 +40,8 @@ import {
   bounded,
 } from "./subagent-constants.js";
 import { SubagentRequest } from "./subagent-request.js";
+import { requestTools, requestPolicy } from "./subagent-tools.js";
+import { statusOf } from "./subagent-report.js";
 import type { SubagentHostOptions, SubagentRequestPlan } from "./subagent-types.js";
 
 export { MAIN_TASK_ID, MAIN_AGENT } from "./subagent-constants.js";
@@ -98,13 +87,9 @@ export class SubagentHost {
   tools(): readonly Tool[] {
     const context = this.context;
     const turn = this.turn;
-    if (context === undefined || turn === undefined) return [];
-    return [
-      createDelegationTool(context, () => turn.requestYield(), {
-        agents: this.options.configuration.roles.map((role) => role.name),
-        maxInputBytes: this.options.configuration.limits.maxInputBytes,
-      }),
-    ];
+    const request = this.active;
+    if (context === undefined || turn === undefined || request === undefined) return [];
+    return requestTools(request, context, () => turn.requestYield());
   }
 
   get isRunning(): boolean {
@@ -270,7 +255,7 @@ export class SubagentHost {
     });
     try {
       await runtime.resolveRecovery(
-        `resolve-${requestId}-${taskId}-${randomUUID()}`,
+        `resolve-${randomUUID()}`,
         taskId,
         finding,
         outcome.status === "completed"
@@ -286,10 +271,24 @@ export class SubagentHost {
         ? record.tasks.map((task) =>
             task.id === taskId ? { ...task, status: outcome.status, detail: outcome.detail } : task,
           )
-        : snapshot.tasks.map((task) =>
-            interruptedTask(this.projectTask(task, snapshot, new Map()), this.options.recoveryHint),
-          );
-    const updated: DelegationRequest = { ...record, tasks };
+        : snapshot.tasks.map((task) => {
+            const prior = record.tasks.find((item) => item.id === task.id);
+            return {
+              ...interruptedTask(this.projectTask(task, snapshot, new Map()), this.options.recoveryHint),
+              ...omitUndefined({
+                progress: prior?.progress,
+                accounting: prior?.accounting,
+                changedFiles: prior?.changedFiles,
+              }),
+            };
+          });
+    const status =
+      record.status === "recovery-required"
+        ? statusOf(tasks, undefined, undefined, !!this.options.configuration.scheduling)
+        : record.status;
+    const updated: DelegationRequest = { ...record, tasks, status };
+    if (this.lastState?.requestId === requestId)
+      this.lastState = { ...this.lastState, tasks, status, updatedAt: Date.now() };
     this.requests = this.requests.map((request) => (request.requestId === requestId ? updated : request));
     await this.options.saveRequests(this.requests);
     return structuredClone(updated);
@@ -349,6 +348,8 @@ export class SubagentHost {
       role: task.agent === MAIN_AGENT ? "main" : task.agent,
       depth,
       status: task.status,
+      partial: task.output?.partial,
+      limitedBy: task.limitedBy,
       sessionId: task.sessionId,
       runId: task.output?.runId,
       files: files.length === 0 ? undefined : files,
@@ -382,20 +383,7 @@ export class SubagentHost {
 
   /** @internal 宿主对任务创建与委派的授权。 */
   policy() {
-    const configuration = this.options.configuration;
-    const sibling = (sender: CoordinationTask, recipient: CoordinationTask) =>
-      canMessageSibling(configuration, sender, recipient);
-    return {
-      authorizeMessage: sibling,
-      canSendToWaitingTask: sibling,
-      version: this.options.version ?? SUBAGENT_VERSION,
-      authorize: (task: { agent: string }) =>
-        task.agent === MAIN_AGENT || configuration.roles.some((role) => role.name === task.agent),
-      authorizeDelegation: (parent: { agent: string }, child: { agent: string }) =>
-        parent.agent === MAIN_AGENT
-          ? configuration.roles.some((role) => role.name === child.agent)
-          : configuration.roles.find((role) => role.name === parent.agent)?.delegateTo.includes(child.agent) === true,
-    };
+    return requestPolicy(this.options.configuration, this.options.version ?? SUBAGENT_VERSION, () => this.active);
   }
 
   /** @internal 一次请求图的执行限制。 */

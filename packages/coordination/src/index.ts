@@ -10,7 +10,11 @@ export * from "./artifact-store.js";
 export * from "./task-workspace.js";
 export * from "./worktree-task-workspace.js";
 export * from "./stream-concurrency.js";
-export { delegationTool as createDelegationTool, type DelegationToolOptions } from "./delegation-tool.js";
+export {
+  createDelegationControlTools,
+  delegationTool as createDelegationTool,
+  type DelegationToolOptions,
+} from "./delegation-tool.js";
 export { createDelegatedTaskTools } from "./delegated-task-tools.js";
 export { validateSnapshot as validateCoordinationSnapshot } from "./snapshot-validation.js";
 export { validateTaskFiles } from "./validation.js";

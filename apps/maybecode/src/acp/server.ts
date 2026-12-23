@@ -194,6 +194,7 @@ class AcpServer {
         workspace,
         sessionId,
         configPath: this.command.configPath,
+        maxSteps: this.command.maxSteps,
         model: this.command.model,
         permissionMode: this.command.permissionMode,
       }),

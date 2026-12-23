@@ -11,12 +11,23 @@ export interface DelegationTask {
   /** 主请求是第 1 层。 */
   readonly depth: number;
   readonly status: TaskStatus;
+  readonly partial?: boolean;
+  readonly limitedBy?: string;
   readonly sessionId: string;
   /** 子任务最后一个已结束 Run 的真实身份。 */
   readonly runId?: string;
   readonly files?: readonly string[];
   readonly usage?: Usage;
   readonly budget?: { readonly modelCalls: number; readonly totalTokens: number };
+  /** Physical calls across all turns, including pending reservations and compaction. */
+  readonly accounting?: {
+    readonly modelCalls: number;
+    readonly totalTokens: number;
+    readonly usageComplete: boolean;
+    readonly costUsd?: number;
+  };
+  /** Latest explicit, unverified progress report for the active request. */
+  readonly progress?: string;
   /** 长度有界的结果文本。 */
   readonly output?: string;
   readonly detail?: string;
@@ -41,7 +52,10 @@ export interface DelegationState {
   readonly budget?: {
     readonly modelCalls: number;
     readonly totalTokens: number;
-    readonly maxModelCalls: number;
+    readonly maxModelCalls: number | null;
+    readonly costUsd?: number;
+    readonly costComplete?: boolean;
+    readonly maxCostUsd?: number;
     readonly maxTotalTokens?: number;
     /** 至少一次调用没有 provider 上报的 usage 时为 false，包括按预留值计账的估计值。 */
     readonly usageComplete: boolean;
@@ -102,6 +116,7 @@ export type DelegationEvent =
  */
 export interface DelegationRequest {
   readonly requestId: string;
+  readonly budget?: DelegationState["budget"];
   readonly status: DelegationStatus;
   readonly startedAt: number;
   readonly finishedAt?: number;

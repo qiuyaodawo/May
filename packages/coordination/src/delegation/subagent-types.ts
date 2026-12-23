@@ -65,7 +65,7 @@ export interface SubagentHostOptions extends DelegationHostBehavior {
   readonly contextBudget?: ContextBudget;
   readonly compactionStrategy?: ContextCompactionStrategy;
   readonly autoCompactionMode: AutoCompactionMode;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number | null;
   readonly tracer?: Tracer;
   readonly traceAttributes?: TraceAttributes;
   readonly loadRequests: () => Promise<readonly DelegationRequest[]>;

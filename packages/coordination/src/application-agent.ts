@@ -10,7 +10,8 @@ import {
   taskTurnInputId,
 } from "./application-session.js";
 import { name } from "./validation.js";
-import { delegationTool } from "./delegation-tool.js";
+import { createDelegationControlTools, delegationTool, type DelegationToolOptions } from "./delegation-tool.js";
+import { submitResultTool } from "./stage-result.js";
 import { createDelegatedTaskTools } from "./delegated-task-tools.js";
 import { messagingTools } from "./messaging-tools.js";
 import { handoffTool } from "./handoff-tool.js";
@@ -23,6 +24,9 @@ export interface ApplicationAgentOptions {
     | ((bindings: { readonly tools: readonly Tool[]; readonly execution: TaskExecution }) => AgentDefinition);
   /** Requires a definition factory that explicitly includes the supplied tool. */
   readonly delegation?: boolean;
+  readonly delegationOptions?: DelegationToolOptions;
+  /** Allow direct children to finish a stage with submit_result. */
+  readonly partialResults?: boolean;
   readonly backgroundDelegation?: boolean;
   /** Opt into send_message and wait_for_messages through the definition factory. */
   readonly messaging?: boolean;
@@ -42,9 +46,11 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
   const { version, definition, store } = options;
   const backgroundDelegation = options.backgroundDelegation === true;
   const delegation = options.delegation === true || backgroundDelegation;
+  const delegationOptions = { ...options.delegationOptions, background: backgroundDelegation };
+  const partialResults = options.partialResults === true;
   const messaging = options.messaging === true;
   const handoff = options.handoff === true;
-  if ((delegation || messaging || handoff) && typeof definition !== "function")
+  if ((delegation || messaging || handoff || partialResults) && typeof definition !== "function")
     throw new Error("Coordination tools require a definition factory to include their scoped tools");
   const active = new Map<string, AgentApplication>();
   const runIds = new Map<string, string>();
@@ -61,11 +67,24 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
       }
       context.signal.throwIfAborted();
       let delegated = false;
+      let submitted = false;
       const yielded = () => {
         delegated = true;
       };
       const tools = [
-        ...(delegation ? [delegationTool(context, yielded, { background: backgroundDelegation })] : []),
+        ...(delegation ? [delegationTool(context, yielded, delegationOptions)] : []),
+        ...(delegation && delegationOptions.waitPolicy !== undefined
+          ? createDelegationControlTools(context, yielded, delegationOptions).filter(
+              (tool) => !messaging || tool.name !== "send_message",
+            )
+          : []),
+        ...(partialResults && execution.task.parentTaskId !== undefined
+          ? [
+              submitResultTool(() => {
+                submitted = true;
+              }),
+            ]
+          : []),
         ...(backgroundDelegation ? createDelegatedTaskTools(context) : []),
         ...(messaging ? messagingTools(context, yielded) : []),
         ...(handoff ? [handoffTool(context, yielded)] : []),
@@ -91,7 +110,7 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
           inputId: taskTurnInputId(execution),
           signal: context.signal,
           ...omitUndefined({ traceContext: execution.telemetry?.parent, runBudget: execution.runBudget }),
-          shouldYield: () => delegated,
+          shouldYield: () => delegated || submitted,
           traceAttributes: {
             ...(execution.telemetry === undefined ? {} : correlationTraceAttributes(execution.telemetry)),
             "may.coordination.id": execution.coordinationId,
@@ -103,6 +122,12 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
         runIds.set(sessionId, run.id);
         const result = await run.result;
         if (delegated && result.finishReason === "yielded") return { yielded: true };
+        if (submitted) {
+          const stage = inspectTaskSession(await store.read(sessionId), execution, { partialResults });
+          if (stage.status !== "completed" || stage.output.runId !== result.runId)
+            throw new Error("Cannot verify stage result against Session history");
+          return stage.output;
+        }
         return taskOutputFromResult(result);
       } finally {
         try {
@@ -117,7 +142,7 @@ export function createApplicationAgent(options: ApplicationAgentOptions): Coordi
     async recover(execution) {
       if (active.has(execution.task.sessionId))
         return { status: "recovery-required", detail: "Task Session is still active" };
-      return inspectTaskSession(await store.read(execution.task.sessionId), execution);
+      return inspectTaskSession(await store.read(execution.task.sessionId), execution, { partialResults });
     },
     async resolveApproval(sessionId, requestId, decision) {
       return (await active.get(sessionId)?.resolveApproval(requestId, decision)) ?? false;

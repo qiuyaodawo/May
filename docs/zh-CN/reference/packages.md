@@ -351,10 +351,36 @@ Session 来源和权限字段。`shellRuntimeInstructions()` 提供 shell 语法
 项目指令包含绝对来源路径。参阅
 [MaybeCode 指令组合](../guides/maybecode-instructions.md)。
 
-Shell 命令以宿主进程权限执行。PowerShell 最后一条命令成功时返回
+在 host 模式下，Shell 命令以宿主进程权限执行。PowerShell 最后一条命令成功时返回
 `exitCode: 0`；最后一条命令失败时保留最近的非零 native 退出状态，无法获得时
 返回 `1`。`exit N` 返回 `N`。后续命令成功时，之前的 non-terminating error
 仍保留在 `stderr` 中。权限和隔离要求见[自定义工具](../guides/custom-tool.md)。
+
+前台 `shell` 命令超时后，`CODING_TOOL_COMMAND_TIMEOUT` 会附上已收到的输出片段。
+如果已保存原始输出，错误信息还会给出目录。需要在后台执行命令时，可将已打开的
+`CodingExecutionEnvironment` 传给 `createShellJobTool({ cwd, execution })`，
+创建非交互式工具 `shell_job`。使用默认的可写工作区工具和权限策略时，MaybeCode
+会为主 Agent 注册该工具。默认模式下，启动命令需要审批，查询或停止本次 Run
+已启动的任务无需再次审批。
+
+- `start` 接受 `command` 和可选的 `timeoutMs`（默认 120000，最大 600000），
+  启动后返回 `jobId`，无需等待命令退出。让命令在它自己的 Shell 中保持前台运行，
+  以便执行环境跟踪进程。
+- `poll` 接受 `jobId` 和可选的 `waitMs`（0–60000，默认 0），最多等待指定时间，
+  命令退出后提前返回。结果包含新增的 `stdout` 和 `stderr`、累计字节数、`elapsedMs`、
+  状态和退出信息。每个输出流默认保留最近 65536 个未读字节。可通过
+  `stdoutTruncated` 和 `stderrTruncated` 判断是否丢失数据。在提供兼容 `ps` 的
+  Linux 宿主上，查询运行中的任务还可能返回同一进程会话中存活进程的驻留内存总量
+  `residentBytes` 和累计 CPU 时间之和 `cpuSeconds`。
+- `stop` 接受 `jobId`，请求终止进程树并等待结果。触发启动时传入的取消信号或
+  任务超时也会停止任务。取消单次查询只会中断本次等待。如果状态为 `unconfirmed`，
+  重试前应检查是否仍有进程存活。
+
+每个工具实例在内存中最多保留 4 个活动任务和 16 条记录。启动新任务时可能淘汰
+较早的已完成记录。任务仅属于一次 Run，无法从 Session 历史中恢复。Run 结束、
+让出执行权或失败时，宿主必须等待 `closeRun(runId)` 完成。关闭执行环境前，
+还须等待工具的 `close()` 完成。无法确认进程已终止时，清理操作会抛出
+`CODING_EXECUTION_TERMINATION_FAILED`。MaybeCode 自动执行上述清理。
 
 ### `@sortedyuan/lsp-tools`
 

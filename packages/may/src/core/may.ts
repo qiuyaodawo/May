@@ -82,7 +82,7 @@ export class May implements AgentRuntime {
   private readonly tools: ToolRegistry;
   private readonly toolSource: MayOptions["toolSource"];
   private readonly toolScope: MayOptions["toolScope"];
-  private readonly maxSteps: number;
+  private readonly maxSteps: number | null;
   private readonly runBudget: Readonly<RunBudget>;
   private readonly toolRunner: ToolRunner;
   private readonly concurrentRuns: "reject" | "allow";
@@ -94,8 +94,8 @@ export class May implements AgentRuntime {
   private readonly toolSettleTimeoutMs: number;
 
   constructor(options: MayOptions) {
-    const maxSteps = options.maxSteps ?? 16;
-    if (!Number.isInteger(maxSteps) || maxSteps < 1) {
+    const maxSteps = options.maxSteps === undefined ? 16 : options.maxSteps;
+    if (maxSteps !== null && (!Number.isSafeInteger(maxSteps) || maxSteps < 1)) {
       throw new RangeError("maxSteps must be a positive integer");
     }
 
@@ -115,6 +115,7 @@ export class May implements AgentRuntime {
     this.context = options.context;
     this.modelExecution = new ModelExecution(
       options.model,
+      maxSteps,
       options.responseFormat === undefined ? undefined : structuredClone(options.responseFormat),
       options.context,
       options.recoverContextOverflow,
@@ -209,7 +210,7 @@ export class May implements AgentRuntime {
           ...(runTraceAttributes ?? {}),
           "may.run.id": runId,
           "may.run.continuation": input === undefined,
-          "may.run.max_steps": this.maxSteps,
+          ...(this.maxSteps === null ? {} : { "may.run.max_steps": this.maxSteps }),
         },
       }),
     );
@@ -362,7 +363,7 @@ export class May implements AgentRuntime {
       emit(input === undefined ? { type: "run.started", continuation: true } : { type: "run.started" });
       await this.observe(runtimeHooks.runStarted, { continuation: input === undefined }, { runId, signal });
 
-      for (let step = 1; step <= this.maxSteps; step++) {
+      for (let step = 1; this.maxSteps === null || step <= this.maxSteps; step++) {
         throwIfAborted(signal);
         budget.startModel(step);
         await this.observe(runtimeHooks.stepBefore, { step }, { runId, step, signal });

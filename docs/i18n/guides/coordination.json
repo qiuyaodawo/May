@@ -13,18 +13,23 @@
     },
     {
       "heading": "Create and run a graph",
-      "en": "92e57ccc1ed45b024fff90c3359ba07000c92fd795ad0df37b64ea953d64b986",
-      "zh": "6375d2bc0b556d62843b6da6ebcb7316de80e4e80a60a8b4fff926c96eceb12c"
+      "en": "cb9ab759cd8c98996e4499ed4bf96843769da7674fe316ee71e3329efb0a2d22",
+      "zh": "ec5f5b138497c39ac2135245e675baa51ad01de74763d77750d3e16c9316a91d"
     },
     {
       "heading": "Dynamic delegation, yield and wakeup",
-      "en": "680d787c0445cb0c4056a67b440fd3d3886448fefaa48d056cd19434785f3962",
-      "zh": "3e89a75bc5042ba3ca9130f994dfb7f63282d94a2d99eb1436fff2a7fe8d69a2"
+      "en": "8887773073fc266ba6d0a2199ee0cb5f63eb26fa3f8be45fe577ba18dee50ceb",
+      "zh": "76725bb691a25e707d6ccd9c227b2bce27efbad695e9df71c6c3dae1e7b44da7"
+    },
+    {
+      "heading": "Collect results in stages",
+      "en": "aa3bcc0dcee39a2840e25d6818337ec91b91c886c61b4f40eb52d2148bf20f99",
+      "zh": "b4c706c82cac839f7d5cbbf04201a939cdda5f3aeb7ddfea40af200b3a0fa4f4"
     },
     {
       "heading": "Peer messages and task mailboxes",
-      "en": "27fc56ed1479fe25a2d5d6575866cde69d5f4665add18d2fb83ed89fc0de09cb",
-      "zh": "8096e8874a5e54487a74739c21b779fd8fb918d17077b45d6b1ac9e8356d66d5"
+      "en": "92dd9d0662e58aaf369fb7198cb30b88e3433300962229de37ab2ec7608094ba",
+      "zh": "d12f2486e517680d257368793ca9982fb8e6434aa4e7bc04b96c2b3dccd696c6"
     },
     {
       "heading": "Transfer task control with handoff",
@@ -48,8 +53,8 @@
     },
     {
       "heading": "Integrate a custom conversation host",
-      "en": "5ff88a258569581985d9805bbffaa7c4d3f323495c3aa7af5718655ac6a91fc4",
-      "zh": "c4363eb5f90f0a29e23a12d43dc628092d524d6c716148fa923bd95983baab67"
+      "en": "2c70f6cc8b6c45b01a293a945afeca34a7457ca26b146fce142a2fbe1f9dc2d6",
+      "zh": "e5a18ab8e4f3da0674e2aae71be3f68e51aaf9dc7801a83003f410d3b23fbb61"
     },
     {
       "heading": "Related guides",

@@ -14,7 +14,11 @@ export type SessionRunOutcome =
   | { readonly status: "not-started" }
   | { readonly status: "completed"; readonly result: RunResult }
   | { readonly status: "yielded"; readonly result: RunResult }
-  | { readonly status: "failed" | "cancelled" | "recovery-required"; readonly detail: string };
+  | {
+      readonly status: "failed" | "cancelled" | "recovery-required";
+      readonly detail: string;
+      readonly limitedBy?: string;
+    };
 
 /** @experimental */
 export function isSessionRunTerminalEvent(event: { readonly type: string }): boolean {
@@ -156,7 +160,17 @@ export function inspectSessionRunOutcome(
       result: structuredClone(terminal.result),
     };
   }
-  if (terminal.type === "run.failed") return { status: "failed", detail: terminal.error.message };
+  if (terminal.type === "run.failed") {
+    // Preserve the durable failure envelope for existing readers. Unresolved
+    // tool effects above always take precedence over a resource stop.
+    const code = terminal.error.code;
+    const limited =
+      code &&
+      /^(?:MAX_STEPS_EXCEEDED|RUN_BUDGET_EXCEEDED|SHARED_BUDGET_EXHAUSTED|DELIVERY_RESERVE_(?:DURATION|TOKENS|CALLS|COST))$/u.test(
+        code,
+      );
+    return { status: "failed", detail: terminal.error.message, ...(limited ? { limitedBy: code } : {}) };
+  }
   if (terminal.type === "run.cancelled") return { status: "cancelled", detail: terminal.reason ?? "Run cancelled" };
   return unknownOutcome("Run has no durable terminal outcome");
 }

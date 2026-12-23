@@ -138,7 +138,7 @@ export interface DelegationPluginOptions extends DelegationHostBehavior {
     // (undocumented)
     readonly instructionsSource?: () => string;
     // (undocumented)
-    readonly maxSteps?: number;
+    readonly maxSteps?: number | null;
     // (undocumented)
     readonly permissionModeSource?: () => string;
     // (undocumented)
@@ -160,7 +160,18 @@ export interface DelegationPluginOptions extends DelegationHostBehavior {
 }
 
 // @public
+export class DelegationRecoveryError extends MayError<"DELEGATION_RECOVERY_REQUIRED"> {
+    constructor(requestId: string, taskIds: readonly string[]);
+    // (undocumented)
+    readonly requestId: string;
+    // (undocumented)
+    readonly taskIds: readonly string[];
+}
+
+// @public
 export interface DelegationRequest {
+    // (undocumented)
+    readonly budget?: DelegationState["budget"];
     // (undocumented)
     readonly finishedAt?: number;
     // (undocumented)
@@ -203,7 +214,10 @@ export interface DelegationState {
     readonly budget?: {
         readonly modelCalls: number;
         readonly totalTokens: number;
-        readonly maxModelCalls: number;
+        readonly maxModelCalls: number | null;
+        readonly costUsd?: number;
+        readonly costComplete?: boolean;
+        readonly maxCostUsd?: number;
         readonly maxTotalTokens?: number;
         readonly usageComplete: boolean;
     };
@@ -225,6 +239,12 @@ export type DelegationStatus = "running" | "completed" | "failed" | "cancelled" 
 
 // @public (undocumented)
 export interface DelegationTask {
+    readonly accounting?: {
+        readonly modelCalls: number;
+        readonly totalTokens: number;
+        readonly usageComplete: boolean;
+        readonly costUsd?: number;
+    };
     // (undocumented)
     readonly budget?: {
         readonly modelCalls: number;
@@ -238,9 +258,14 @@ export interface DelegationTask {
     readonly files?: readonly string[];
     // (undocumented)
     readonly id: string;
+    // (undocumented)
+    readonly limitedBy?: string;
     readonly output?: string;
     // (undocumented)
     readonly parentTaskId?: string;
+    // (undocumented)
+    readonly partial?: boolean;
+    readonly progress?: string;
     readonly role: string;
     readonly runId?: string;
     // (undocumented)
@@ -307,24 +332,51 @@ export const SUBAGENT_TOOL_NAMES: readonly SubagentToolName[];
 
 // @public (undocumented)
 export interface SubagentBudgetLimits extends SharedBudgetLimits {
+    readonly reservationCostUsd?: number;
     readonly reservationTokens: number;
+    // (undocumented)
+    readonly reserveMainCalls?: number;
+    // (undocumented)
+    readonly reserveMainCostUsd?: number;
+    // (undocumented)
+    readonly reserveMainTokens?: number;
 }
 
 // @public (undocumented)
 export interface SubagentConfiguration {
+    // (undocumented)
+    readonly background?: boolean;
+    // (undocumented)
+    readonly defaultBudget?: SubagentSoftBudget;
     // (undocumented)
     readonly defaultRole: string;
     // (undocumented)
     readonly guidance?: "adaptive" | "baseline";
     // (undocumented)
     readonly limits: SubagentLimits;
-    readonly maxModelCalls: number;
+    // (undocumented)
+    readonly maxCostUsd?: number;
+    readonly maxModelCalls: number | null;
     // (undocumented)
     readonly maxTotalTokens?: number;
+    // (undocumented)
+    readonly reservationCostUsd?: number;
     readonly reservationTokens: number;
+    // (undocumented)
+    readonly reserveMainCalls?: number;
+    // (undocumented)
+    readonly reserveMainCostUsd?: number;
+    // (undocumented)
+    readonly reserveMainDurationMs?: number;
+    // (undocumented)
+    readonly reserveMainTokens?: number;
     // (undocumented)
     readonly roles: readonly SubagentRole[];
     readonly runBudget: RunBudget;
+    // (undocumented)
+    readonly scheduling?: SubagentScheduling;
+    // (undocumented)
+    readonly tokenPrices?: TokenPrices;
 }
 
 // @public (undocumented)
@@ -370,19 +422,7 @@ export class SubagentHost {
     readonly options: SubagentHostOptions;
     ownedSessions(): readonly string[];
     // @internal
-    policy(): {
-        authorizeMessage: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
-        canSendToWaitingTask: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
-        version: string;
-        authorize: (task: {
-            agent: string;
-        }) => boolean;
-        authorizeDelegation: (parent: {
-            agent: string;
-        }, child: {
-            agent: string;
-        }) => boolean;
-    };
+    policy(): CoordinationPolicy;
     // @internal (undocumented)
     projectTask(task: CoordinationTask, snapshot: CoordinationSnapshot, changedFiles: ReadonlyMap<string, readonly string[]>): DelegationTask;
     reconcile(): Promise<void>;
@@ -441,7 +481,7 @@ export interface SubagentHostOptions extends DelegationHostBehavior {
     // (undocumented)
     readonly loadRequests: () => Promise<readonly DelegationRequest[]>;
     // (undocumented)
-    readonly maxSteps?: number;
+    readonly maxSteps?: number | null;
     // (undocumented)
     readonly model: Model;
     // (undocumented)
@@ -500,10 +540,10 @@ export interface SubagentLimits {
 
 // @public
 export class SubagentRequestLedger {
-    account(options: ModelStreamOptions, events: AsyncIterable<ModelEvent>): AsyncIterable<ModelEvent>;
+    account(options: ModelStreamOptions, events: AsyncIterable<ModelEvent>, childTaskId?: string): AsyncIterable<ModelEvent>;
     // (undocumented)
     close(): Promise<void>;
-    external<T extends ExternalCallResult>(id: string, operation: () => Promise<T>): Promise<T>;
+    external<T extends ExternalCallResult>(id: string, operation: () => Promise<T>, childTaskId?: string): Promise<T>;
     static open(directory: string, id: string, limits: SubagentBudgetLimits): Promise<SubagentRequestLedger>;
     snapshot(): Promise<SharedBudgetSnapshot>;
     // (undocumented)
@@ -530,6 +570,8 @@ export interface SubagentRequestPlan {
 
 // @public (undocumented)
 export interface SubagentRole {
+    // (undocumented)
+    readonly budget?: SubagentSoftBudget;
     readonly delegateTo: readonly string[];
     // (undocumented)
     readonly instructions?: string;
@@ -546,8 +588,24 @@ export interface SubagentRole {
     readonly tools: readonly SubagentToolName[];
 }
 
+// @public (undocumented)
+export interface SubagentScheduling {
+    // (undocumented)
+    readonly admission?: "adaptive" | "all-or-none";
+    // (undocumented)
+    readonly batchWindowMs?: number;
+    // (undocumented)
+    readonly strategy?: "independent" | "competing" | "auto";
+    // (undocumented)
+    readonly waitPolicy?: "all" | "any" | "first-success" | "batch";
+}
+
 // @public
 export interface SubagentSettings {
+    // (undocumented)
+    readonly background?: boolean;
+    // (undocumented)
+    readonly defaultBudget?: SubagentSoftBudget;
     // (undocumented)
     readonly defaultRole?: string;
     // (undocumented)
@@ -557,22 +615,48 @@ export interface SubagentSettings {
     // (undocumented)
     readonly limits?: Partial<SubagentLimits>;
     // (undocumented)
-    readonly maxModelCalls?: number;
+    readonly maxCostUsd?: number;
+    // (undocumented)
+    readonly maxModelCalls?: number | null;
     // (undocumented)
     readonly maxTotalTokens?: number;
     // (undocumented)
+    readonly reservationCostUsd?: number;
+    // (undocumented)
     readonly reservationTokens?: number;
+    // (undocumented)
+    readonly reserveMainCalls?: number;
+    // (undocumented)
+    readonly reserveMainCostUsd?: number;
+    // (undocumented)
+    readonly reserveMainDurationMs?: number;
+    // (undocumented)
+    readonly reserveMainTokens?: number;
     // (undocumented)
     readonly roles?: Readonly<Record<string, Omit<Partial<SubagentRole>, "name">>>;
     // (undocumented)
     readonly runBudget?: RunBudget;
+    // (undocumented)
+    readonly scheduling?: SubagentScheduling;
+    // (undocumented)
+    readonly tokenPrices?: TokenPrices;
+}
+
+// @public (undocumented)
+export interface SubagentSoftBudget {
+    // (undocumented)
+    readonly finalizeMultiplier?: number;
+    // (undocumented)
+    readonly softModelCalls: number;
+    // (undocumented)
+    readonly warningThresholds?: readonly number[];
 }
 
 // @public
 export type SubagentToolName = string;
 
 // @public
-export function withRequestBudget(model: Model, ledger: () => SubagentRequestLedger | undefined): Model;
+export function withRequestBudget(model: Model, ledger: () => SubagentRequestLedger | undefined, childTaskId?: string): Model;
 
 // @public (undocumented)
 export const workspaceFilesService: ServiceToken<SharedWorkspaceFileGuard>;

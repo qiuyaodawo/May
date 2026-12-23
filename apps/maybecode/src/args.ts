@@ -13,7 +13,7 @@ Usage:
   maybecode [options] [workspace]
   maybecode run [options] [prompt]
   maybecode -p, --print <prompt> [options]
-  maybecode acp [--config <path>] [--model <name>] [--workspace <path>] [--yolo]
+  maybecode acp [--config <path>] [--model <name>] [--workspace <path>] [--max-steps <n>] [--yolo]
   maybecode mcp <login|logout|status> <server-id> [--config <path>]
   maybecode team run <prompt> [--workspace <path>] [--config <path>] [--model <name>]
   maybecode team <resume|status|cancel> <id> [--data-directory <path>]

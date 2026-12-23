@@ -265,6 +265,8 @@ export function hasPendingServerToolInteraction(messages: readonly Message[]): b
 // @public (undocumented)
 export interface HookContext {
     // (undocumented)
+    readonly budget?: RunBudgetProgress;
+    // (undocumented)
     readonly runId?: string;
     // (undocumented)
     readonly sessionId?: string;
@@ -501,8 +503,7 @@ export interface MayOptions {
     hooks?: HookDispatcher;
     // (undocumented)
     maxBufferedEvents?: number;
-    // (undocumented)
-    maxSteps?: number;
+    maxSteps?: number | null;
     // (undocumented)
     model: Model;
     // (undocumented)
@@ -897,6 +898,8 @@ export class RunBudgetMeter {
     // (undocumented)
     readonly limits: Readonly<RunBudget>;
     // (undocumented)
+    progress(runtimeMaxSteps: number | null): RunBudgetProgress;
+    // (undocumented)
     recordUsage(usage?: Usage, preparedCost?: UsageCost, fallbackPrices?: TokenPrices): void;
     // (undocumented)
     reserveTools(count: number): void;
@@ -904,6 +907,22 @@ export class RunBudgetMeter {
     snapshot(): RunBudgetSnapshot;
     // (undocumented)
     startModel(step: number): void;
+}
+
+// @public
+export interface RunBudgetProgress {
+    readonly finalizing: boolean;
+    // (undocumented)
+    readonly remaining: {
+        readonly steps?: number;
+        readonly modelCalls?: number;
+        readonly toolCalls?: number;
+        readonly durationMs?: number;
+        readonly totalTokens?: number;
+        readonly costUsd?: number;
+    };
+    // (undocumented)
+    readonly used: RunBudgetSnapshot;
 }
 
 // @public (undocumented)

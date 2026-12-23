@@ -126,6 +126,7 @@ export function validateTaskFiles(files: readonly string[] | undefined): void {
 export function validateOutput(value: TaskOutput, maxBytes: number): TaskOutput {
   if (value === null || typeof value !== "object" || typeof value.text !== "string")
     throw new TypeError("Task output must contain text");
+  if (value.partial !== undefined && value.partial !== true) throw new TypeError("Invalid partial result marker");
   if (Buffer.byteLength(JSON.stringify(value), "utf8") > maxBytes)
     throw new Error("Task output exceeds maxOutputBytes");
   return copy(value);

@@ -71,6 +71,6 @@ export function terminateWindowsProcessTree(...args: Parameters<typeof terminate
   return codingError(terminateWindows(...args));
 }
 
-export async function terminateDetachedChildProcess(...args: Parameters<typeof terminateProcessTree>): Promise<void> {
-  await codingError(terminateProcessTree(...args));
+export function terminateDetachedChildProcess(...args: Parameters<typeof terminateProcessTree>): Promise<boolean> {
+  return codingError(terminateProcessTree(...args));
 }

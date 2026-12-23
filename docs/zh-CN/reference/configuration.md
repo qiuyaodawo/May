@@ -529,13 +529,26 @@ HTML 转换为便于阅读的文字，文字和 JSON 保留内容，其他类型
   [Skills 发现与路径](../guides/skills.md)。
 - `runBudget`：每次 Run 的时长、Step、模型及工具调用、token 和估算成本限制，
   见[Run 预算](../guides/run-budgets.md)。
+- `maxSteps` 设置主 Run 的步数上限，取正的安全整数，默认值为 32。设为 `null` 可以取消该上限。
+  `run` 或 `acp` 命令显式传入的 `--max-steps` 和编程接口传入的 `maxSteps` 优先。
+  更小的 `runBudget.maxSteps` 仍然生效。
+- `budgetAwareness` 默认为 `true`。主模型请求会包含剩余额度和交付提醒，并缩短重复的大段工具结果。
+- `delivery` 默认为 `true`。启用后会提醒模型尽早保存已验证的成果。使用默认可写工具和
+  默认权限策略时还会提供[交付物快照](../guides/maybecode.md#在长任务中保留成果)。
 - `subagents`：默认启用，`false` 或 `{ "enabled": false }` 关闭。委派指导 `guidance`
   可选 `adaptive`（默认）或 `baseline`。内置 worker 允许同级消息，自定义角色需
   双方显式开启。字段包含 `roles`（`model`、`reasoningEffort`、`instructions`、
   `tools`、`messaging`、`delegateTo`、`runBudget`）、
   `defaultRole`、`limits`（`maxConcurrent`、`maxTasks`、`maxDepth`、`maxTaskTurns`、
   `maxDurationMs`、`maxInputBytes`、`maxOutputBytes`）、子任务 `runBudget`，以及请求
-  限制 `maxModelCalls`、`maxTotalTokens`、`reservationTokens`。没有 `roles` 时注册
+  限制 `maxModelCalls`、`maxTotalTokens`、`reservationTokens`。`background` 默认为 `false`。
+  `reserveMainCalls`、`reserveMainTokens` 和 `reserveMainDurationMs` 均默认为零，
+  且必须小于对应的请求上限。预留正数 token 时必须设置 `maxTotalTokens`。
+  共享调用上限默认为 128。设置 `maxModelCalls: null` 可取消该上限，此时不能设置正数
+  `reserveMainCalls`。请求时限允许 1–2,147,483,647 毫秒。指定 `maxCostUsd` 时，
+  必须提供 `tokenPrices` 和不超过费用上限的正数 `reservationCostUsd`。
+  `reserveMainCostUsd` 默认为零，必须小于费用上限。通过 `defaultBudget`、角色
+  `budget` 和 `scheduling` 可以配置分阶段交付与唤醒策略。没有 `roles` 时注册
   `worker`，见[子 Agent 委派](../guides/subagent-delegation.md)。
 
 `autoCompaction.mode` 选择独立的自动压缩模式：`prune-summary`（默认，先裁剪旧工具

@@ -9,7 +9,8 @@ import type { Usage } from "@sortedyuan/may/core";
 
 /** @experimental */
 export interface SharedBudgetLimits {
-  readonly maxModelCalls: number;
+  /** null disables the call-count policy. The local journal still enforces its storage limits. */
+  readonly maxModelCalls: number | null;
   readonly maxTotalTokens?: number;
   readonly maxCostUsd?: number;
   readonly tokenPrices?: TokenPrices;
@@ -27,6 +28,12 @@ export interface SharedBudgetOptions {
 export interface ModelReservation {
   readonly totalTokens: number;
   readonly costUsd?: number;
+  /** Optional host-supplied attribution for the physical call. */
+  readonly taskId?: string;
+  /** Capacity that must remain free when admitting this call. */
+  readonly retainModelCalls?: number;
+  readonly retainTokens?: number;
+  readonly retainCostUsd?: number;
 }
 
 /** @experimental */
@@ -90,10 +97,28 @@ function assertCallState(call: SharedBudgetCall): asserts call is BudgetCallStat
   }
 }
 
+// The format-1 snapshot stores every receipt. Bound its size independently of the request policy.
+export const MAX_JOURNAL_CALLS = 10_000;
+
+// A sum such as 0.1 + 0.2 must fit a $0.30 cap. Keep the tolerance relative for very small rates.
+export function exceedsUsd(spend: number, limit: number): boolean {
+  return spend > limit && spend - limit > 4 * Number.EPSILON * limit;
+}
+
+function blocksSettlement(call: SharedBudgetCall, limits: SharedBudgetLimits): boolean {
+  if (call.status === "unknown") return true;
+  if (call.status === "pending") return false;
+  if (limits.maxCostUsd !== undefined && (call.estimated || !call.cost?.complete || call.cost.currency !== "USD"))
+    return true;
+  if (!call.exceededReservation) return false;
+  return (
+    (limits.maxTotalTokens !== undefined && (call.totalTokens ?? 0) > call.reservation.totalTokens) ||
+    (limits.maxCostUsd !== undefined && exceedsUsd(call.costUsd ?? 0, call.reservation.costUsd ?? 0))
+  );
+}
+
 /** @experimental */
 export function sharedBudgetTotals(snapshot: SharedBudgetSnapshot): SharedBudgetTotals {
-  // 预留超出只在账本设有 token 或成本上限时才阻塞：没有上限时真实用量就是事实。
-  const bounded = snapshot.limits.maxTotalTokens !== undefined || snapshot.limits.maxCostUsd !== undefined;
   const totals = snapshot.calls.reduce(
     (sum, call) => {
       assertCallState(call);
@@ -101,7 +126,7 @@ export function sharedBudgetTotals(snapshot: SharedBudgetSnapshot): SharedBudget
         modelCalls: sum.modelCalls + 1,
         totalTokens: sum.totalTokens + (call.status === "settled" ? call.totalTokens : call.reservation.totalTokens),
         costUsd: sum.costUsd + (call.status === "settled" ? call.costUsd : (call.reservation.costUsd ?? 0)),
-        blocked: sum.blocked || call.status === "unknown" || (bounded && call.exceededReservation === true),
+        blocked: sum.blocked || blocksSettlement(call, snapshot.limits),
       };
     },
     { modelCalls: 0, totalTokens: 0, costUsd: 0, blocked: false },
@@ -120,8 +145,8 @@ export function sharedBudgetTotals(snapshot: SharedBudgetSnapshot): SharedBudget
     ),
     blocked:
       totals.blocked ||
-      totals.modelCalls > snapshot.limits.maxModelCalls ||
+      (snapshot.limits.maxModelCalls !== null && totals.modelCalls > snapshot.limits.maxModelCalls) ||
       (snapshot.limits.maxTotalTokens !== undefined && totals.totalTokens > snapshot.limits.maxTotalTokens) ||
-      (snapshot.limits.maxCostUsd !== undefined && totals.costUsd > snapshot.limits.maxCostUsd),
+      (snapshot.limits.maxCostUsd !== undefined && exceedsUsd(totals.costUsd, snapshot.limits.maxCostUsd)),
   };
 }

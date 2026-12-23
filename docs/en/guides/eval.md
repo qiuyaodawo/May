@@ -442,3 +442,203 @@ performance conclusions require their corresponding real environment evidence.
 single-Agent and task-graph trials, model grading, permission handling and budget
 checks and consumes provider quota. Records remain under the ignored `.test-output/eval-agent/run-*` for review; they
 describe the configured tasks and model used in that execution.
+
+## Run MaybeCode in Terminal-Bench
+
+The [repository harness](../../../benchmarks/terminal-bench/run.mjs) defaults to the
+`sound-change-cascade` CPU task from [Terminal-Bench 4.1.0](https://github.com/harbor-framework/terminal-bench/releases/tag/v4.1.0).
+Harbor runs the Agent and official verifier in separate containers and owns the trial
+records. The harness uses Harbor's ACP runner with automatic tool approval, disables
+Git management inside the container and does not upload results.
+
+Use a trusted checkout and trusted container images. On Windows, use PowerShell 7
+in the repository root, Docker Desktop with its Linux engine, and WSL2 Ubuntu 22.04
+with Git, uv, npm, and a standalone Linux x64 Node.js 24 binary. Set `MAY_TB_DISTRO`
+to change the default WSL distribution `Ubuntu-22.04`. Use a drive mounted under
+`/mnt`. Harbor uses the Docker Desktop guest proxy socket as WSL root in a private
+mount namespace. The containers have network access. Protect local reports and
+traces, which may include prompts, model outputs and commands.
+
+1. Install the workspace dependencies. Build and pack the local May workspaces
+   and assemble a Linux snapshot. Preparation needs network access on first use.
+   Run preparation again after changing the source. Use `-SkipBuild` only with
+   fresh build outputs. The harness pins Harbor 0.30.0 and ACP client 0.12.1.
+
+   ```powershell
+   pnpm install --frozen-lockfile
+   ./benchmarks/terminal-bench/prepare.ps1
+   node --test benchmarks/terminal-bench/harness.test.mjs
+   ```
+
+2. Check the transport without model credentials. The local mini tasks check a
+   JSON total and a build order. Both commands use scripted model responses.
+   The Harbor smoke trial only calls the shell and expects a zero task reward.
+   Check for `end_turn` and a completed tool call. These checks measure connectivity.
+
+   ```powershell
+   node benchmarks/terminal-bench/mini.mjs --variants D --tasks totals,order
+   node benchmarks/terminal-bench/run.mjs smoke --variants D
+   ```
+
+3. For live inference, select an `openai-responses` model in `~/.may/config.json`
+   with a local endpoint of the form `http://127.0.0.1:<port>/v1`. Use
+   `--profile <name>` to override `defaultModel`. The host forwards requests
+   for that model through a disposable token and keeps the provider key on the
+   host. These commands spend model quota. Variant D allows 100 inference requests
+   per trial by default. The mini Agent limit is five minutes. Harbor uses the
+   Agent timeout from `task.toml`, capped locally at 30 minutes by default, with one
+   trial attempt and no automatic trial retries.
+
+   ```powershell
+   node benchmarks/terminal-bench/mini.mjs --live --variants D --tasks totals,order --repeat 2
+   node benchmarks/terminal-bench/run.mjs run --variants D
+   ```
+
+Preparation checks out only `sound-change-cascade` by default. For `run.mjs`,
+pass `--tasks sound-change-cascade` or a comma-separated list of local directory
+names under the prepared checkout's `official/tasks`. Selection never fetches
+missing tasks or adds tasks to the run. The harness checks the pinned Git commit
+and file contents before running, then compares Harbor's checksum with the local
+task. It reads `task.version` and `artifacts` from each `task.toml`.
+
+Additional tasks need a single Linux CPU step, network access for the Agent,
+a separate verifier and a single digest-pinned Debian-based `python:3.12` image
+with `/usr/local/bin/python`. Compose, custom verifier environments and host
+environment variables are unsupported. Declare explicit files with extensions under
+`/app`, without globs or directory entries. Only the default task has been tested
+with Harbor. Check each additional task with `smoke` before using live inference.
+
+For comparisons, run preparation with `-Baseline` when building the baseline, then
+prepare the candidate in the same checkout. Alternatively set `MAY_TB_BASELINE`
+to a saved build ID. Request a matrix with `--variants A,B,C,D,E,F,G`. Each
+repetition runs the selected variants in order for each task. A and E use the
+saved baseline with delegation disabled and enabled respectively. B uses the
+current single Agent with 64 steps. C adds budget awareness and D adds delivery
+support. F uses the current delegation implementation with 32 main steps and both
+features off. G enables both features and reserves eight of 100 shared model calls
+and two minutes for the main Agent. Changes between builds can affect multiple features.
+
+### Compare resource limits and delegation
+
+Select one or more variants with `--variants G,H,I,J,K,L`. All six use the
+current build and receive the same task instructions. The harness leaves the
+decision to delegate to the Agent on the official benchmark. Larger limits
+can increase model use, elapsed time and cost.
+
+G through K inherit delegation guidance and the built-in `worker` messaging
+setting from the build. Check `limits.request.guidance` and
+`limits.request.workerMessaging` before comparing builds. Missing values in
+older builds appear as `unknown`. K limits depth to 2, where children can
+still exchange messages when sibling messaging is enabled.
+
+| Variant | Relay requests | Shared calls | Shared time | Main steps per Run | Changes                                                                                                   |
+| ------- | -------------: | -----------: | ----------: | -----------------: | --------------------------------------------------------------------------------------------------------- |
+| G       |            100 |          100 |      15 min |                 32 | Reserve 8 calls and 120 seconds for the main Agent.                                                       |
+| H       |            180 |          180 |      15 min |                 32 | Increase only the two call limits.                                                                        |
+| I       |            180 |          180 |      30 min |                 80 | Reserve 12 calls and 120 seconds. Give each child Run 64 steps, 64 calls, 128 tool calls and 750 seconds. |
+| J       |            180 |          180 |      30 min |                 80 | Add a soft target of 24 child calls to I. Use a finalization multiplier of 1.5.                           |
+| K       |            180 |          180 |      30 min |                 80 | Add adaptive admission, automatic strategy, a 5-second batch window, concurrency 3 and depth 2 to J.      |
+| L       |            180 |            — |           — |                180 | Run a single Agent with delivery and budget awareness.                                                    |
+
+G and H use the build's child defaults of 24 steps, 24 model calls, 48 tool
+calls and 300 seconds per Run. Request time remaining after the main reserve
+can further shorten child time. See [subagent delegation](subagent-delegation.md)
+for the accounting rules. Soft targets leave hard limits in place.
+
+Override each limit independently. The options affect every selected variant.
+Removing both call ceilings can spend substantial quota. The Agent timeout,
+Run limits and storage bounds still apply.
+
+- `--request-limit N` caps authenticated generation requests to the relay.
+  A–G default to 100 and H–L to 180. Use `off` to disable this cap.
+- `--shared-calls N` sets May's request-wide call limit for G–K, including
+  retries and compaction. Use a safe integer above the main reserve.
+  Use `off` to set `maxModelCalls` to `null` and omit the call reserve.
+  The journal still holds up to 10,000 entries.
+- `--agent-timeout-seconds N` sets a positive integer cap for `run.mjs`. Harbor
+  uses the smaller of this and the task's Agent timeout. Use `official` for
+  the task timeout alone, which is 28,800 seconds for `sound-change-cascade`.
+  This option leaves the verifier and May's shared time limit unchanged.
+
+### Check delegation and read the report
+
+To exercise delegation explicitly, prepare both builds for the comparison below
+and run the optional `handoff` task. It requires live inference with a variant
+from E through K and spends model quota.
+The default mini task remains `totals`.
+
+```powershell
+node benchmarks/terminal-bench/mini.mjs --live --variants E,F,G --tasks handoff --repeat 2
+```
+
+For `handoff`, the main Agent checks a worker's stock calculation and combines it
+with its own. `reward` measures the answer alone. `delegated` requires a completed
+`delegate_tasks` call in the main Session and a matching worker Session with
+`files: []` that read `input.json` and completed without using shell or write tools.
+`success` also requires evidence that the main Agent read the input, wrote
+`answer.json` and read it back. Inspect `usage.handoff` for those checks. They
+verify tool activity and file contents. The Agent's reasoning remains unverified.
+
+Use `usage.outcomes` to count Run outcomes. A child stopped to preserve
+delivery capacity counts as `limited`. Other failures, including hard Run
+budget failures, count as `failed`. The raw Session counts in `usage.events`
+include both under `run.failed`. A parent can yield and resume in another Run
+with the same task ID. A missing terminal event leaves the Run `incomplete`.
+
+Read each trial's `limits` alongside `settings`. The source identifies a build
+default, a variant, a command option or a task limit. Older builds can lack
+defaults, shown as `unknown`. The task's `officialAgentTimeoutSeconds` and
+effective `agentTimeoutSeconds` show whether the local cap shortened the trial.
+Check `reconciliation` for differences between relay requests, forwarded calls,
+Session attempts and the request journal. A full relay only counts as blocking
+when it actually refuses a request. Missing measurements stay null.
+
+Use `hardLimited` for observed hard stops such as a refusal by the relay, an
+Agent timeout or an exceeded Run budget. `childLimited` includes child budget
+and reserve stops. `limited` combines these signals even if the main Agent
+ends normally. A voluntary partial result alone sets only `partial`.
+`partialSubmissions` and `completeSubmissions` count
+`submit_result` calls followed by a yield. Check `children` for the latest
+outcome across Runs. `deferred` and `rejected` count task proposals outside
+the accepted batch.
+
+Compare `zeroCompletedChildren` against `childrenWithRun` and
+`zeroReservationChildren` against all `childTasks` when a ledger is available.
+`dispatchToRunMs` measures time from a successful delegation receipt to the
+first child Run and includes startup. `delaysMeasured` gives the sample size.
+`concurrentToolMs` counts elapsed time in overlapping tools across Sessions.
+`repeatedChildInputs` counts distinct identical inputs to read, glob, grep,
+shell or fetch across multiple child tasks. These matches can include useful checks.
+
+Inspect `usage.runs` by Session, Run and task ID. Each entry records the stop
+reason, budget dimension when known, elapsed time when available, model
+attempts, token usage, tool activity and partial results. Check `complete`
+before comparing token totals. The `partial` entries include tool result
+digests, file paths when available and numeric scores reported by the Agent.
+These claims require independent verification. The collector omits command
+text, raw error messages and file contents. An untyped error may have only
+its class and digest. Treat task IDs and paths as local data.
+
+Inspect `.test-output/terminal-bench/runs/<id>/report.json` for model and reasoning
+settings, build commit, dirty flag and digest, task checksum, tool errors, stopping
+reason, usage and rates across all planned trials. Each record's `systemPrompts`
+groups requests by the SHA-256 digest of the `instructions` string and stores the
+count in `requests`. A missing string gives `sha256: null`. This field omits the
+prompt text. Check `reward` separately from
+`success`, which also requires the files, an error-free trial and `end_turn`.
+`delivered` checks presence only. For `sound-change-cascade`, `trainMatchRate`
+and `hiddenMatchRate` use independent verifier results when available.
+Missing costs remain null. To estimate complete
+usage, supply `--prices <file>` with a May `TokenPrices` JSON object in USD per
+million tokens. Inspect the Harbor trial's `agent/trajectory.json` and
+`verifier/reward-details.json` for details.
+
+Run `node benchmarks/terminal-bench/compare.mjs <G-report.json> <candidate-report.json>`
+on completed reports, or pass the same path twice for a matrix containing G.
+The command checks model settings, harness versions, prices and task checksums.
+It reclassifies historical limits from the saved evidence, reads available
+verifier details beside older reports and prints `changeFromG` as candidate
+minus G. Missing measurements prevent a mean difference. Check the trial counts
+and build digests before interpreting changes. Retain the prepared builds and
+`may-terminal-mini` images while comparing runs. Remove only unused snapshots,
+images and local evidence after review.

@@ -1,6 +1,7 @@
+import { admissionFor } from "./subagent-admission.js";
+import { ChildStop } from "./subagent-stop.js";
 import { applicationHooks, applicationServices, defineAgent } from "@sortedyuan/may";
 import { definePlugin } from "@sortedyuan/may/plugin";
-import { omitUndefined } from "@sortedyuan/may/core";
 import {
   InMemoryContextFactory,
   ModelContextCompactionStrategy,
@@ -8,8 +9,8 @@ import {
   SummaryTailStrategy,
   type ContextCompactionStrategy,
 } from "@sortedyuan/may/context";
-import { runtimeHooks, resolveRunBudget, type Model } from "@sortedyuan/may/core";
-import { codingRuntimeInstructions, getShellToolInfo } from "@sortedyuan/coding-tools";
+import { MayError, omitUndefined, runtimeHooks, resolveRunBudget, type Model, type Tool } from "@sortedyuan/may/core";
+import { codingRuntimeInstructions, getShellToolInfo, DEFAULT_SHELL_TIMEOUT_MS } from "@sortedyuan/coding-tools";
 import { createApplicationAgent, type CoordinationAgent, type CoordinationTask } from "../index.js";
 import { subagentInstructions } from "./subagent-instructions.js";
 import { siblingInstructions } from "./subagent-messaging.js";
@@ -25,6 +26,9 @@ import { SUBAGENT_DEFAULT_MAX_STEPS } from "./subagents.js";
 import { SUBAGENT_VERSION } from "./subagent-constants.js";
 import type { SubagentHostOptions } from "./subagent-types.js";
 import type { SubagentRequest } from "./subagent-request.js";
+import { progressTool } from "./subagent-tools.js";
+import { StageDelivery, stagesEnabled } from "./subagent-delivery.js";
+import { withSharedProgress } from "./subagent-report.js";
 
 /** 主会话与子 Agent 共用的自动压缩链构造。 */
 function automaticCompactionStrategies(
@@ -57,12 +61,21 @@ export interface ChildAgentHost {
 export function createChildAgent(role: SubagentRole, host: ChildAgentHost): CoordinationAgent {
   const options = host.options;
   const version = options.version ?? SUBAGENT_VERSION;
+  const stages = stagesEnabled(options.configuration);
+  const scheduling = options.configuration.scheduling;
   const memories = new Map<string, HistoryReferenceMemory>();
+  const stops = new Map<string, ChildStop>();
   const scoped = createApplicationAgent({
     version,
     store: options.store,
     delegation: role.delegateTo.length > 0,
     messaging: role.messaging === true,
+    partialResults: stages,
+    delegationOptions: omitUndefined({
+      agents: role.delegateTo,
+      waitPolicy: stages ? (scheduling?.waitPolicy ?? "all") : undefined,
+      batchWindowMs: scheduling?.batchWindowMs,
+    }),
     onOpen: (application, execution) => {
       const memory = memories.get(execution.task.sessionId);
       if (memory === undefined) throw new Error(`Missing history memory for session ${execution.task.sessionId}`);
@@ -72,8 +85,10 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
       const request = host.activeRequest();
       if (request === undefined) throw new Error("The sub-agent request is no longer active");
       const coding = role.tools;
+      // Keep read versions across a wait. A new stage must validate its files again.
+      const continued = execution.task.continuations?.some((entry) => entry.turn === execution.task.turn);
       const files =
-        request.guard(execution.task.id) ??
+        (continued ? undefined : request.guard(execution.task.id)) ??
         host.fileGuard.create(
           omitUndefined({
             names: coding,
@@ -83,15 +98,63 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
         );
       const contextBudget =
         role.model === undefined ? options.contextBudget : (options.contextBudgetFor?.(role) ?? options.contextBudget);
-      const roleBudget = resolveRunBudget(role.runBudget, options.configuration.runBudget);
+      const roleBudget = resolveRunBudget(
+        resolveRunBudget(role.runBudget, options.configuration.runBudget),
+        request.report.childTimeBudget(),
+      );
       // 角色预算与子 Agent 预算取较小值；都省略 maxSteps 时依次回退到宿主 options.maxSteps 与子 Agent 默认值。
-      const maxSteps = roleBudget.maxSteps ?? options.maxSteps ?? SUBAGENT_DEFAULT_MAX_STEPS;
-      const childModel = withRequestBudget(host.roleModel(role), () => request.ledger);
+      const maxSteps =
+        roleBudget.maxSteps ?? (options.maxSteps === undefined ? SUBAGENT_DEFAULT_MAX_STEPS : options.maxSteps);
+      const delivery = stages ? new StageDelivery(role.budget ?? options.configuration.defaultBudget) : undefined;
+      const stop = stops.get(execution.task.sessionId);
+      const maxDepthReached = host.depthOf(execution.task) >= options.configuration.limits.maxDepth;
+      // Stop foreground commands while the Run can still record a definite outcome.
+      // Check at execution, since permission approval may consume most of the time.
+      const reserve = options.configuration.reserveMainDurationMs ?? 0;
+      const cleanupMs = Math.min(10_000, Math.floor((roleBudget.maxDurationMs ?? 0) / 10));
+      let deadline = Infinity;
+      const timeLeft = () => Math.min(deadline - performance.now(), request.report.remainingMs - reserve);
+      const childModel = withRequestBudget(
+        host.roleModel(role),
+        () => {
+          if (reserve && timeLeft() <= cleanupMs)
+            throw new MayError(
+              "DELIVERY_RESERVE_DURATION",
+              "Child Run closing for final delivery. Inspect recorded progress and files.",
+            );
+          return request.ledger;
+        },
+        execution.task.id,
+      );
       const memory = new HistoryReferenceMemory(options.autoCompactionMode === "history-reference");
       memories.set(execution.task.sessionId, memory);
       const summary = new SummaryTailStrategy({ summarizer: createModelContextSummarizer(childModel) });
       request.registerGuard(execution.task.id, files);
-      const childTools = [...files.tools, ...tools, ...memory.tools()];
+      const fileTools = files.tools.map<Tool>((tool) => {
+        if (!reserve || tool.name !== "shell" || !getShellToolInfo(tool)) return tool;
+        return {
+          ...tool,
+          async execute(input, context) {
+            const available = Math.floor(timeLeft()) - cleanupMs;
+            if (available <= 0) throw new Error("Shell not started. Child Run is closing for final delivery.");
+            if (!input || typeof input !== "object") return tool.execute(input, context);
+            const requested =
+              "timeoutMs" in input && typeof input.timeoutMs === "number" ? input.timeoutMs : DEFAULT_SHELL_TIMEOUT_MS;
+            return tool.execute({ ...input, timeoutMs: Math.min(requested, available) }, context);
+          },
+        };
+      });
+      const childTools = [
+        ...fileTools,
+        ...tools.filter(
+          (tool) =>
+            !maxDepthReached ||
+            tool.name === "submit_result" ||
+            (role.messaging === true && (tool.name === "send_message" || tool.name === "wait_for_messages")),
+        ),
+        ...memory.tools(),
+        progressTool(request, execution.task.id),
+      ];
       const childInstructions = definePlugin({
         id: "may.delegation.child-instructions",
         version: "1.0.0",
@@ -101,8 +164,37 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
           { service: applicationServices.contextWrappers },
         ],
         optional: [{ service: applicationServices.tools }],
-        requiresHooks: [runtimeHooks.runBefore, applicationHooks.inputReceived],
+        requiresHooks: [
+          runtimeHooks.runBefore,
+          applicationHooks.inputReceived,
+          runtimeHooks.modelBefore,
+          runtimeHooks.modelAfter,
+          runtimeHooks.toolBefore,
+        ],
         async setup(context) {
+          if (stop) context.on(runtimeHooks.modelAfter, () => stop.afterModel(), { order: -100 });
+          if (delivery) context.on(runtimeHooks.toolBefore, (tool) => delivery.check(tool), { order: 95 });
+          context.on(
+            runtimeHooks.modelBefore,
+            async (input, { budget }) => {
+              if (reserve && budget?.remaining.durationMs !== undefined) {
+                deadline = performance.now() + budget.remaining.durationMs;
+              }
+              const staged = delivery?.before(input, budget) ?? input;
+              const shared = await withSharedProgress(
+                staged,
+                options.configuration,
+                request.ledger,
+                request.state?.startedAt,
+                budget,
+                execution.task.id,
+              );
+              delivery?.restrict(staged, shared);
+              stop?.beforeModel();
+              return shared;
+            },
+            { order: 95 },
+          );
           const sources = context.get(applicationServices.instructionSources);
           const registration = { pluginOrder: context.pluginOrder };
           const sessionOrigin =
@@ -175,8 +267,11 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
                   role,
                   workspace: options.workspace,
                   files: execution.task.files ?? [],
-                  maxDepthReached: host.depthOf(execution.task) >= options.configuration.limits.maxDepth,
-                }),
+                  maxDepthReached,
+                }) +
+                (stages
+                  ? "\nUse submit_result alone to return a resumable partial result. Identify the evidence, files and what remains. Re-read existing files after resuming. Never repeat an uncertain side effect."
+                  : ""),
               { ...registration, id: `${context.pluginId}.assignment`, order: 20 },
             ),
           );
@@ -250,15 +345,29 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
     version,
     async execute(execution, context) {
       try {
-        const output = await scoped.execute(execution, context);
+        const request = host.activeRequest();
+        if (!request) throw new Error("The sub-agent request is no longer active");
+        const stop = stages ? new ChildStop(context.signal, request) : undefined;
+        if (stop) stops.set(execution.task.sessionId, stop);
+        const guarded = admissionFor(request.ledger).bind(context, execution.task.id);
+        const output = await scoped.execute(execution, stop ? { ...guarded, signal: stop.signal } : guarded);
         if ("yielded" in output) return output;
         const note = host.activeRequest()?.guard(execution.task.id)?.note() ?? "";
         return note === "" ? output : { ...output, text: `${output.text}${note}` };
       } finally {
         memories.delete(execution.task.sessionId);
+        stops.get(execution.task.sessionId)?.close();
+        stops.delete(execution.task.sessionId);
       }
     },
-    recover: (execution) => scoped.recover(execution),
+    async recover(execution) {
+      const outcome = await scoped.recover(execution);
+      const request = host.activeRequest();
+      if (request === undefined || (outcome.status !== "failed" && outcome.status !== "cancelled")) return outcome;
+      const id = execution.task.id;
+      return { ...outcome, detail: request.report.annotate(id, outcome.detail, request.guard(id)?.note() ?? "") };
+    },
+    steer: async (execution, inputId, input) => (await scoped.steer?.(execution, inputId, input)) ?? false,
     resolveApproval: async (sessionId, requestId, decision) =>
       (await scoped.resolveApproval?.(sessionId, requestId, decision)) ?? false,
   };

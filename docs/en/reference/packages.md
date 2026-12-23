@@ -401,12 +401,41 @@ role, Session origin and permission fields. `shellRuntimeInstructions()` provide
 shell-specific syntax guidance. Project instructions include their absolute
 source path. See [MaybeCode instruction composition](../guides/maybecode-instructions.md).
 
-Shell commands run with the host process's permissions. PowerShell returns
+In host mode, shell commands run with the host process's permissions. PowerShell returns
 `exitCode: 0` when the final command succeeds. A failed final command preserves the
 latest nonzero native exit status, or returns `1` when unavailable. `exit N`
 returns `N`. Earlier non-terminating errors remain in `stderr` when a later command
 succeeds. See [Custom tools](../guides/custom-tool.md) for permission and isolation
 requirements.
+
+When a foreground `shell` command times out, `CODING_TOOL_COMMAND_TIMEOUT`
+includes an excerpt of available output and the raw output directory if saved.
+For background commands, `createShellJobTool({ cwd, execution })` creates a
+noninteractive `shell_job` tool. Pass an open `CodingExecutionEnvironment`.
+MaybeCode registers this tool for the main Agent with the default writable
+workspace tools and permission policy. In default mode, starting a command
+requires approval. Polling and stopping that Run's jobs need no further approval.
+
+- `start` takes `command` and optional `timeoutMs` (default 120000, maximum 600000).
+  It returns a `jobId` without waiting for exit. Keep the command in
+  the foreground of its shell so the execution environment can track it.
+- `poll` takes `jobId` and optional `waitMs` (0–60000, default 0). It waits for
+  exit up to that limit. It returns new `stdout` and `stderr`, cumulative byte
+  counts, `elapsedMs`, status and exit details. Each stream retains the latest
+  65536 unread bytes by default. Check `stdoutTruncated` and `stderrTruncated`
+  for dropped data. On Linux hosts with compatible `ps`, a live poll can also
+  report `residentBytes` and `cpuSeconds` summed over live session members.
+- `stop` takes `jobId`, requests process-tree termination and waits for the
+  result. Aborting the start signal or reaching the job timeout also stops
+  the job. Aborting a poll only interrupts that wait. If the status is
+  `unconfirmed`, check for surviving processes before retrying.
+
+Each tool tracks up to four active jobs and 16 records in memory. New starts
+can evict old completed records. Jobs belong to one Run and cannot resume
+from Session history. Hosts must await `closeRun(runId)` when the Run ends,
+yields or fails, then await `close()` before closing the execution environment.
+Cleanup rejects with `CODING_EXECUTION_TERMINATION_FAILED` if termination
+could not be confirmed. MaybeCode handles these lifecycle calls.
 
 ### `@sortedyuan/lsp-tools`
 

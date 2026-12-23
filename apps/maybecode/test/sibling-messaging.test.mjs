@@ -23,7 +23,7 @@ async function runSiblings(t, settings, respond) {
     requestRecording: "off",
     subagents: {
       dataDirectory: join(workspace, "delegation"),
-      configuration: resolveSubagentConfiguration({ ...settings, limits: { maxConcurrent: 1 } }),
+      configuration: resolveSubagentConfiguration({ ...settings, limits: { maxConcurrent: 1, ...settings.limits } }),
     },
     model: {
       async *stream(request) {
@@ -83,6 +83,43 @@ test("ordinary workers exchange evidence across a yield with a single execution 
   assert.doesNotMatch(JSON.stringify(final.messages.at(-1)), /type=number/u);
 });
 
+test("workers at the depth limit can exchange evidence, submit a stage and resume within one budget", async (t) => {
+  const replies = [
+    delegate,
+    call("wait_for_messages", {}),
+    call("send_message", { toTaskId: "consumer", text: "type=number" }),
+    assistantMessage("Producer checked"),
+    call("submit_result", { summary: "Type identified", partial: true }),
+    call("continue_delegated_task", { taskId: "consumer", input: "Verify the conversion" }),
+    assistantMessage("Conversion verified"),
+    assistantMessage("Integrated"),
+  ];
+  const requests = await runSiblings(
+    t,
+    {
+      limits: { maxDepth: 2 },
+      maxModelCalls: replies.length,
+      scheduling: { waitPolicy: "batch", strategy: "independent" },
+      defaultBudget: { softModelCalls: 4 },
+    },
+    (step) => replies[step - 1],
+  );
+  assert.equal(requests.length, replies.length);
+  const [parent, consumer, producer, , resumed, review, continued, final] = requests;
+  assert.match(parent.messages[0].content[0].text, /Split only independent deliverables/u);
+  for (const request of [consumer, producer]) {
+    const names = request.tools.map((tool) => tool.name);
+    assert.equal(names.filter((name) => name === "send_message").length, 1);
+    assert.ok(names.includes("wait_for_messages") && names.includes("submit_result"));
+    assert.ok(!names.includes("delegate_tasks"));
+  }
+  assert.match(JSON.stringify(resumed.messages), /"fromTaskId":"producer","text":"type=number"/u);
+  assert.match(JSON.stringify(review.messages), /Type identified/u);
+  assert.match(JSON.stringify(continued.messages), /"nextStage":"Verify the conversion"/u);
+  assert.doesNotMatch(JSON.stringify(continued.messages), /wait ended without a reply/u);
+  assert.match(JSON.stringify(final.messages), /Conversion verified/u);
+});
+
 test("custom roles and baseline guidance can run without peer tools", async (t) => {
   const requests = await runSiblings(t, { guidance: "baseline", roles: { worker: { tools: ["read"] } } }, (step) =>
     step === 1 ? delegate : assistantMessage("Done"),
@@ -92,6 +129,34 @@ test("custom roles and baseline guidance can run without peer tools", async (t) 
     assert.doesNotMatch(request.messages[0].content[0].text, /Choosing how to collaborate|Peer messages/u);
     assert.ok(!request.tools.some((tool) => ["send_message", "wait_for_messages"].includes(tool.name)));
   }
+});
+
+test("staged parents can address their own queued children when sibling messaging is disabled", async (t) => {
+  const replies = [
+    call("delegate_tasks", { ...delegate.toolCalls[0].input, background: true }),
+    call("send_message", { toTaskId: "consumer", text: "check the fallback" }),
+    call("wait_for_delegated_tasks", { taskIds: ["consumer", "producer"] }),
+    assistantMessage("Fallback checked"),
+    assistantMessage("Producer checked"),
+    assistantMessage("Integrated"),
+  ];
+  const requests = await runSiblings(
+    t,
+    {
+      background: true,
+      scheduling: { waitPolicy: "all" },
+      roles: { worker: { messaging: false } },
+    },
+    (step) => replies[step - 1],
+  );
+  const [, parent, , consumer, producer] = requests;
+  assert.ok(parent.tools.some((tool) => tool.name === "send_message"));
+  assert.ok(!parent.tools.some((tool) => tool.name === "wait_for_messages"));
+  for (const child of [consumer, producer]) {
+    assert.ok(!child.tools.some((tool) => ["send_message", "wait_for_messages"].includes(tool.name)));
+  }
+  assert.match(JSON.stringify(consumer.messages), /"fromTaskId":"request","text":"check the fallback"/u);
+  assert.doesNotMatch(JSON.stringify(producer.messages), /check the fallback/u);
 });
 
 test("role grants exclude a sibling from discovery, sending and waiting for a reply", async (t) => {

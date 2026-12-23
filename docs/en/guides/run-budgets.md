@@ -37,6 +37,13 @@ and a sub-agent child Run to 24. Tool calls are reserved for an entire
 batch before any execution, including parallel scheduling. Model-call accounting
 counts admitted loop steps, not provider HTTP retries.
 
+Set the top-level `maxSteps` option to `null` in May or MaybeCode to remove the
+host ceiling. An explicit `runBudget.maxSteps` remains a positive integer and
+still applies. When both ceilings are absent, the model hook omits
+`remaining.steps`. Configure a time, token or cost limit for unattended work.
+The [delegation budget](subagent-delegation.md) counts physical attempts
+across Runs, including compaction.
+
 The available limit fields are:
 
 | Field            | Unit and accounting boundary                               |
@@ -110,6 +117,24 @@ Unknown units or missing rates produce incomplete pricing. Provider-reported
 amounts retain their currency and source; May performs no currency conversion.
 
 ## Inspect the result and budget failures
+
+In a `runtimeHooks.modelBefore` handler, read `context.budget` for a
+`RunBudgetProgress` snapshot. `used` includes the current model request.
+`remaining.steps` uses the tighter step ceiling. Other remaining limits appear
+only when configured and measurable. `finalizing` becomes true at 10% or less
+of any limit, or at two remaining steps, model calls or tool calls. This
+signal grants no extra time or calls.
+
+With `apps.maybecode.budgetAwareness` enabled, MaybeCode attaches reminders to
+main model input. In the delivery window after the first step it rejects
+new delegations, child continuations and background shell starts. The Agent
+can still check or stop existing work until the final request. On the last
+step or last model call, even in a one-step Run, the main Agent must answer
+without tools. Zero remaining tool calls also removes all tools.
+Server tool continuations keep their original
+input. Repeated successful text or JSON results from the same tool with a
+serialized key of at least 4,096 characters can refer to the first copy still
+in the request. The original results remain in Session history.
 
 `RunResult.budget` reports elapsed time, admitted steps/model calls, reserved tool
 calls, observed tokens, cost, `usageComplete`, `costComplete`, `costKind` and

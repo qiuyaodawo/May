@@ -1,9 +1,12 @@
+import { admissions } from "./subagent-admission.js";
+import { requestCostError } from "../shared-budget-validation.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Model, ModelEvent, ModelStreamOptions, SerializedError } from "@sortedyuan/may/core";
-import { ModelResponseValidationError, omitUndefined, priceUsage, type UsageCost } from "@sortedyuan/may/core";
+import { ModelResponseValidationError, omitUndefined } from "@sortedyuan/may/core";
 import {
   FileSharedBudget,
+  type ModelReservation,
   type ExternalCallResult,
   type SharedBudgetLimits,
   type SharedBudgetSnapshot,
@@ -12,6 +15,11 @@ import {
 
 /** @experimental */
 export interface SubagentBudgetLimits extends SharedBudgetLimits {
+  readonly reserveMainCalls?: number;
+  readonly reserveMainTokens?: number;
+  readonly reserveMainCostUsd?: number;
+  /** Required with maxCostUsd. Applied to each physical model or compaction attempt. */
+  readonly reservationCostUsd?: number;
   /**
    * 单次调用预留的 token 数。
    *
@@ -44,22 +52,45 @@ export interface SubagentBudgetLimits extends SharedBudgetLimits {
  * @experimental
  */
 export class SubagentRequestLedger {
-  private readonly reservationTokens: number;
   private active = 0;
   private closed = false;
 
   private constructor(
     private readonly budget: FileSharedBudget,
-    reservationTokens: number,
-  ) {
-    this.reservationTokens = reservationTokens;
-  }
+    private readonly perCall: ModelReservation,
+    private readonly holdback: Pick<ModelReservation, "retainModelCalls" | "retainTokens" | "retainCostUsd">,
+  ) {}
 
   /** 打开请求账本；同一 id 的历史账本会被读取，并保持它记录的阻塞状态。 */
   static async open(directory: string, id: string, limits: SubagentBudgetLimits): Promise<SubagentRequestLedger> {
-    const { reservationTokens, ...shared } = limits;
+    const {
+      reservationTokens,
+      reservationCostUsd,
+      reserveMainCalls,
+      reserveMainTokens,
+      reserveMainCostUsd,
+      ...shared
+    } = limits;
+    const costError = requestCostError(limits);
+    if (costError) throw new RangeError(costError);
     const budget = await FileSharedBudget.open(join(directory, "budget"), id, shared);
-    return new SubagentRequestLedger(budget, reservationTokens);
+    return new SubagentRequestLedger(
+      budget,
+      omitUndefined({ totalTokens: reservationTokens, costUsd: reservationCostUsd }),
+      omitUndefined({
+        retainModelCalls: reserveMainCalls,
+        retainTokens: reserveMainTokens,
+        retainCostUsd: reserveMainCostUsd,
+      }),
+    );
+  }
+
+  private reservation(childTaskId?: string): ModelReservation {
+    return {
+      ...this.perCall,
+      ...(childTaskId === undefined ? {} : { taskId: childTaskId, ...this.holdback }),
+      ...admissions.get(this)?.claim(childTaskId),
+    };
   }
 
   /**
@@ -72,9 +103,16 @@ export class SubagentRequestLedger {
    *
    * 预留等待期间计入在途调用，预留失败时同样完整释放，请求目录的写入者可以正常关闭。
    */
-  async *account(options: ModelStreamOptions, events: AsyncIterable<ModelEvent>): AsyncIterable<ModelEvent> {
+  async *account(
+    options: ModelStreamOptions,
+    events: AsyncIterable<ModelEvent>,
+    childTaskId?: string,
+  ): AsyncIterable<ModelEvent> {
     if (this.closed) throw new Error("The request budget is closed");
-    const reservation = { totalTokens: this.reservationTokens };
+    const reserve = (id: string) => {
+      const start = () => this.budget.reserveCall(id, this.reservation(childTaskId));
+      return admissions.get(this)?.serial.run(start) ?? start();
+    };
     const callId = attemptCallId(options, 1);
     this.active += 1;
     let reserved = false;
@@ -82,7 +120,7 @@ export class SubagentRequestLedger {
     let concluded = false;
     let current = callId;
     try {
-      await this.budget.reserveCall(callId, reservation);
+      await reserve(callId);
       reserved = true;
       try {
         for await (const event of events) {
@@ -93,7 +131,7 @@ export class SubagentRequestLedger {
             // 预留失败时不改写 current，未创建的 attempt 不会被记入账本。
             const next = attemptCallId(options, event.attempt);
             try {
-              await this.budget.reserveCall(next, reservation);
+              await reserve(next);
             } catch (error) {
               throw budgetRefusedRetry(error, current, event.error);
             }
@@ -102,8 +140,12 @@ export class SubagentRequestLedger {
           }
           if (event.type === "response.completed") {
             if (concluded) throw new Error("Model emitted multiple completion events");
+            // The outer Run can have a different price schedule. Forward only the
+            // original model receipt and price usage independently in this ledger.
             await this.budget.settleCall(current, event.usage);
             concluded = true;
+            if (this.budget.limits.maxCostUsd !== undefined && (await this.budget.totals()).blocked)
+              throw new Error("Shared budget blocked after model settlement; verify usage and cost before proceeding");
           }
           yield event;
         }
@@ -113,27 +155,13 @@ export class SubagentRequestLedger {
         }
       } catch (error) {
         if (error instanceof ModelResponseValidationError) {
-          let cost = error.cost;
           let failure = error;
           if (!concluded && error.usage !== undefined) {
             try {
-              const priced =
-                this.budget.limits.pricing !== undefined ||
-                this.budget.limits.tokenPrices !== undefined ||
-                error.usage.reportedCost !== undefined;
-              const preparedCost = priced
-                ? (cost ?? priceUsage(error.usage, this.budget.limits.pricing ?? this.budget.limits.tokenPrices))
-                : undefined;
-              cost = preparedCost ?? cost;
-              await this.budget.settleCall(current, error.usage, preparedCost);
+              await this.budget.settleCall(current, error.usage);
               concluded = true;
-              if (priced) cost = (await this.budget.snapshot()).calls.find((call) => call.id === current)?.cost;
-              failure = new ModelResponseValidationError(
-                error.message,
-                omitUndefined({ cause: error, usage: error.usage, cost }),
-              );
             } catch (accountingError) {
-              failure = validationAccountingError(error, accountingError, cost);
+              failure = validationAccountingError(error, accountingError);
             }
           }
           if (!concluded) {
@@ -141,7 +169,7 @@ export class SubagentRequestLedger {
             try {
               await this.budget.markCallUnknown(current);
             } catch (accountingError) {
-              throw validationAccountingError(failure, accountingError, cost);
+              throw validationAccountingError(failure, accountingError);
             }
           }
           throw failure;
@@ -169,10 +197,14 @@ export class SubagentRequestLedger {
    *
    * 预留等待期间同样计入在途调用，因此账本不会在压缩请求还没有结束时关闭。
    */
-  external<T extends ExternalCallResult>(id: string, operation: () => Promise<T>): Promise<T> {
+  external<T extends ExternalCallResult>(id: string, operation: () => Promise<T>, childTaskId?: string): Promise<T> {
     if (this.closed) throw new Error("The request budget is closed");
     this.active += 1;
-    return this.budget.runExternal(id, { totalTokens: this.reservationTokens }, operation).finally(() => {
+    // Only serialize admission, never the provider operation itself.
+    const start = () => ({ result: this.budget.runExternal(id, this.reservation(childTaskId), operation) });
+    const admission = admissions.get(this);
+    const result = admission ? admission.serial.run(start).then((entry) => entry.result) : start().result;
+    return result.finally(() => {
       this.active -= 1;
     });
   }
@@ -199,7 +231,6 @@ export class SubagentRequestLedger {
 function validationAccountingError(
   error: ModelResponseValidationError,
   accountingError: unknown,
-  cost?: UsageCost,
 ): ModelResponseValidationError {
   return new ModelResponseValidationError(
     error.message,
@@ -209,7 +240,7 @@ function validationAccountingError(
         "Model response validation and request budget accounting failed",
       ),
       usage: error.usage,
-      cost,
+      cost: error.cost,
     }),
   );
 }
@@ -264,11 +295,18 @@ function compactionCallId(options: { readonly runId?: string; readonly step?: nu
  * 主会话模型与子 Agent 模型都使用这个包装，因此两者的调用计入同一本账。
  * @experimental
  */
-export function withRequestBudget(model: Model, ledger: () => SubagentRequestLedger | undefined): Model {
+export function withRequestBudget(
+  model: Model,
+  ledger: () => SubagentRequestLedger | undefined,
+  childTaskId?: string,
+): Model {
   const compactor = model.contextCompactor;
   return {
     get limits() {
       return model.limits;
+    },
+    get tokenPrices() {
+      return model.tokenPrices;
     },
     get reportsAttempts() {
       return model.reportsAttempts;
@@ -292,7 +330,11 @@ export function withRequestBudget(model: Model, ledger: () => SubagentRequestLed
               const active = ledger();
               if (active === undefined) return await compactor.compact(snapshot, options);
               // provider 上报的 usage 随结果一起计账；没有 usage 时按预留值计账并标记为估计值。
-              return await active.external(compactionCallId(options), () => compactor.compact(snapshot, options));
+              return await active.external(
+                compactionCallId(options),
+                () => compactor.compact(snapshot, options),
+                childTaskId,
+              );
             },
           },
         }),
@@ -302,7 +344,9 @@ export function withRequestBudget(model: Model, ledger: () => SubagentRequestLed
         yield* model.stream(request, options);
         return;
       }
-      yield* active.account(options, model.stream(request, options));
+      // A model may open its transport synchronously when stream() is called.
+      const events = { [Symbol.asyncIterator]: () => model.stream(request, options)[Symbol.asyncIterator]() };
+      yield* active.account(options, events, childTaskId);
     },
   };
 }

@@ -33,6 +33,15 @@ export class GitRequestController {
   readonly beforeToolExecute = async (execution: ToolExecution): Promise<void> => {
     const { workspace } = this;
     if (execution.tool.workspaceEffect === "read" || !workspace || workspace.readOnly) return;
+    if (
+      execution.tool.name === "delivery" &&
+      execution.tool.permissionVersion === "delivery-v1" &&
+      typeof execution.input === "object" &&
+      execution.input !== null &&
+      "action" in execution.input &&
+      (execution.input.action === "list" || execution.input.action === "save" || execution.input.action === "verify")
+    )
+      return;
     const request = this.active;
     if (!request) throw new FatalToolExecutionError("A workspace tool requires an active Git request");
     execution.context.signal.throwIfAborted();

@@ -5,6 +5,7 @@
 ```ts
 
 import { RunBudget } from '@sortedyuan/may/core';
+import { TokenPrices } from '@sortedyuan/may/core';
 
 // @public (undocumented)
 export const DEFAULT_SUBAGENT_ROLE = "worker";
@@ -24,18 +25,38 @@ export const SUBAGENT_TOOL_NAMES: readonly SubagentToolName[];
 // @public (undocumented)
 export interface SubagentConfiguration {
     // (undocumented)
+    readonly background?: boolean;
+    // (undocumented)
+    readonly defaultBudget?: SubagentSoftBudget;
+    // (undocumented)
     readonly defaultRole: string;
     // (undocumented)
     readonly guidance?: "adaptive" | "baseline";
     // (undocumented)
     readonly limits: SubagentLimits;
-    readonly maxModelCalls: number;
+    // (undocumented)
+    readonly maxCostUsd?: number;
+    readonly maxModelCalls: number | null;
     // (undocumented)
     readonly maxTotalTokens?: number;
+    // (undocumented)
+    readonly reservationCostUsd?: number;
     readonly reservationTokens: number;
+    // (undocumented)
+    readonly reserveMainCalls?: number;
+    // (undocumented)
+    readonly reserveMainCostUsd?: number;
+    // (undocumented)
+    readonly reserveMainDurationMs?: number;
+    // (undocumented)
+    readonly reserveMainTokens?: number;
     // (undocumented)
     readonly roles: readonly SubagentRole[];
     readonly runBudget: RunBudget;
+    // (undocumented)
+    readonly scheduling?: SubagentScheduling;
+    // (undocumented)
+    readonly tokenPrices?: TokenPrices;
 }
 
 // @public (undocumented)
@@ -54,6 +75,8 @@ export interface SubagentLimits {
 
 // @public (undocumented)
 export interface SubagentRole {
+    // (undocumented)
+    readonly budget?: SubagentSoftBudget;
     readonly delegateTo: readonly string[];
     // (undocumented)
     readonly instructions?: string;
@@ -70,8 +93,24 @@ export interface SubagentRole {
     readonly tools: readonly SubagentToolName[];
 }
 
+// @public (undocumented)
+export interface SubagentScheduling {
+    // (undocumented)
+    readonly admission?: "adaptive" | "all-or-none";
+    // (undocumented)
+    readonly batchWindowMs?: number;
+    // (undocumented)
+    readonly strategy?: "independent" | "competing" | "auto";
+    // (undocumented)
+    readonly waitPolicy?: "all" | "any" | "first-success" | "batch";
+}
+
 // @public
 export interface SubagentSettings {
+    // (undocumented)
+    readonly background?: boolean;
+    // (undocumented)
+    readonly defaultBudget?: SubagentSoftBudget;
     // (undocumented)
     readonly defaultRole?: string;
     // (undocumented)
@@ -81,15 +120,41 @@ export interface SubagentSettings {
     // (undocumented)
     readonly limits?: Partial<SubagentLimits>;
     // (undocumented)
-    readonly maxModelCalls?: number;
+    readonly maxCostUsd?: number;
+    // (undocumented)
+    readonly maxModelCalls?: number | null;
     // (undocumented)
     readonly maxTotalTokens?: number;
     // (undocumented)
+    readonly reservationCostUsd?: number;
+    // (undocumented)
     readonly reservationTokens?: number;
+    // (undocumented)
+    readonly reserveMainCalls?: number;
+    // (undocumented)
+    readonly reserveMainCostUsd?: number;
+    // (undocumented)
+    readonly reserveMainDurationMs?: number;
+    // (undocumented)
+    readonly reserveMainTokens?: number;
     // (undocumented)
     readonly roles?: Readonly<Record<string, Omit<Partial<SubagentRole>, "name">>>;
     // (undocumented)
     readonly runBudget?: RunBudget;
+    // (undocumented)
+    readonly scheduling?: SubagentScheduling;
+    // (undocumented)
+    readonly tokenPrices?: TokenPrices;
+}
+
+// @public (undocumented)
+export interface SubagentSoftBudget {
+    // (undocumented)
+    readonly finalizeMultiplier?: number;
+    // (undocumented)
+    readonly softModelCalls: number;
+    // (undocumented)
+    readonly warningThresholds?: readonly number[];
 }
 
 // @public

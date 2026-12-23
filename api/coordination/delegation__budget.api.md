@@ -14,15 +14,22 @@ import { UsageCost } from '@sortedyuan/may/core';
 
 // @public (undocumented)
 export interface SubagentBudgetLimits extends SharedBudgetLimits {
+    readonly reservationCostUsd?: number;
     readonly reservationTokens: number;
+    // (undocumented)
+    readonly reserveMainCalls?: number;
+    // (undocumented)
+    readonly reserveMainCostUsd?: number;
+    // (undocumented)
+    readonly reserveMainTokens?: number;
 }
 
 // @public
 export class SubagentRequestLedger {
-    account(options: ModelStreamOptions, events: AsyncIterable<ModelEvent>): AsyncIterable<ModelEvent>;
+    account(options: ModelStreamOptions, events: AsyncIterable<ModelEvent>, childTaskId?: string): AsyncIterable<ModelEvent>;
     // (undocumented)
     close(): Promise<void>;
-    external<T extends ExternalCallResult>(id: string, operation: () => Promise<T>): Promise<T>;
+    external<T extends ExternalCallResult>(id: string, operation: () => Promise<T>, childTaskId?: string): Promise<T>;
     static open(directory: string, id: string, limits: SubagentBudgetLimits): Promise<SubagentRequestLedger>;
     snapshot(): Promise<SharedBudgetSnapshot>;
     // (undocumented)
@@ -30,7 +37,7 @@ export class SubagentRequestLedger {
 }
 
 // @public
-export function withRequestBudget(model: Model, ledger: () => SubagentRequestLedger | undefined): Model;
+export function withRequestBudget(model: Model, ledger: () => SubagentRequestLedger | undefined, childTaskId?: string): Model;
 
 // (No @packageDocumentation comment for this package)
 

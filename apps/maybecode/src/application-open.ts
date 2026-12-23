@@ -228,7 +228,7 @@ async function openWithExecution<App extends OpenedApplication>(
         "may.model.name": initialModelInfo?.model,
       }),
     },
-    maxSteps: options.maxSteps ?? MAYBECODE_MAX_STEPS,
+    maxSteps: options.maxSteps === undefined ? MAYBECODE_MAX_STEPS : options.maxSteps,
     sessionHistory: { retrieval: true },
     createToolPresentation: (check) => createMaybeCodeToolPresentation(workspace, lsp, check),
     validateSession: (metadata) => assertWorkspace(metadata, workspace),

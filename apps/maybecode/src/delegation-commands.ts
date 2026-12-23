@@ -1,5 +1,6 @@
 import type { MaybeCodeController } from "./controller.js";
 import type { DelegationRequest, DelegationState, DelegationTask } from "@sortedyuan/coordination/delegation/types";
+import { formatUsdCost, sanitizeTerminalText } from "@sortedyuan/tui";
 
 export const DELEGATION_COMMAND_USAGE =
   "/delegations [show|notifications <on|off|status>|tools <task-id>|resolve <task-id> <failed|cancelled> <finding>]";
@@ -97,16 +98,39 @@ export function delegationOrder(tasks: readonly DelegationTask[]): readonly Dele
 /** 一行任务状态，包含父子关系、文件与 Run。 */
 export function renderDelegationTask(task: DelegationTask): string {
   const indent = "  ".repeat(Math.max(0, task.depth - 1));
-  const parts = [`${indent}${task.id} [${task.role}] ${task.status}`];
+  const outcome = task.limitedBy ? "limited (" + task.limitedBy + ")" : task.partial ? "partial" : task.status;
+  const parts = [`${indent}${task.id} [${task.role}] ${outcome}`];
   if (task.parentTaskId !== undefined) parts.push(`parent ${task.parentTaskId}`);
   if (task.files !== undefined && task.files.length > 0) parts.push(`files ${task.files.join(", ")}`);
   if (task.changedFiles !== undefined && task.changedFiles.length > 0) {
     parts.push(`changed ${task.changedFiles.join(", ")}`);
   }
   if (task.runId !== undefined) parts.push(`run ${task.runId}`);
-  if (task.usage?.totalTokens !== undefined) parts.push(`${task.usage.totalTokens} tokens`);
+  const { accounting, progress } = task;
+  if (accounting !== undefined) {
+    const { modelCalls, totalTokens, usageComplete, costUsd } = accounting;
+    parts.push(`${modelCalls} model ${modelCalls === 1 ? "call" : "calls"}, ${totalTokens} tokens`);
+    if (!usageComplete) parts.push("(usage incomplete)");
+    if (costUsd !== undefined) parts.push(formatUsdCost(costUsd));
+  } else if (task.usage?.totalTokens !== undefined) parts.push(`${task.usage.totalTokens} tokens`);
   if (task.detail !== undefined) parts.push(`- ${task.detail}`);
-  return parts.join(" ");
+  // Failed tasks can already carry the same report in the parent's wakeup detail.
+  if (progress) {
+    const report = `Unverified child progress: ${progress}`;
+    if (!task.detail?.includes(report)) parts.push(`- ${report}`);
+  }
+  return sanitizeTerminalText(parts.join(" "))
+    .replace(/\p{Bidi_Control}/gu, "")
+    .replace(/[^\S ]+/gu, " ");
+}
+
+function renderBudget(budget: NonNullable<DelegationState["budget"]>) {
+  const cost = budget.costComplete && budget.costUsd !== undefined ? formatUsdCost(budget.costUsd) : "unknown";
+  return (
+    `request budget: ${budget.modelCalls}/${budget.maxModelCalls ?? "uncapped"} model calls, ` +
+    `${budget.totalTokens} tokens${budget.usageComplete ? "" : " (some calls reported no usage or were charged by reservation)"}` +
+    `, cost ${cost}${budget.maxCostUsd === undefined ? "" : "/" + formatUsdCost(budget.maxCostUsd)}`
+  );
 }
 
 /** 请求启动或结束时的整棵树与请求用量。 */
@@ -116,10 +140,7 @@ export function formatDelegationTree(state: DelegationState): string {
     ...delegationOrder(state.tasks).map((task) => renderDelegationTask(task)),
   ];
   if (state.budget !== undefined) {
-    lines.push(
-      `request budget: ${state.budget.modelCalls}/${state.budget.maxModelCalls} model calls, ` +
-        `${state.budget.totalTokens} tokens${state.budget.usageComplete ? "" : " (some calls reported no usage or were charged by reservation)"}`,
-    );
+    lines.push(renderBudget(state.budget));
   }
   return lines.join("\n");
 }
@@ -133,10 +154,7 @@ function renderRequest(request: DelegationRequest | DelegationState, label: stri
     lines.push(`  ${renderDelegationTask(task)}`);
   }
   if ("budget" in request && request.budget !== undefined) {
-    lines.push(
-      `  request budget: ${request.budget.modelCalls}/${request.budget.maxModelCalls} model calls, ` +
-        `${request.budget.totalTokens} tokens${request.budget.usageComplete ? "" : " (some calls reported no usage or were charged by reservation)"}`,
-    );
+    lines.push("  " + renderBudget(request.budget));
   }
   return lines.join("\n");
 }

@@ -585,6 +585,14 @@ automatic approval rules, including persistent denials.
   [Skills discovery and paths](../guides/skills.md).
 - `runBudget`: per-Run duration, Step, model/tool-call, token, and estimated cost
   limits; see [Run budgets](../guides/run-budgets.md).
+- `maxSteps` sets the main Run ceiling to a positive safe integer. The default
+  is 32. Use `null` to remove this ceiling. An explicit `--max-steps` on `run` or `acp`, or the programmatic
+  `maxSteps` option, takes precedence. A smaller `runBudget.maxSteps` still applies.
+- `budgetAwareness` defaults to `true`. It adds remaining limits and delivery
+  reminders to main model requests and shortens repeated large tool results.
+- `delivery` defaults to `true`. It adds instructions to save verified work early
+  and enables [delivery snapshots](../guides/maybecode.md#preserve-work-during-a-long-run)
+  with the default writable tools and permission policy.
 - `subagents`: enabled by default; `false` or `{ "enabled": false }` disables it.
   `guidance` selects `adaptive` (default) or `baseline` delegation advice.
   The built-in worker allows sibling messages. Custom roles must opt in on both sides.
@@ -592,7 +600,16 @@ automatic approval rules, including persistent denials.
   `delegateTo`, `runBudget`), `defaultRole`, `limits` (`maxConcurrent`, `maxTasks`,
   `maxDepth`, `maxTaskTurns`, `maxDurationMs`, `maxInputBytes`, `maxOutputBytes`),
   child `runBudget`, and request limits `maxModelCalls`, `maxTotalTokens`,
-  `reservationTokens`. Without `roles`, the `worker` role is registered. See
+  `reservationTokens`. `background` defaults to `false`. `reserveMainCalls`,
+  `reserveMainTokens` and `reserveMainDurationMs` default to zero. Each must be
+  below the corresponding request limit. A positive token reserve requires
+  `maxTotalTokens`. Use `maxModelCalls: null` to remove the shared call limit
+  (default 128) and omit any positive `reserveMainCalls`. The request timer accepts
+  1–2,147,483,647 ms. `maxCostUsd` requires `tokenPrices` and a positive
+  `reservationCostUsd` at most equal to that ceiling. `reserveMainCostUsd`
+  defaults to zero and must be below the ceiling. Configure `defaultBudget`,
+  role `budget` and `scheduling` to enable staged delivery and wake-up controls.
+  Without `roles`, the `worker` role is registered. See
   [Subagent delegation](../guides/subagent-delegation.md).
 
 `autoCompaction.mode` selects an independent automatic mode: `prune-summary`

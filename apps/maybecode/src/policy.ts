@@ -230,15 +230,28 @@ function defaultCodingPermission(check: PermissionCheck): PermissionDecision {
       "get_goal",
       "update_goal",
       "delegate_tasks",
+      "delegation_status",
+      "report_progress",
+      "check_delegated_task",
+      "wait_for_delegated_tasks",
+      "continue_delegated_task",
+      "submit_result",
+      "cancel_delegated_task",
       "send_message",
       "wait_for_messages",
+      "steer_delegated_task",
     ].includes(check.tool.name)
   ) {
     // 协调宿主在执行时检查可委派角色和消息双方的授权。显式提供 deny 的自定义策略依然有效。
     return "allow";
   }
 
-  if (check.tool.name === "shell" || check.tool.name === "bash") {
+  if (check.tool.name === "shell_job" && check.tool.permissionVersion === "shell-job-v1") {
+    const action = stringField(check.input, "action");
+    if (action === "poll" || action === "stop") return "allow";
+  }
+
+  if (check.tool.name === "shell" || check.tool.name === "bash" || check.tool.name === "shell_job") {
     const command = stringField(check.input, "command");
     return command === undefined ? "ask" : { decision: "ask", grantKey: `${check.tool.name}:${command}` };
   }

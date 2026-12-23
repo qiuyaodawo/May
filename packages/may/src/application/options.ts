@@ -48,7 +48,7 @@ export interface AgentApplicationRuntimeOptions {
   readonly toolScheduler?: ToolScheduler;
   readonly instructions?: string;
   readonly skills?: SkillRegistry;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number | null;
   readonly runBudget?: RunBudget;
   readonly responseFormat?: import("../core/index.js").ModelResponseFormat;
 }

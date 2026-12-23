@@ -227,6 +227,12 @@ export function createDeleteTool(options: {
     readonly path: string;
 }>;
 
+// @public
+export function createDeliveryTool(options: {
+    readonly cwd: string;
+    readonly guard: WorkspaceFileGuard;
+}): Tool;
+
 // @public (undocumented)
 export function createEditTool(options: EditToolOptions): Tool<EditToolInput, EditToolOutput>;
 
@@ -261,6 +267,9 @@ export function createReadOnlyTools(options: CodingToolsOptions): Tool[];
 
 // @public (undocumented)
 export function createReadTool(options: ReadToolOptions): Tool<ReadToolInput, ReadToolOutput>;
+
+// @public
+export function createShellJobTool(options: ShellJobOptions): ShellJobTool;
 
 // @public (undocumented)
 export function createShellTool(options: ShellToolOptions): Tool<ShellToolInput, ShellToolOutput>;
@@ -618,6 +627,66 @@ export interface ShellCommandScan {
     readonly destructiveGit: readonly string[];
     // (undocumented)
     readonly unverifiable: boolean;
+}
+
+// @public (undocumented)
+export type ShellJobInput = {
+    readonly action: "start";
+    readonly command: string;
+    readonly timeoutMs?: number;
+} | {
+    readonly action: "poll";
+    readonly jobId: string;
+    readonly waitMs?: number;
+} | {
+    readonly action: "stop";
+    readonly jobId: string;
+};
+
+// @public (undocumented)
+export interface ShellJobOptions extends Omit<ShellToolOptions, "outputArtifactDirectory" | "outputMinimizer"> {
+    // (undocumented)
+    readonly execution: CodingExecutionEnvironment;
+}
+
+// @public (undocumented)
+export interface ShellJobOutput {
+    // (undocumented)
+    readonly cpuSeconds?: number;
+    // (undocumented)
+    readonly elapsedMs: number;
+    // (undocumented)
+    readonly error?: string;
+    // (undocumented)
+    readonly exitCode: number | null;
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly residentBytes?: number;
+    // (undocumented)
+    readonly signal: NodeJS.Signals | null;
+    // (undocumented)
+    readonly status: "running" | "stopping" | "exited" | "failed" | "stopped" | "timed-out" | "unconfirmed";
+    // (undocumented)
+    readonly stderr: string;
+    // (undocumented)
+    readonly stderrBytes: number;
+    // (undocumented)
+    readonly stderrTruncated: boolean;
+    // (undocumented)
+    readonly stdout: string;
+    // (undocumented)
+    readonly stdoutBytes: number;
+    // (undocumented)
+    readonly stdoutTruncated: boolean;
+    // (undocumented)
+    readonly timeoutMs: number;
+}
+
+// @public (undocumented)
+export interface ShellJobTool extends Tool<ShellJobInput, ShellJobOutput> {
+    close(): Promise<void>;
+    closeRun(runId: string): Promise<void>;
 }
 
 // @public (undocumented)

@@ -17822,5 +17822,117 @@
     "stability": "experimental",
     "since": "0.5.0",
     "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createDeliveryTool",
+    "stability": "experimental",
+    "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "createShellJobTool",
+    "stability": "experimental",
+    "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ShellJobOptions",
+    "stability": "experimental",
+    "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ShellJobInput",
+    "stability": "experimental",
+    "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ShellJobOutput",
+    "stability": "experimental",
+    "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coding-tools",
+    "entrypoint": ".",
+    "symbol": "ShellJobTool",
+    "stability": "experimental",
+    "since": "0.5.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation",
+    "symbol": "DelegationRecoveryError",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/may",
+    "entrypoint": "./core",
+    "symbol": "RunBudgetProgress",
+    "stability": "experimental",
+    "since": "0.3.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "createDelegationControlTools",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": ".",
+    "symbol": "DelegationWaitOptions",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation",
+    "symbol": "SubagentSoftBudget",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation",
+    "symbol": "SubagentScheduling",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation/configuration",
+    "symbol": "SubagentSoftBudget",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
+  },
+  {
+    "package": "@sortedyuan/coordination",
+    "entrypoint": "./delegation/configuration",
+    "symbol": "SubagentScheduling",
+    "stability": "experimental",
+    "since": "0.7.0",
+    "docs": "docs/en/reference/stability.md"
   }
 ]

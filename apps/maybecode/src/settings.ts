@@ -116,6 +116,9 @@ export interface MaybeCodeSettings {
   readonly instructionsDirectory?: string;
   readonly skills?: false | { readonly directories?: readonly string[] };
   readonly runBudget?: RunBudget;
+  readonly maxSteps?: number | null;
+  readonly budgetAwareness?: boolean;
+  readonly delivery?: boolean;
   readonly subagents?: false | SubagentSettings;
   readonly autoCompaction?: { readonly mode?: "prune-summary" | "history-reference" | "provider-native" };
   readonly retry?: false | MaybeCodeRetrySettings;

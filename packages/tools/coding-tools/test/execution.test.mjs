@@ -6,6 +6,8 @@ import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { openCodingExecutionEnvironment } from "../dist/execution.js";
+import { createShellJobTool } from "../dist/shell-jobs.js";
+import { executeTool } from "./helpers.mjs";
 
 async function workspace(t) {
   const base = fileURLToPath(new URL("../../../../.test-output/coding-execution", import.meta.url));
@@ -109,6 +111,49 @@ const containerSkip = !dockerAvailable
   : containerImage === undefined
     ? "Set MAY_CODING_TEST_IMAGE to an installed image with bash, git, rg, setsid and node"
     : false;
+
+test(
+  "container background jobs use the supervisor and report no Docker client metrics",
+  { skip: containerSkip },
+  async (t) => {
+    const cwd = await workspace(t);
+    const execution = await openCodingExecutionEnvironment({
+      workspace: cwd,
+      isolation: {
+        mode: "container",
+        image: containerImage,
+        network: "none",
+        memoryBytes: 512 * 1024 * 1024,
+        cpuCount: 1,
+      },
+    });
+    const jobs = createShellJobTool({ cwd, execution });
+    t.after(async () => {
+      try {
+        await jobs.close();
+      } finally {
+        await execution.close();
+      }
+    });
+    const { jobId } = await executeTool(jobs, { action: "start", command: "echo $$; exec sleep 90" });
+    let text = "";
+    while (!text.includes("\n")) {
+      const result = await executeTool(jobs, { action: "poll", jobId, waitMs: 250 });
+      assert.equal(result.status, "running", result.stderr);
+      assert.ok(result.elapsedMs < 20000);
+      assert.equal(result.residentBytes, undefined);
+      assert.equal(result.cpuSeconds, undefined);
+      text += result.stdout;
+    }
+    const pid = Number(text);
+    assert.ok(pid > 0);
+    assert.equal((await executeTool(jobs, { action: "stop", jobId })).status, "stopped");
+    const check = await executeTool(jobs, { action: "start", command: `test ! -e /proc/${pid}` });
+    const result = await executeTool(jobs, { action: "poll", jobId: check.jobId, waitMs: 20000 });
+    assert.equal(result.status, "exited");
+    assert.equal(result.exitCode, 0);
+  },
+);
 
 test(
   "container pipe exchanges stdin, maps paths and mounts the cache",

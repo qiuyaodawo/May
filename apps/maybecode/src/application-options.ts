@@ -91,7 +91,9 @@ export interface MaybeCodeApplicationRuntimeOptions {
   readonly toolSource?: () => Iterable<Tool>;
   readonly instructions?: string;
   readonly instructionsDirectory?: string;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number | null;
+  readonly budgetAwareness?: boolean;
+  readonly delivery?: boolean;
   readonly runBudget?: RunBudget;
 }
 

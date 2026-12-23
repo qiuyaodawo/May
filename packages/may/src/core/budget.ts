@@ -42,6 +42,23 @@ export interface RunBudgetSnapshot {
   readonly latestCost?: UsageCost;
 }
 
+/** Available on model.before. Includes the current request in used, not remaining.
+ * @experimental
+ */
+export interface RunBudgetProgress {
+  readonly used: RunBudgetSnapshot;
+  readonly remaining: {
+    readonly steps?: number;
+    readonly modelCalls?: number;
+    readonly toolCalls?: number;
+    readonly durationMs?: number;
+    readonly totalTokens?: number;
+    readonly costUsd?: number;
+  };
+  /** Advisory delivery window. Nothing extends the original limits. */
+  readonly finalizing: boolean;
+}
+
 /** @experimental */
 export class RunBudgetExceededError extends MayError {
   constructor(
@@ -165,6 +182,40 @@ export class RunBudgetMeter {
   private costKind: "estimated" | "provider" | "mixed" | undefined;
   private latestCost: UsageCost | undefined;
   constructor(readonly limits: Readonly<RunBudget>) {}
+
+  /** @experimental */
+  progress(runtimeMaxSteps: number | null): RunBudgetProgress {
+    if (runtimeMaxSteps !== null && (!Number.isSafeInteger(runtimeMaxSteps) || runtimeMaxSteps < 1))
+      throw new RangeError("Invalid step limit");
+    const used = this.snapshot();
+    const steps =
+      runtimeMaxSteps === null
+        ? this.limits.maxSteps
+        : Math.min(runtimeMaxSteps, this.limits.maxSteps ?? runtimeMaxSteps);
+    const left = (limit: number | undefined, amount: number) =>
+      limit === undefined ? undefined : Math.max(0, limit - amount);
+    const remaining = omitUndefined({
+      steps: left(steps, used.steps),
+      modelCalls: left(this.limits.maxModelCalls, used.modelCalls),
+      toolCalls: left(this.limits.maxToolCalls, used.toolCalls),
+      durationMs: left(this.limits.maxDurationMs, used.elapsedMs),
+      totalTokens: used.usageComplete ? left(this.limits.maxTotalTokens, used.totalTokens) : undefined,
+      costUsd: used.costComplete ? left(this.limits.maxCostUsd, used.costUsd) : undefined,
+    });
+    const low = (available: number | undefined, limit: number | undefined, minimum = 0) =>
+      available !== undefined && limit !== undefined && available <= Math.max(minimum, limit * 0.1);
+    return {
+      used,
+      remaining,
+      finalizing:
+        low(remaining.steps, steps, 2) ||
+        low(remaining.modelCalls, this.limits.maxModelCalls, 2) ||
+        low(remaining.toolCalls, this.limits.maxToolCalls, 2) ||
+        low(remaining.durationMs, this.limits.maxDurationMs) ||
+        low(remaining.totalTokens, this.limits.maxTotalTokens) ||
+        low(remaining.costUsd, this.limits.maxCostUsd),
+    };
+  }
 
   snapshot(): RunBudgetSnapshot {
     return omitUndefined({

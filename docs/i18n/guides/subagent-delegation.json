@@ -8,8 +8,8 @@
     },
     {
       "heading": "Delegate work to sub-agents",
-      "en": "621d6351a37ad3e15467579f57312cd3743d97d4928881c6ba09cc524df2edf6",
-      "zh": "6f2dba6e562a64152312468c89a71312f8fc9b58763e94f621e0717385d240f1"
+      "en": "c5ae60a8d5145b2c4fe82e1c6d3523672e27a17efe3c8bdbb3b52ea727676928",
+      "zh": "8dc4653c08a715cca5453983a5dfe2b5f59536ed5b40af63c3a756e91b8d8744"
     },
     {
       "heading": "Request delegated work",
@@ -18,18 +18,28 @@
     },
     {
       "heading": "One request, several Runs, one final answer",
-      "en": "5836157143d9ba5d76e666e9f29ce607bcfb0c8ca5f58fd5e0578f862484495d",
-      "zh": "a7c42b841f449d605f4ee8bb986594a30b1cacb0b982708afefc3393d4bb5ffd"
+      "en": "ebe87847667727d38f943b3b1cd72faeb1016bb7b9420bf009836ecf66dd4dba",
+      "zh": "869d96518d4a695574dd3cf11fe97b35efc3051a5e04fa045c2023d14ef653cf"
     },
     {
       "heading": "Configuration",
-      "en": "1f5a5820e003e3a40623df1c7a48170cfaf16aa6910e3bcd8c11904adab5d0eb",
-      "zh": "0a8d6604c5cf3e954779f9d63ff69d0fef352af472370d15bb913d80d1700a3e"
+      "en": "f466c703d6cbd0b6c95784d1b0400aaf25f5c6b345b9bd443c010583a450c227",
+      "zh": "4d9a44ac9a92056c9376622108aaf315f82c9c7474e76781e0c19fc21c91e8e0"
+    },
+    {
+      "heading": "Collect results in stages",
+      "en": "41571ba339d9793ae925dad7be5d4f0db336db1c7d4103d48877f2c30699b9b0",
+      "zh": "aaf48f1e5d75161380e54ae0f04729f74ad86818646f627c5b5a452b301157fe"
+    },
+    {
+      "heading": "Check progress and cancel background tasks",
+      "en": "d86f35690c08f64674500c41cd7a1aedbd2c5a5f03bbd5194ba45df0bbc5d299",
+      "zh": "b39840510501e7c541afd044baf363f446a403c76dbb06959773dcca5f31c9db"
     },
     {
       "heading": "Exchange evidence between siblings",
-      "en": "25fbd746f0b1090e09fab89f2c093eb5dc3549d691a97b4829310fd174858bc1",
-      "zh": "a237f4565b51493434dfe07532bb354c705d714e10e2df61efcc3dc29069d593"
+      "en": "422b069dc27f54bb4f9c593f088eab50925edbe9013de67b1e7c8f42b7969942",
+      "zh": "664a0eb74549d325431aa1b98f8828c391070a000ec899f5ddf552cb3969ed1b"
     },
     {
       "heading": "Prompt, briefs and file ownership",
@@ -38,18 +48,18 @@
     },
     {
       "heading": "Budget",
-      "en": "8fd984455f34f6dfd29ed6929a6bb0ff39193c742e3f8087545b4d0fddbdfc3b",
-      "zh": "0bd08e274cac029a229db73b742811d3d92d06fb290902fd27820e9925f5b8d3"
+      "en": "3948cf3f55a78b46234f7189e828fcb9d3cfbb2a206a93fd3d10bca4e3467185",
+      "zh": "63141d1a54f40c63a8b4ee0ed340ebcbb94852c1d30bae7f86f4f5bc125103bc"
     },
     {
       "heading": "Approvals, cancellation and recovery",
-      "en": "1ee46ca26fdff17a8d38a576d2bc76c0aea4b8ab148add713cfa136e0e86be79",
-      "zh": "405814c1b97220c92fbb8707b9f5118b9b98006a0af244b5bef2a31411bde162"
+      "en": "d6d0ed18be4f7489d8f3e888e9bcdfda3f3df7a6b93bbe813ba2b1f0e608a8cf",
+      "zh": "27dbf67289ca12dce111aca717f9529ba52916bddf723777063e25f8ebae1d3c"
     },
     {
       "heading": "Surfaces",
-      "en": "d020d1c3c9448af904b5357f9a145d7d7ac2dc5dd8e33279ec808a0870b89c40",
-      "zh": "f94878437049c40197b554f0bbf56e884722773855fbb0b8418b666062998c8b"
+      "en": "b01027ccc85e93376b1314c502eee0e421b94c16415993f139b96bc8c93b2777",
+      "zh": "bd891fcfaaebe1285f1b04f25a6e7a01e391f7b2ee5595894ebd4b9f86c0c76a"
     }
   ]
 }

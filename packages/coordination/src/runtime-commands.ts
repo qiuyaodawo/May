@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { omitUndefined, type AsyncStateSerializer } from "@sortedyuan/may/core";
+import { childWaitOptions, withChildWait } from "./runtime-child-waits.js";
+import { continueChild } from "./runtime-continuation.js";
 import {
   controller,
   deadlineExceeded,
@@ -11,11 +13,12 @@ import {
   taskSpec,
   taskSpecOf,
 } from "./runtime-state.js";
+import type { RuntimeCommandHost } from "./runtime-command-host.js";
 import type {
-  CoordinationAgent,
   CoordinationPolicy,
   CoordinationSnapshot,
   CoordinationTask,
+  DelegationWaitOptions,
   HandoffSpec,
   TaskExecution,
   TaskExecutionContext,
@@ -24,20 +27,6 @@ import type {
 } from "./types.js";
 import { canonical, copy, freeze, name, validateGraph, validateHandoff, validateMessage } from "./validation.js";
 
-export interface RuntimeCommandHost {
-  readonly serial: AsyncStateSerializer;
-  readonly state: CoordinationSnapshot;
-  readonly agents: ReadonlyMap<string, CoordinationAgent>;
-  readonly policy: CoordinationPolicy;
-  readonly closing: boolean;
-  readonly active: ReadonlyMap<string, { readonly controller: AbortController }>;
-  assertOpen(): void;
-  save(state: CoordinationSnapshot): Promise<void>;
-  execution(task: CoordinationTask): TaskExecution;
-  pump(): Promise<void>;
-  fail(error: unknown): void;
-}
-
 export class RuntimeTaskCommands {
   constructor(private readonly host: RuntimeCommandHost) {}
 
@@ -45,8 +34,13 @@ export class RuntimeTaskCommands {
     const taskId = task.id;
     const turn = task.turn ?? 0;
     return {
-      delegate: (commandId, tasks, options) =>
-        this.delegate(taskId, turn, commandId, tasks, options?.background === true),
+      delegate: (commandId, tasks, options) => this.delegate(taskId, turn, commandId, tasks, options),
+      waitForDelegatedTasks: (commandId, ids, options) =>
+        this.waitForDelegatedTasks(taskId, turn, commandId, ids, options),
+      continueDelegatedTask: (commandId, childId, input) =>
+        this.serial.run(() =>
+          continueChild(this.host, () => this.activeSender(taskId, turn), commandId, childId, input),
+        ),
       checkDelegatedTask: (childId) => this.checkDelegatedTask(taskId, turn, childId),
       steerDelegatedTask: (commandId, childId, input) =>
         this.steerDelegatedTask(taskId, turn, commandId, childId, input),
@@ -118,9 +112,11 @@ export class RuntimeTaskCommands {
     turn: number,
     commandId: string,
     specs: readonly TaskSpec[],
-    background: boolean,
+    options: DelegationWaitOptions & { readonly background?: boolean } = {},
   ): Promise<{ taskIds: readonly string[] }> {
     const children = copy(specs);
+    const background = options.background === true;
+    const requested = { ...options };
     return this.serial.run(async () => {
       this.assertOpen();
       name(commandId, "command id");
@@ -132,13 +128,19 @@ export class RuntimeTaskCommands {
         (parent.turn ?? 0) !== turn
       )
         throw new Error("Delegation capability is no longer active");
-      const payload = canonical({ type: "delegate", parentId, turn, children, ...(background ? { background } : {}) });
+      const wait = childWaitOptions(requested);
+      if (background && requested.waitPolicy !== undefined)
+        throw new Error("Cannot combine background delegation and a child wait");
+      const payload = canonical({
+        type: "delegate",
+        parentId,
+        turn,
+        children,
+        ...wait,
+        ...(background ? { background } : {}),
+      });
       if (this.duplicate(commandId, payload)) return { taskIds: children.map((task) => task.id) };
       if (parent.pendingHandoff) throw new Error("Task has a pending handoff");
-      if (parent.waitForMessages && !background)
-        throw new Error("Cannot combine a child wait with a message wait in one turn");
-      if (!background && (parent.turn ?? 0) + 1 >= (this.state.limits.maxTaskTurns ?? 16))
-        throw new Error("No task turn remains to receive delegated results");
       let depth = 0;
       let ancestor: CoordinationTask | undefined = parent;
       while (ancestor) {
@@ -147,6 +149,14 @@ export class RuntimeTaskCommands {
       }
       if (depth > (this.state.limits.maxDepth ?? 4)) throw new Error("Delegation exceeds maxDepth");
       validateGraph(children, this.state.limits.maxTasks, this.state.limits.maxInputBytes);
+      const updated = background
+        ? parent
+        : withChildWait(
+            parent,
+            children.map((task) => task.id),
+            wait,
+            this.state,
+          );
       if (children.some((task) => task.dependsOn?.length))
         throw new Error("Delegated children must be independent; parent waits must not create dependency cycles");
       const graphHistory = this.state.graphChanges ?? [];
@@ -187,9 +197,6 @@ export class RuntimeTaskCommands {
       if (this.closing || this.active.get(parentId)?.controller.signal.aborted)
         throw new Error("Delegation cancelled before commit");
       if (deadlineExceeded(this.state)) throw new Error("Coordination deadline exceeded before delegation commit");
-      const updated = background
-        ? parent
-        : { ...parent, waitFor: [...(parent.waitFor ?? []), ...records.map((task) => task.id)] };
       await this.save({
         ...this.replace(updated),
         tasks: [...this.replace(updated).tasks, ...records],
@@ -201,11 +208,32 @@ export class RuntimeTaskCommands {
     });
   }
 
+  private waitForDelegatedTasks(
+    parentId: string,
+    turn: number,
+    commandId: string,
+    taskIds: readonly string[],
+    options: DelegationWaitOptions = {},
+  ): Promise<void> {
+    const ids = copy(taskIds);
+    const requested = { ...options };
+    return this.serial.run(async () => {
+      const parent = this.activeSender(parentId, turn);
+      const wait = childWaitOptions(requested);
+      name(commandId, "command id");
+      const payload = canonical({ type: "wait-children", parentId, turn, ids, ...wait });
+      if (this.duplicate(commandId, payload)) return;
+      const updated = withChildWait(parent, ids, wait, this.state);
+      for (const id of ids) this.ownedChild(parentId, id);
+      await this.save({ ...this.replace(updated), commands: { ...this.state.commands, [commandId]: payload } });
+    });
+  }
+
   private checkDelegatedTask(parentId: string, turn: number, childId: string) {
     return this.serial.run(() => {
       this.activeSender(parentId, turn);
-      const { id, status, output, detail, turn: childTurn } = this.ownedChild(parentId, childId);
-      return freeze(copy({ id, status, ...omitUndefined({ output, detail, turn: childTurn }) }));
+      const { id, status, output, detail, limitedBy, turn: childTurn } = this.ownedChild(parentId, childId);
+      return freeze(copy({ id, status, ...omitUndefined({ output, detail, limitedBy, turn: childTurn }) }));
     });
   }
 

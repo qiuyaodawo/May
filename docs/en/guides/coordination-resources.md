@@ -48,6 +48,18 @@ provider output limits separately and size reservations for the largest expected
 input plus output. Different providers/pricing require separate ledgers or a
 host adapter with correct common accounting; one ledger has one fixed price table.
 
+`FileSharedBudget` requires `maxModelCalls`. Set it to a positive safe integer or
+`null` to disable the call-count limit. Each attempt still receives a receipt.
+The local journal holds up to 10,000 calls and also has a byte limit. When the
+call storage limit is reached, the ledger refuses new attempts with
+`SHARED_BUDGET_STORAGE_FULL`. Token, cost and individual Run limits still apply.
+
+With `maxCostUsd`, each reservation must include a positive `costUsd`.
+To leave capacity for other tasks, set `retainModelCalls`, `retainTokens` or
+`retainCostUsd` on the reservation. The ledger checks these amounts and reserves
+the current call in one transaction. Retained amounts are excluded from spending
+totals. Positive token and USD holds require the corresponding limit.
+
 Before each model request, the wrapper durably reserves one call plus the declared
 token/cost capacity. Concurrent reservations cannot spend the same remaining
 capacity. Settlement uses provider-reported usage and releases the unused portion
@@ -68,8 +80,8 @@ refresh without recreating the budget wrapper.
   call and missing usage would bypass accounting. Separately metered summarizers
   must use the same ledger if enabled by the host.
 - Missing/invalid usage, an interrupted stream, or a reservation surviving a
-  restart blocks new calls. A reservation overrun also blocks completion from
-  reaching tools and blocks further calls.
+  restart blocks new calls. Exceeding a reservation on a dimension with a limit
+  also blocks completion from reaching tools and blocks further calls.
 - `reconcile(callId, verifiedUsage, evidence)` records host-verified accounting for
   unknown usage or an overrun. It does not call the provider, resume tools or change
   the Session's separate recovery decision. Already spent usage is never refunded
@@ -101,9 +113,13 @@ configured schedule and USD requirements.
 
 An invalid completed response can throw `ModelResponseValidationError` carrying
 known `usage` and `responseCompleted: true`. Both budget wrappers settle that
-usage once and keep the rejection. A priced ledger forwards its stored `cost`
-on the error for outer Run accounting; an unpriced ledger leaves the host's
-pricing available. A call already settled remains settled. Missing usage remains
+usage once and keep the rejection. A priced `FileSharedBudget.wrapModel()`
+forwards its stored `cost` on the error for outer Run accounting. The delegation
+wrapper `withRequestBudget()` keeps its own estimates in the request ledger
+and preserves any original model `cost` on completed events and validation
+errors. When that field is absent, the Run prices the usage independently
+using its own configuration or the model's default rates.
+A call already settled remains settled. Missing usage remains
 unknown, and the completed response must not be retried. If accounting also
 fails, the error's cause preserves both the response rejection and accounting
 failure.
@@ -114,12 +130,16 @@ the same custom pricing callback as `RunBudget`; provide it again when reopening
 or inspecting a ledger. Each settled call stores `cost`, including its amount,
 currency, estimate/provider kind, price version and completeness. `costComplete`
 is reported separately from token completeness. USD limits require complete USD
-accounting. Unknown prices keep a call unresolved, requiring host reconciliation.
+accounting. If the host cannot price a receipt in USD, the ledger marks the
+call `unknown` before accepting another reservation. Supply verified usage with
+`reconcile()` to unblock it.
 When the ledger has prices, a custom pricer or provider-reported amounts,
 `wrapModel()` forwards its stored result on `response.completed.cost`, so Run
 accounting and telemetry reuse it without calling a custom pricer again.
 `runExternal()` without provider usage charges its token/cost reservation and
-preserves an incomplete estimate. Changing price versions requires a new ledger.
+preserves an incomplete estimate. With `maxCostUsd`, this estimate blocks further
+calls until the host supplies verified usage through `reconcile()`.
+Changing price versions requires a new ledger.
 
 ## Immutable artifacts
 

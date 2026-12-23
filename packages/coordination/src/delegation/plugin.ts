@@ -11,7 +11,7 @@ import { definePlugin, defineService, type ServiceToken } from "@sortedyuan/may/
 import { goalsService } from "@sortedyuan/goals/plugin";
 import type { AutoCompactionMode } from "@sortedyuan/history-memory";
 import type { ContextBudget, ContextCompactionStrategy } from "@sortedyuan/may/context";
-import { omitUndefined, type Model, type Tool, type TraceAttributes } from "@sortedyuan/may/core";
+import { omitUndefined, runtimeHooks, type Model, type Tool, type TraceAttributes } from "@sortedyuan/may/core";
 import type { SkillRegistry } from "@sortedyuan/may/skills";
 import { SubagentHost } from "./subagent-host.js";
 import type {
@@ -22,6 +22,8 @@ import type {
 } from "@sortedyuan/coding-tools";
 import { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import { withRequestBudget } from "./subagent-budget.js";
+import { withSharedProgress } from "./subagent-report.js";
+import { StageDelivery, stagesEnabled } from "./subagent-delivery.js";
 import {
   defaultSubagentConfiguration,
   SUBAGENT_TOOL_NAMES,
@@ -109,7 +111,7 @@ export interface DelegationPluginOptions extends DelegationHostBehavior {
   readonly contextBudget?: ContextBudget;
   readonly compactionStrategy?: ContextCompactionStrategy;
   readonly autoCompactionMode?: AutoCompactionMode;
-  readonly maxSteps?: number;
+  readonly maxSteps?: number | null;
   readonly traceAttributes?: TraceAttributes;
 }
 
@@ -142,10 +144,38 @@ export function createDelegationPlugin(options: DelegationPluginOptions) {
       { service: applicationServices.skills },
       ...(options.externalTools === undefined ? [] : [{ service: options.externalTools }]),
     ],
-    requiresHooks: [applicationHooks.created, applicationHooks.beforeClose],
+    requiresHooks: [
+      applicationHooks.created,
+      applicationHooks.beforeClose,
+      runtimeHooks.modelBefore,
+      runtimeHooks.toolBefore,
+    ],
     state: { version: 1, initial: { requests: [] } },
     setup(context) {
       let host: SubagentHost | undefined;
+      let delivery: { runId: string; stage: StageDelivery } | undefined;
+      context.on(
+        runtimeHooks.toolBefore,
+        (tool, { runId }) => (delivery && delivery.runId === runId ? delivery.stage.check(tool) : tool),
+        { order: 95 },
+      );
+      context.on(
+        runtimeHooks.modelBefore,
+        async (request, { runId }) => {
+          const filtered = await withSharedProgress(
+            request,
+            options.configuration,
+            host?.ledger(),
+            host?.requestState()?.startedAt,
+          );
+          if (runId && options.configuration && stagesEnabled(options.configuration)) {
+            if (delivery?.runId !== runId) delivery = { runId, stage: new StageDelivery() };
+            delivery.stage.restrict(request, filtered);
+          }
+          return filtered;
+        },
+        { order: 95 },
+      );
       context.defer(
         context.get(applicationServices.modelWrappers).add((model) => withRequestBudget(model, () => host?.ledger()), {
           id: context.pluginId,

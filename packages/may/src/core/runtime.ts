@@ -26,7 +26,8 @@ export interface MayOptions {
       readonly originalMessageBytes: number;
     },
   ) => Promise<boolean>;
-  maxSteps?: number;
+  /** Omit for 16. null disables this ceiling, leaving RunBudget limits intact. */
+  maxSteps?: number | null;
   runBudget?: RunBudget;
   toolExecutor?: ToolExecutor;
   toolScheduler?: ToolScheduler;

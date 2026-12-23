@@ -46,6 +46,7 @@ export interface RunUsage {
 export class ModelExecution {
   constructor(
     private readonly model: Model,
+    private readonly maxSteps: number | null,
     private readonly responseFormat: ModelResponseFormat | undefined,
     private readonly context: Context,
     private readonly recoverContextOverflow: MayOptions["recoverContextOverflow"],
@@ -91,7 +92,9 @@ export class ModelExecution {
       endOperationSpan(snapshotSpan, error, signal);
       throw error;
     }
-    let request = await this.prepareModelRequest(snapshot, tools, { runId, step, signal });
+    const prepare = (current: ContextSnapshot) =>
+      this.prepareModelRequest(current, tools, { runId, step, signal, budget: budget.progress(this.maxSteps) });
+    let request = await prepare(snapshot);
     throwIfAborted(signal);
 
     emit({ type: "model.started", step });
@@ -132,7 +135,7 @@ export class ModelExecution {
               const current = await this.context.snapshot({ runId, step, signal, skipAutomaticCompaction: true });
               contextMessageCount = current.messages.length;
               const updated = await this.transform(runtimeHooks.contextAfter, current, { runId, step, signal });
-              request = await this.prepareModelRequest(updated, tools, { runId, step, signal });
+              request = await prepare(updated);
               return true;
             },
         emit,

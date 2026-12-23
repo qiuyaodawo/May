@@ -59,17 +59,24 @@ adapter must preserve its `recoveryVersion` alongside its execution methods.
 `CoordinationWorker` and `createRemoteAgent` use `@sortedyuan/coordination/remote`.
 
 Opening does not execute agents. `wait()` starts scheduling and resolves when no
-execution remains active, **including recovery-blocked graphs**. Always inspect
+execution or batch timer remains active, **including recovery-blocked graphs**. Always inspect
 the returned statuses. A dependency must complete successfully before its consumer
 runs; unrelated branches continue after a failure. Each task controller uses an independent
 Session and at most one identified input/Run per turn. Delegation atomically creates
 independent children and a wait condition. Core yields only after the full tool
-step is settled and persisted, freeing the slot. The parent wakes in a new turn
+step is settled and persisted, freeing the slot. By default the parent wakes in a new turn
 with all child outcomes, including failures. No automatic model/tool retries are added
 by coordination; injected providers may still have their own retry policies.
 
 The `delegate_tasks` description specifies standalone briefs with the goal,
 context, file ownership, constraints, expected evidence and report format.
+
+Set `delegationOptions.waitPolicy` on a delegating application adapter to expose
+`all`, `any`, `first-success` and `batch`. Use `wait_for_delegated_tasks` to collect
+outstanding results. Set `partialResults: true` on a worker with a definition factory
+to expose `submit_result`. A parent with `authorizeContinuation` permission can
+continue a verified partial result in the same Session. See the
+[wait and stage guide](../../docs/en/guides/coordination.md#collect-results-in-stages).
 
 With `backgroundDelegation: true`, an application adapter also supplies
 `check_delegated_task` and `steer_delegated_task`. A `delegate_tasks` call with

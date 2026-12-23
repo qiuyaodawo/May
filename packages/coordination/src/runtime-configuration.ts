@@ -46,6 +46,8 @@ export function snapshotPolicy(policy: CoordinationPolicy): CoordinationPolicy {
     omitUndefined({
       version: policy.version,
       authorize: policy.authorize.bind(policy),
+      checkDispatch: policy.checkDispatch?.bind(policy),
+      authorizeContinuation: policy.authorizeContinuation?.bind(policy),
       authorizeDelegation: policy.authorizeDelegation?.bind(policy),
       authorizeMessage: policy.authorizeMessage?.bind(policy),
       canSendToWaitingTask: policy.canSendToWaitingTask?.bind(policy),

@@ -55,6 +55,12 @@ export interface CodingExecutionEnvironment {
 }
 
 const containerWorkspace = "/workspace";
+const terminationChecks = new WeakMap<ChildProcess, () => Promise<boolean>>();
+
+// A child close event can precede completion of the process-tree check.
+export async function confirmedShellStop(child: ChildProcess): Promise<boolean> {
+  return (await terminationChecks.get(child)?.()) ?? false;
+}
 const supervisor =
   'setsid "$@" </dev/null & pid=$!; (read -r cancel; kill -KILL -- -"$pid") <&0 & monitor=$!; wait "$pid"; status=$?; kill -KILL -- -"$pid" 2>/dev/null; kill "$monitor"; wait "$monitor" 2>/dev/null; while kill -0 -- -"$pid" 2>/dev/null; do sleep 0.01; done; exit "$status"';
 
@@ -277,6 +283,11 @@ export async function openCodingExecutionEnvironment(options: {
       });
       let stopped = false;
       let childClosed = false;
+      let failedToStop = false;
+      terminationChecks.set(child, async () => {
+        await Promise.all(stopping);
+        return stopped && childClosed && !failedToStop;
+      });
       const stop = () => {
         if (isolation.mode === "container") {
           if (stopped || childClosed) return;
@@ -307,12 +318,14 @@ export async function openCodingExecutionEnvironment(options: {
             .then(async () => {
               const remainingMs = Math.max(1, deadline - performance.now());
               await waitForRecordClose(record, remainingMs, "Container", (error) => {
+                failedToStop = true;
                 terminationFailure ??= error;
                 records.delete(record);
                 abandonDone();
               });
             })
             .catch((error: unknown) => {
+              failedToStop = true;
               terminationFailure ??= error;
               abandonChild(child, error);
               records.delete(record);
@@ -326,15 +339,18 @@ export async function openCodingExecutionEnvironment(options: {
           const totalBudgetMs = getHostProcessCloseTimeoutMs();
           const deadline = performance.now() + totalBudgetMs;
           const termination = terminateDetachedChildProcess(child, totalBudgetMs)
-            .then(async () => {
+            .then(async (confirmed) => {
+              if (!confirmed) failedToStop = true;
               const remainingMs = Math.max(1, deadline - performance.now());
               await waitForRecordClose(record, remainingMs, "Host", (error) => {
+                failedToStop = true;
                 terminationFailure ??= error;
                 records.delete(record);
                 abandonDone();
               });
             })
             .catch((error: unknown) => {
+              failedToStop = true;
               terminationFailure ??= error;
               abandonChild(child, error);
               records.delete(record);

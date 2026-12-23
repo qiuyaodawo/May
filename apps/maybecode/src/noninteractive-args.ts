@@ -2,6 +2,7 @@ import { omitUndefined } from "@sortedyuan/may/core";
 import { MaybeCodeUsageError } from "./errors.js";
 
 interface ConnectionOptions {
+  readonly maxSteps?: number;
   readonly configPath?: string;
   readonly model?: string;
   readonly workspace?: string;
@@ -18,7 +19,6 @@ export interface MaybeCodeHeadlessCommand extends ConnectionOptions {
   readonly autoResume: boolean;
   readonly sessionId?: string;
   readonly format: "text" | "json";
-  readonly maxSteps?: number;
   readonly worktree?: string | true;
 }
 
@@ -62,8 +62,8 @@ export function parseNoninteractiveArgs(
       continue;
     }
     if (
-      !["--config", "--model", "--workspace"].includes(option) &&
-      !(type === "run" && ["--print", "--resume", "--max-steps", "--format"].includes(option))
+      !["--config", "--model", "--workspace", "--max-steps"].includes(option) &&
+      !(type === "run" && ["--print", "--resume", "--format"].includes(option))
     ) {
       throw new MaybeCodeUsageError(`Unknown ${type} option "${option}"`);
     }
@@ -78,7 +78,12 @@ export function parseNoninteractiveArgs(
     throw new MaybeCodeUsageError("Specify only one of --yolo and --no-yolo");
   }
   const permissionMode = seen.has("--yolo") ? "yolo" : "default";
+  const maxSteps = options.get("--max-steps");
+  if (maxSteps !== undefined && (!/^[1-9]\d*$/u.test(maxSteps) || !Number.isSafeInteger(Number(maxSteps)))) {
+    throw new MaybeCodeUsageError("--max-steps requires a positive integer");
+  }
   const connection = omitUndefined({
+    maxSteps: maxSteps === undefined ? undefined : Number(maxSteps),
     configPath: options.get("--config"),
     model: options.get("--model"),
     workspace: options.get("--workspace"),
@@ -86,10 +91,6 @@ export function parseNoninteractiveArgs(
   if (type === "acp") return { type, ...connection, permissionMode };
   const format = options.get("--format") ?? "text";
   if (format !== "text" && format !== "json") throw new MaybeCodeUsageError("--format requires text or json");
-  const maxSteps = options.get("--max-steps");
-  if (maxSteps !== undefined && (!/^[1-9]\d*$/u.test(maxSteps) || !Number.isSafeInteger(Number(maxSteps)))) {
-    throw new MaybeCodeUsageError("--max-steps requires a positive integer");
-  }
   const sessionId = options.get("--resume");
   const autoResume = seen.has("--continue");
   if (autoResume && sessionId !== undefined)
@@ -100,7 +101,7 @@ export function parseNoninteractiveArgs(
   return {
     type,
     ...connection,
-    ...omitUndefined({ prompt, sessionId, worktree, maxSteps: maxSteps === undefined ? undefined : Number(maxSteps) }),
+    ...omitUndefined({ prompt, sessionId, worktree }),
     permissionMode,
     autoResume,
     format,

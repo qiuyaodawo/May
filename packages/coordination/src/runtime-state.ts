@@ -45,22 +45,12 @@ export function cancelTasks(
   taskId: string | undefined,
   reason: string,
 ): CoordinationSnapshot {
-  const selected = new Set(taskId === undefined ? state.tasks.map((task) => task.id) : [taskId]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const task of state.tasks) {
-      if (task.parentTaskId !== undefined && selected.has(task.parentTaskId) && !selected.has(task.id)) {
-        selected.add(task.id);
-        changed = true;
-      }
-    }
-  }
+  const selected = taskId === undefined ? undefined : taskFamily(state, taskId);
   return {
     ...state,
     ...(taskId === undefined ? { stopReason: reason } : {}),
     tasks: state.tasks.map((task) => {
-      if (!selected.has(task.id)) return task;
+      if (selected && !selected.has(task.id)) return task;
       if (["completed", "failed", "cancelled"].includes(task.status)) return task;
       return {
         ...task,
@@ -75,6 +65,35 @@ export function cancelTasks(
       };
     }),
   };
+}
+
+function taskFamily(state: CoordinationSnapshot, taskId: string): Set<string> {
+  const selected = new Set([taskId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const task of state.tasks) {
+      if (task.parentTaskId !== undefined && selected.has(task.parentTaskId) && !selected.has(task.id)) {
+        selected.add(task.id);
+        changed = true;
+      }
+    }
+  }
+  return selected;
+}
+
+export function hasUnfinishedDescendants(
+  state: CoordinationSnapshot,
+  active: ReadonlyMap<string, unknown>,
+  taskId: string,
+): boolean {
+  const family = taskFamily(state, taskId);
+  return state.tasks.some(
+    (task) =>
+      task.id !== taskId &&
+      family.has(task.id) &&
+      (!["completed", "failed", "cancelled"].includes(task.status) || active.has(task.id)),
+  );
 }
 
 export function taskExecution(
@@ -105,7 +124,16 @@ export function taskExecution(
         : {
             wakeResults: task.wakeFrom.map((id) => {
               const child = taskById(state, id);
-              return omitUndefined({ taskId: id, status: child.status, output: child.output, detail: child.detail });
+              // Continuing a child must not change the recorded input of the parent turn that requested it.
+              const stage = child.continuations?.find((entry) => entry.parentTurn === (task.turn ?? 0));
+              if (stage) return { taskId: id, status: "completed" as const, output: stage.output };
+              return omitUndefined({
+                taskId: id,
+                status: child.status,
+                output: child.output,
+                detail: child.detail,
+                limitedBy: child.limitedBy,
+              });
             }),
           }),
       ...omitUndefined({ runBudget: state.limits.runBudget }),
@@ -150,13 +178,26 @@ export function recoveredTask(
     return { ...task, status: task.cancelRequested ? "cancelled" : "queued" };
   }
   if (outcome.status === "failed" || outcome.status === "cancelled" || outcome.status === "recovery-required") {
-    return { ...task, status: outcome.status, detail: outcome.detail };
+    return {
+      ...task,
+      status: outcome.status,
+      detail: outcome.detail,
+      ...omitUndefined({ limitedBy: outcome.status === "failed" ? outcome.limitedBy : undefined }),
+    };
   }
   throw new Error("Invalid recovery outcome");
 }
 
 function transfer(task: CoordinationTask, handoff: NonNullable<CoordinationTask["pendingHandoff"]>): CoordinationTask {
-  const { pendingHandoff: _handoff, inbox: _inbox, wakeFrom: _wake, output: _output, detail: _detail, ...rest } = task;
+  const {
+    pendingHandoff: _handoff,
+    inbox: _inbox,
+    wakeFrom: _wake,
+    pendingChildren: _pending,
+    output: _output,
+    detail: _detail,
+    ...rest
+  } = task;
   const turn = (task.turn ?? 0) + 1;
   const to: TaskController = {
     agent: handoff.agent,

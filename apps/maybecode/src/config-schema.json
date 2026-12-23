@@ -159,6 +159,23 @@
       ]
     },
     "runBudget": { "$ref": "#/$defs/runBudget" },
+    "maxSteps": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "default": 32,
+      "description": "Main agent step ceiling per Run. runBudget may further restrict it."
+    },
+    "budgetAwareness": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show remaining Run limits and delivery reminders to the main model."
+    },
+    "delivery": {
+      "type": "boolean",
+      "default": true,
+      "description": "Guide incremental delivery and enable guarded snapshots with the default tools."
+    },
     "subagents": {
       "oneOf": [
         { "const": false },
@@ -191,17 +208,36 @@
                 "maxTasks": { "type": "integer", "minimum": 1, "maximum": 128, "default": 24 },
                 "maxDepth": { "type": "integer", "minimum": 2, "maximum": 4, "default": 3 },
                 "maxTaskTurns": { "type": "integer", "minimum": 2, "maximum": 16, "default": 6 },
-                "maxDurationMs": { "type": "integer", "minimum": 1, "maximum": 3600000, "default": 900000 },
+                "maxDurationMs": { "type": "integer", "minimum": 1, "maximum": 2147483647, "default": 900000 },
                 "maxInputBytes": { "type": "integer", "minimum": 1, "maximum": 65536, "default": 32768 },
                 "maxOutputBytes": { "type": "integer", "minimum": 1, "maximum": 262144, "default": 65536 }
               },
               "additionalProperties": false
             },
             "runBudget": { "$ref": "#/$defs/runBudget", "description": "Per child Run budget." },
+            "background": { "type": "boolean", "default": false },
+            "reserveMainCalls": { "type": "integer", "minimum": 0, "default": 0 },
+            "reserveMainTokens": { "type": "integer", "minimum": 0, "default": 0 },
+            "reserveMainDurationMs": { "type": "integer", "minimum": 0, "default": 0 },
+            "scheduling": {
+              "type": "object",
+              "properties": {
+                "admission": { "enum": ["adaptive", "all-or-none"] },
+                "waitPolicy": { "enum": ["all", "any", "first-success", "batch"] },
+                "batchWindowMs": { "type": "integer", "minimum": 1, "maximum": 60000 },
+                "strategy": { "enum": ["auto", "independent", "competing"] }
+              },
+              "additionalProperties": false
+            },
+            "defaultBudget": { "$ref": "#/$defs/subagentSoftBudget" },
+            "maxCostUsd": { "type": "number", "exclusiveMinimum": 0 },
+            "reservationCostUsd": { "type": "number", "exclusiveMinimum": 0 },
+            "reserveMainCostUsd": { "type": "number", "minimum": 0 },
+            "tokenPrices": { "$ref": "#/$defs/runBudget/properties/tokenPrices" },
             "maxModelCalls": {
-              "type": "integer",
+              "type": ["integer", "null"],
               "minimum": 1,
-              "maximum": 10000,
+              "maximum": 9007199254740991,
               "default": 128,
               "description": "Model calls reserved across the main Run, child Runs and compaction of one request."
             },
@@ -285,6 +321,19 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
       "not": { "enum": ["constructor", "prototype"] }
     },
+    "subagentSoftBudget": {
+      "type": "object",
+      "required": ["softModelCalls"],
+      "properties": {
+        "softModelCalls": { "$ref": "#/$defs/positiveInteger" },
+        "finalizeMultiplier": { "type": "number", "minimum": 1 },
+        "warningThresholds": {
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }
+        }
+      },
+      "additionalProperties": false
+    },
     "subagentRole": {
       "type": "object",
       "properties": {
@@ -311,6 +360,7 @@
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/subagentIdentifier" }
         },
+        "budget": { "$ref": "#/$defs/subagentSoftBudget" },
         "runBudget": { "$ref": "#/$defs/runBudget" }
       },
       "additionalProperties": false

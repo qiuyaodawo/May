@@ -266,9 +266,10 @@ function subagentPanel(app: MaybeCodeController): {
     .sort((left, right) => left.depth - right.depth || left.id.localeCompare(right.id))
     .slice(0, 12)) {
     const detail = task.detail ?? (task.output === undefined ? "" : task.output.replace(/\s+/gu, " ").slice(0, 80));
+    const status = task.limitedBy ? "limited · " + task.limitedBy : task.partial ? "partial" : task.status;
     fields.push({
       label: `${"· ".repeat(Math.max(0, task.depth - 1))}${task.role}/${task.id}`,
-      value: detail === "" ? task.status : `${task.status} · ${detail}`,
+      value: detail === "" ? status : `${status} · ${detail}`,
     });
   }
   if (state?.budget !== undefined) {
@@ -276,8 +277,11 @@ function subagentPanel(app: MaybeCodeController): {
     fields.push({
       label: "请求用量",
       value:
-        `${state.budget.modelCalls}/${state.budget.maxModelCalls} 次模型调用 · ` +
-        `${state.budget.totalTokens} tokens${state.budget.usageComplete ? "" : "（含预留值计账）"}`,
+        `${state.budget.modelCalls}/${state.budget.maxModelCalls ?? "不限"} 次模型调用 · ` +
+        `${state.budget.totalTokens} tokens${state.budget.usageComplete ? "" : "（含预留值计账）"}` +
+        (state.budget.costComplete && state.budget.costUsd !== undefined
+          ? ` · USD ${state.budget.costUsd}`
+          : " · 费用未知"),
     });
   }
   const pending = requests.flatMap((request) =>

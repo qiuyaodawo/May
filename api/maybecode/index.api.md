@@ -453,7 +453,7 @@ export interface OpenConfiguredMaybeCodeOptions extends MaybeCodeModelSelector {
     // (undocumented)
     readonly instructions?: string;
     // (undocumented)
-    readonly maxSteps?: number;
+    readonly maxSteps?: number | null;
     readonly mcp?: false | MaybeCodeMcpOptions;
     readonly mcpInteractions?: boolean;
     readonly observability?: false | MaybeCodeObservabilityOptions;

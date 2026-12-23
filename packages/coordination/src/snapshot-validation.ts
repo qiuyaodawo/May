@@ -1,4 +1,6 @@
 import type { CoordinationSnapshot, CoordinationTask, HandoffSpec, TaskController, TaskSpec } from "./types.js";
+import { childWaitOptions } from "./runtime-child-waits.js";
+import { validateContinuations } from "./runtime-continuation.js";
 import {
   canonical,
   limits,
@@ -79,6 +81,7 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
     dispatches.add(task.dispatchId);
     validateAttempts(task, snapshot, sessions, dispatches);
     validateTaskHandoffs(task, snapshot, sessions, dispatches);
+    validateContinuations(snapshot, task);
     if (
       !["queued", "running", "waiting", "cancelling", "completed", "failed", "cancelled", "recovery-required"].includes(
         task.status,
@@ -117,7 +120,7 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
         throw new Error("Invalid background delegation ownership");
       }
     }
-    for (const ids of [task.waitFor, task.wakeFrom]) {
+    for (const ids of [task.waitFor, task.wakeFrom, task.pendingChildren]) {
       if (ids === undefined) continue;
       if (
         !Array.isArray(ids) ||
@@ -127,6 +130,14 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
       )
         throw new Error("Waits/wakeups must reference unique direct children");
     }
+    childWaitOptions(task);
+    if (task.waitPolicy !== undefined && task.waitFor === undefined)
+      throw new Error("A child wait policy requires child task ids");
+    if (
+      task.batchDeadline !== undefined &&
+      (task.waitPolicy !== "batch" || !Number.isSafeInteger(task.batchDeadline) || task.batchDeadline < 0)
+    )
+      throw new Error("Invalid batch deadline");
     if (task.waitForMessages !== undefined && typeof task.waitForMessages !== "boolean")
       throw new Error("Invalid message wait");
     if (task.waitForMessages && task.waitFor !== undefined) throw new Error("Conflicting wait conditions");
@@ -143,13 +154,18 @@ export function validateSnapshot(snapshot: CoordinationSnapshot, id: string): vo
     )
       throw new Error("Invalid turn inbox");
     if (
-      task.wakeFrom?.some(
-        (id) =>
-          !["completed", "failed", "cancelled"].includes(snapshot.tasks.find((child) => child.id === id)?.status ?? ""),
-      )
+      task.wakeFrom?.some((id) => {
+        const child = snapshot.tasks.find((child) => child.id === id);
+        return (
+          !child ||
+          (!["completed", "failed", "cancelled"].includes(child.status) &&
+            !child.continuations?.some((entry) => entry.parentTurn === (task.turn ?? 0)))
+        );
+      })
     )
       throw new Error("Wakeup references a nonterminal child");
     if (task.detail !== undefined && typeof task.detail !== "string") throw new Error("Invalid task detail");
+    if (task.limitedBy !== undefined && typeof task.limitedBy !== "string") throw new Error("Invalid task limit");
     if (task.status === "completed" && task.output === undefined) throw new Error("Completed task has no output");
     if (task.output !== undefined) validateOutput(task.output, snapshot.limits.maxOutputBytes);
   }
@@ -303,6 +319,7 @@ function validateAttempts(
     }
     if (old.output !== undefined) validateOutput(old.output, snapshot.limits.maxOutputBytes);
     validateTaskHandoffs(old, snapshot, sessions, dispatches);
+    validateContinuations(snapshot, old);
     previousTurn = old.turn ?? 0;
     handoffs += old.handoffs?.length ?? 0;
   }

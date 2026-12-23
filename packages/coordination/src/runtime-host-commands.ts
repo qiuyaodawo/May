@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { omitUndefined } from "@sortedyuan/may/core";
 import type { ApprovalDecision } from "@sortedyuan/may/permissions";
-import type { RuntimeCommandHost } from "./runtime-commands.js";
+import type { RuntimeCommandHost } from "./runtime-command-host.js";
 import {
   cancelTasks,
   deadlineExceeded,
+  hasUnfinishedDescendants,
   isDuplicate,
   pendingMessages,
   recoveredTask,
@@ -66,7 +67,15 @@ export class RuntimeHostCommands {
       const status = this.task(taskId).status;
       const suspended = !this.started && this.active.size === 0 && ["queued", "waiting"].includes(status);
       if (status !== "recovery-required" && !suspended) throw new Error("Task does not require recovery");
-      const { waitFor: _wait, waitForMessages: _messages, pendingHandoff: _handoff, ...verified } = this.task(taskId);
+      const {
+        waitFor: _wait,
+        waitForMessages: _messages,
+        waitPolicy: _policy,
+        batchDeadline: _deadline,
+        batchWindowMs: _window,
+        pendingHandoff: _handoff,
+        ...verified
+      } = this.task(taskId);
       const task = recoveredTask(this.state, verified, resolution, false);
       await this.save({
         ...this.replace({ ...task, detail: finding }),
@@ -107,23 +116,7 @@ export class RuntimeHostCommands {
         throw new Error("A delegated task can only retry while its parent is still waiting");
       if (this.pendingMessages(taskId).length)
         throw new Error("Retry cannot transfer unreceived messages to a new attempt");
-      const descendants = new Set([taskId]);
-      for (let changed = true; changed;) {
-        changed = false;
-        for (const child of this.state.tasks)
-          if (child.parentTaskId && descendants.has(child.parentTaskId) && !descendants.has(child.id)) {
-            descendants.add(child.id);
-            changed = true;
-          }
-      }
-      if (
-        this.state.tasks.some(
-          (child) =>
-            child.id !== taskId &&
-            descendants.has(child.id) &&
-            (!["completed", "failed", "cancelled"].includes(child.status) || this.active.has(child.id)),
-        )
-      )
+      if (hasUnfinishedDescendants(this.state, this.active, taskId))
         throw new Error("Retry requires all owned descendants to have verified terminal outcomes");
       if (
         this.state.tasks.some(

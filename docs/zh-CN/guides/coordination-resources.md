@@ -43,6 +43,16 @@ await budget.close();
 输入加输出设置预留值。不同 provider/价格需使用独立账本，或由宿主适配器统一正确
 计费；一个账本只使用一份固定价格表。
 
+`FileSharedBudget` 要求指定 `maxModelCalls`。正安全整数表示调用次数上限，
+`null` 表示关闭次数限制。每次尝试仍会生成调用记录。本地账本最多存储 10,000 条
+调用记录，另有字节限制。记录数达到存储上限后，账本以 `SHARED_BUDGET_STORAGE_FULL`
+拒绝新的尝试。token、费用和单个 Run 的限制仍然生效。
+
+设置 `maxCostUsd` 后，每次预留都必须提供大于零的 `costUsd`。若需为其他任务
+保留额度，在本次预留中设置 `retainModelCalls`、`retainTokens` 或 `retainCostUsd`。
+账本在同一笔事务中检查保留额度并为本次调用预留用量。保留额度不计入已用总量。
+为其他任务保留正数的 token 或美元额度时，必须设置对应的上限。
+
 每次请求模型前，包装器持久化预留一次调用及指定 token/费用容量。并发请求不能
 重复占用同一份剩余额度。完成后按 provider 返回用量结算并释放未使用部分，
 **随后**才向 Agent 工具步骤暴露 `response.completed`。调用身份使用 May 的稳定
@@ -59,7 +69,7 @@ await budget.close();
 - 不透传 provider 原生上下文压缩能力，因为其隐藏请求及缺失用量会绕过计费。
   若宿主启用另一个摘要模型，也应接入同一账本。
 - 用量缺失/无效、流中断、重启后仍未结算的预留都会阻止新请求。
-  实际用量超出预留也会阻止结果进入工具步骤，并阻止后续请求。
+  某项用量设置了上限时，该项实际用量超出预留也会阻止结果进入工具步骤，并阻止后续请求。
 - `reconcile(callId, verifiedUsage, evidence)` 仅记录宿主核实后的未知用量或预留
   超额结算，不请求 provider、不恢复工具，也不替代 Session 自身的恢复判断。
   任务失败、yield、handoff 或重试都不会自动退还已经消耗的用量。
@@ -84,19 +94,23 @@ unknown。每个 id 对每次调用必须唯一，已预留的调用不会重放
 
 已完成的无效响应可以通过 `ModelResponseValidationError` 携带已知 `usage` 和
 `responseCompleted: true`。两个预算包装都会结算这些用量一次，并保留响应拒绝结果。
-具有计价配置的账本在错误中传递已保存的 `cost`，外层 Run 预算可以继续使用；未配置
-价格的账本保留宿主计价入口。已经结算的调用保持已结算状态。缺少用量时保持 unknown，
+配置价格后，`FileSharedBudget.wrapModel()` 在错误中传递已保存的 `cost`，供外层 Run 计账。
+委派包装器 `withRequestBudget()` 将共享费用估算保留在请求账本内，透传完成事件和
+校验错误中模型原有的 `cost`。模型未提供该字段时，Run 按自身配置或模型默认费率
+独立计费。已经结算的调用保持已结算状态。缺少用量时保持 unknown，
 已完成的响应禁止重试。计账同时失败时，错误的 cause 保留响应拒绝与计账失败两个原因。
 
 共享预算支持[运行预算](run-budgets.md)中的版本化 `pricing` 配置。
 `FileSharedBudget.open(..., { usagePricer })` 使用与 `RunBudget` 相同的自定义计价
 回调，重新打开或检查账本时需要再次提供。每次结算保存 `cost`，包括金额、币种、
 估算或 provider 类型、价格版本和完整性。`costComplete` 单独报告费用完整性。
-USD 上限要求完整的 USD 计价。未知价格使调用保持未结算状态，需要宿主核实。
+USD 上限要求完整的 USD 计价。若无法按美元结算，账本会先把该次调用标记为
+`unknown`，并拒绝新的预留。宿主需要通过 `reconcile()` 提供核实后的用量。
 账本具有价格、自定义计价器或 provider 上报金额时，`wrapModel()` 在
 `response.completed.cost` 中传递已保存的计价结果，Run 预算和遥测使用同一个结果，
 自定义计价器无需再次执行。
 `runExternal()` 缺少 provider 用量时使用 token 和费用预留值，并保存不完整的估算。
+设置 `maxCostUsd` 后，这类估算会阻止后续调用，直到宿主通过 `reconcile()` 提供核实后的用量。
 价格版本改变时需要使用新的账本。
 
 ## 不可变产物
