@@ -90,6 +90,8 @@ export class SubagentHost {
     ownedSessions(): readonly string[];
     // @internal
     policy(): {
+        authorizeMessage: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
+        canSendToWaitingTask: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
         version: string;
         authorize: (task: {
             agent: string;

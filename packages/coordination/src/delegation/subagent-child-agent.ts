@@ -12,6 +12,7 @@ import { runtimeHooks, resolveRunBudget, type Model } from "@sortedyuan/may/core
 import { codingRuntimeInstructions, getShellToolInfo } from "@sortedyuan/coding-tools";
 import { createApplicationAgent, type CoordinationAgent, type CoordinationTask } from "../index.js";
 import { subagentInstructions } from "./subagent-instructions.js";
+import { siblingInstructions } from "./subagent-messaging.js";
 import type { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import { withRequestBudget } from "./subagent-budget.js";
 import {
@@ -61,6 +62,7 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
     version,
     store: options.store,
     delegation: role.delegateTo.length > 0,
+    messaging: role.messaging === true,
     onOpen: (application, execution) => {
       const memory = memories.get(execution.task.sessionId);
       if (memory === undefined) throw new Error(`Missing history memory for session ${execution.task.sessionId}`);
@@ -70,13 +72,15 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
       const request = host.activeRequest();
       if (request === undefined) throw new Error("The sub-agent request is no longer active");
       const coding = role.tools;
-      const files = host.fileGuard.create(
-        omitUndefined({
-          names: coding,
-          requireRead: true,
-          files: execution.task.files,
-        }),
-      );
+      const files =
+        request.guard(execution.task.id) ??
+        host.fileGuard.create(
+          omitUndefined({
+            names: coding,
+            requireRead: true,
+            files: execution.task.files,
+          }),
+        );
       const contextBudget =
         role.model === undefined ? options.contextBudget : (options.contextBudgetFor?.(role) ?? options.contextBudget);
       const roleBudget = resolveRunBudget(role.runBudget, options.configuration.runBudget);
@@ -167,6 +171,7 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
               () =>
                 subagentInstructions({
                   base: "",
+                  configuration: options.configuration,
                   role,
                   workspace: options.workspace,
                   files: execution.task.files ?? [],
@@ -175,6 +180,20 @@ export function createChildAgent(role: SubagentRole, host: ChildAgentHost): Coor
               { ...registration, id: `${context.pluginId}.assignment`, order: 20 },
             ),
           );
+          if (role.messaging === true) {
+            const instructions = siblingInstructions(
+              options.configuration,
+              execution.task,
+              request.runtime?.snapshot().tasks ?? [],
+            );
+            context.defer(
+              sources.add(() => instructions, {
+                ...registration,
+                id: `${context.pluginId}.peers`,
+                order: 30,
+              }),
+            );
+          }
           context.defer(
             sources.add(() => memory.instructions(), {
               ...registration,

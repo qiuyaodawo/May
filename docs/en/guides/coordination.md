@@ -285,11 +285,28 @@ Defaults allow 1,024 total retained messages and 16,384 UTF-8 bytes of text per
 message. The existing turn limit also bounds message wakeups, and a wait with no
 remaining turn is rejected. Full-snapshot journal size can impose a tighter limit.
 
-There is no broadcast, external inbox injection, selective receive, message TTL,
-processing acknowledgement or automatic deadlock resolution. All peers can wait
-forever if their protocol has no sender. `wait()` returns that quiescent state;
-inspect statuses and use host cancellation or `maxDurationMs` while the runtime
-remains open. Accepted messages are not retracted when their sender is cancelled.
+By default a message wait needs new mail. If no peer sends a message, all peers
+can stay in `waiting` even after `wait()` returns. Inspect task statuses and use
+host cancellation or `maxDurationMs` while the runtime remains open.
+
+To let a task continue when no peer can reply, set the synchronous policy
+callback `canSendToWaitingTask(sender, recipient)`. Return `true` for every
+potential sender for that recipient. For example, in the two-task plan above,
+reuse the pair check from `authorizeMessage`. Keep `authorizeMessage` in place
+to authorize each send. Update the policy version when changing the policy
+and use the same policy when resuming the graph.
+
+With this callback, the scheduler counts queued and running peers, peers waiting
+for their own children, and peers waiting for messages with pending mail. When
+none qualify or the graph has exhausted `maxMessages`, a waiter can resume with
+an empty inbox. The scheduler rechecks after each wakeup and on recovery. If
+both peers wait with empty inboxes, the first to resume can reply to the other.
+The Application adapter tells the resumed agent to continue with available
+evidence and report the missing reply. This turn counts toward `maxTaskTurns`.
+Keep a deadline for blocked dependencies and other waits.
+
+There is no broadcast, external inbox injection, selective receive, message TTL
+or processing acknowledgement. Cancelling a sender leaves accepted messages intact.
 
 ## Transfer task control with handoff
 

@@ -58,6 +58,25 @@ interface DispatchHost {
   applyRecovery(taskId: string, result: TaskRecovery, allowNotStarted: boolean): Promise<void>;
 }
 
+function messageWaitReady({ state, policy }: DispatchHost, recipient: CoordinationTask): boolean {
+  if (pendingMessages(state, recipient.id).length) return true;
+  const eligible = policy.canSendToWaitingTask;
+  if (!eligible) return false;
+  if ((state.messages?.length ?? 0) >= (state.limits.maxMessages ?? 1024)) return true;
+  // A peer waiting for children or with mail of its own can still reply. Peers
+  // blocked on empty inboxes cannot. Recheck after each durable wake so the
+  // first task released from a mutual wait can reply to the others.
+  return !state.tasks.some((sender) => {
+    if (sender.id === recipient.id || sender.cancelRequested) return false;
+    if (sender.status === "running" || sender.status === "queued") return eligible(sender, recipient);
+    return (
+      sender.status === "waiting" &&
+      eligible(sender, recipient) &&
+      (!sender.waitForMessages || pendingMessages(state, sender.id).length > 0)
+    );
+  });
+}
+
 export class RuntimeDispatcher {
   constructor(private readonly host: DispatchHost) {}
 
@@ -109,7 +128,7 @@ export class RuntimeDispatcher {
       if (task.status !== "waiting") continue;
       const ready =
         task.waitForMessages === true
-          ? pendingMessages(host.state, task.id).length > 0
+          ? messageWaitReady(host, task)
           : task.waitFor?.every((id) => ["completed", "failed", "cancelled"].includes(taskById(host.state, id).status));
       if (!ready) continue;
       if ((task.turn ?? 0) + 1 >= (host.state.limits.maxTaskTurns ?? 16)) {

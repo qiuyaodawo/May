@@ -49,7 +49,7 @@ export function messagingTools(context: TaskExecutionContext, yielded: () => voi
       workspaceEffect: "read",
       permissionVersion: "coordination-messaging-v1",
       description:
-        "Yield after this full tool step and wake in a new turn with unread messages. Messages already included in this turn are not unread. Does not occupy an execution slot. Cannot be combined with delegate_tasks in the same turn. If no peer sends a message, the task remains waiting; there is no automatic timeout or completion.",
+        "Yield after this full tool step and wake in a new turn with unread messages. Messages already included in this turn are not unread. Does not occupy an execution slot. Cannot be combined with delegate_tasks in the same turn. By default the task waits indefinitely for a message. The host may resume it with an empty inbox if no peer can send a message.",
       inputSchema: { type: "object", additionalProperties: false, properties: {} },
       parse(value: unknown) {
         object(value, []);

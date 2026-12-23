@@ -28,6 +28,13 @@ unique IDs, dependency timing and parent wakeup; dynamic guidance supplies share
 workspace rules, role access and request limits. Child instructions include file
 assignments and the required final evidence and verification report.
 
+The default `adaptive` guidance covers working alone, parallel assignments,
+staging and budget tradeoffs. Set `guidance: "baseline"` to omit that advice.
+The built-in worker enables sibling messaging. Custom roles opt in with
+`messaging: true` on both sides. Within one graph, `canMessageSibling` checks
+parent IDs and role grants. `siblingInstructions` lists active peer IDs and
+roles. Waiting can wake without mail when no eligible peer can reply.
+
 Optional instruction callbacks let the host supply current child context:
 
 - `instructionsSource()` selects base instructions when each child Session opens;
@@ -40,7 +47,8 @@ Optional instruction callbacks let the host supply current child context:
   environment is generated.
 
 Child contributions are ordered as environment (`-80`), project rules (`-60`),
-tool guidance (`-40`), Skills (`0`), assignment (`20`) and context continuity (`60`).
+tool guidance (`-40`), Skills (`0`), assignment (`20`), optional sibling routing
+(`30`) and context continuity (`60`).
 Environment fields identify the child's role, parent task and Session origin.
 
 Each child retains its own Session, Run identity, permissions, Context, role

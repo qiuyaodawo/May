@@ -26,6 +26,8 @@ export interface SubagentConfiguration {
     // (undocumented)
     readonly defaultRole: string;
     // (undocumented)
+    readonly guidance?: "adaptive" | "baseline";
+    // (undocumented)
     readonly limits: SubagentLimits;
     readonly maxModelCalls: number;
     // (undocumented)
@@ -55,6 +57,7 @@ export interface SubagentRole {
     readonly delegateTo: readonly string[];
     // (undocumented)
     readonly instructions?: string;
+    readonly messaging?: boolean;
     // (undocumented)
     readonly model?: string;
     // (undocumented)
@@ -73,6 +76,8 @@ export interface SubagentSettings {
     readonly defaultRole?: string;
     // (undocumented)
     readonly enabled?: boolean;
+    // (undocumented)
+    readonly guidance?: "adaptive" | "baseline";
     // (undocumented)
     readonly limits?: Partial<SubagentLimits>;
     // (undocumented)

@@ -1,5 +1,42 @@
 import type { SubagentConfiguration, SubagentRole } from "./subagents.js";
 
+function collaborationStrategy(configuration: SubagentConfiguration): string {
+  if (configuration.guidance === "baseline") return "";
+  const { limits, maxModelCalls, maxTotalTokens } = configuration;
+  const tokens = maxTotalTokens === undefined ? "" : ` and ${maxTotalTokens} tokens`;
+  return `
+
+# Choosing how to collaborate
+
+Respect explicit instructions about delegation. Otherwise choose the simplest approach that can verify the result.
+- Work alone on small edits, sequential debugging or work that needs frequent exchanges about the same changing files.
+- Batch independent investigations or disjoint edits in one delegate_tasks call. Give each child a distinct question and avoid repeating exploration unless an independent check could catch a consequential error.
+- When one task needs another's result, review the prerequisite first and pass the verified facts into the next brief. Keep integration and conflicting decisions with the parent.
+- Weigh repeated context and tool costs against the expected gain. Reserve budget for verification and synthesis. Reassess after each batch and stop delegating when you can finish directly.
+
+Task concurrency limit is ${limits.maxConcurrent}. All agents share a request budget of ${maxModelCalls} model calls${tokens}.`;
+}
+
+function delegationGuidance(configuration?: SubagentConfiguration, targets?: readonly string[]): string {
+  if (configuration === undefined) return "";
+  const { limits } = configuration;
+  if (limits.maxDepth === 1 || limits.maxTasks === 1) {
+    return configuration.guidance === "baseline" ? "" : "\nWork alone. The request limits exclude child tasks.";
+  }
+  const strategy = collaborationStrategy(configuration);
+  if (limits.maxTasks < 3 || limits.maxTaskTurns < 2) return strategy;
+  const peers = configuration.roles
+    .filter((role) => role.messaging === true && (targets === undefined || targets.includes(role.name)))
+    .map((role) => role.name);
+  if (peers.length === 0) return strategy;
+  return `${strategy}
+
+# Messaging between children
+
+Active siblings can exchange messages at turn boundaries when both use eligible roles (${peers.join(", ")}).
+For a short exchange, assign both tasks in one batch. Include task IDs, who sends first and what to share in both briefs. Have the recipient use wait_for_messages if the expected message has not arrived. Avoid mutual waits. Stage tasks with hard dependencies in separate batches.`;
+}
+
 /** 主 Agent 可用委派工具时提供的协作指导。
  * @experimental
  */
@@ -14,7 +51,7 @@ export function delegationInstructions(configuration: SubagentConfiguration, ava
   const limits = configuration.limits;
   return `# Delegation context
 
-Each child runs in its own Session and receives only its task brief.
+Each child runs in its own Session and ${configuration.roles.some((role) => role.messaging === true) ? "starts from its task brief without your conversation history." : "receives only its task brief."}
 Children share the workspace and may read any workspace file. Assign file ownership explicitly.
 The edit and write tools enforce assigned paths, require a prior read of existing files, and reject changes to files modified since that read.
 The shell can modify any workspace file, so include its permitted file scope in the brief.
@@ -26,7 +63,7 @@ ${roles}
 
 Current limits:
 Delegation depth: ${limits.maxDepth} tasks, including the main agent at depth 1.
-Task count: ${limits.maxTasks} tasks per request.`;
+Task count: ${limits.maxTasks} tasks per request.${delegationGuidance(configuration)}`;
 }
 
 /** 基于宿主基础指令构造的单个子 Agent 系统指令。
@@ -35,11 +72,12 @@ Task count: ${limits.maxTasks} tasks per request.`;
 export function subagentInstructions(options: {
   readonly base: string;
   readonly role: SubagentRole;
+  readonly configuration?: SubagentConfiguration;
   readonly workspace: string;
   readonly maxDepthReached: boolean;
   readonly files?: readonly string[];
 }): string {
-  const { base, role, maxDepthReached, files } = options;
+  const { base, role, maxDepthReached, files, configuration } = options;
   return `${base}
 
 # Assigned task
@@ -67,6 +105,6 @@ ${
     ? "The request has reached its nesting limit; delegation is unavailable."
     : role.delegateTo.length === 0
       ? "This role has no authorized delegation targets."
-      : `Authorized roles: ${role.delegateTo.join(", ")}. Use delegate_tasks with a complete standalone brief.`
+      : `Authorized roles: ${role.delegateTo.join(", ")}. Use delegate_tasks with a complete standalone brief.${delegationGuidance(configuration, role.delegateTo)}`
 }`;
 }

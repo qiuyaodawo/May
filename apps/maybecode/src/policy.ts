@@ -230,10 +230,11 @@ function defaultCodingPermission(check: PermissionCheck): PermissionDecision {
       "get_goal",
       "update_goal",
       "delegate_tasks",
+      "send_message",
+      "wait_for_messages",
     ].includes(check.tool.name)
   ) {
-    // 委派是否被允许由宿主的角色授权决定：只有已注册且宿主授权的角色能被创建，
-    // 超出授权范围的委派会在工具执行时失败。显式提供 deny 的自定义策略依然有效。
+    // 协调宿主在执行时检查可委派角色和消息双方的授权。显式提供 deny 的自定义策略依然有效。
     return "allow";
   }
 

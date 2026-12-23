@@ -90,8 +90,12 @@ receipts are committed atomically; sender identity is host-stamped. An immutable
 inbox is reserved before each turn's dispatch. Sending does not interrupt a Run;
 an explicit message wait yields its slot and wakes on pending mail. Acceptance
 does not prove reading or successful processing. Defaults cap the entire graph at
-1,024 messages, with 16,384 UTF-8 bytes of text per message. Empty mailboxes may
-leave all tasks waiting; `wait()` returns this quiescent state, not success.
+1,024 messages, with 16,384 UTF-8 bytes of text per message. By default empty
+mailboxes can leave all tasks waiting even after `wait()` returns. Set
+`policy.canSendToWaitingTask(sender, recipient)` to identify potential senders
+and let a waiter resume with an empty inbox when none can reply or the message
+quota runs out. Each send still requires `authorizeMessage`. See the
+[peer messaging guide](../../docs/en/guides/coordination.md#peer-messages-and-task-mailboxes).
 
 Handoff transfers one logical task to a different agent, preserving its id, graph
 edges and ownership but creating fresh Session/dispatch identities. Only an

@@ -586,7 +586,9 @@ automatic approval rules, including persistent denials.
 - `runBudget`: per-Run duration, Step, model/tool-call, token, and estimated cost
   limits; see [Run budgets](../guides/run-budgets.md).
 - `subagents`: enabled by default; `false` or `{ "enabled": false }` disables it.
-  Fields include `roles` (`model`, `reasoningEffort`, `instructions`, `tools`,
+  `guidance` selects `adaptive` (default) or `baseline` delegation advice.
+  The built-in worker allows sibling messages. Custom roles must opt in on both sides.
+  Fields include `roles` (`model`, `reasoningEffort`, `instructions`, `tools`, `messaging`,
   `delegateTo`, `runBudget`), `defaultRole`, `limits` (`maxConcurrent`, `maxTasks`,
   `maxDepth`, `maxTaskTurns`, `maxDurationMs`, `maxInputBytes`, `maxOutputBytes`),
   child `runBudget`, and request limits `maxModelCalls`, `maxTotalTokens`,

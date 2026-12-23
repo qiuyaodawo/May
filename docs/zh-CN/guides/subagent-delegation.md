@@ -6,6 +6,11 @@
 控制器默认启用委派。模型在活动 Run 中
 可以调用 `delegate_tasks`，按照用户提示委派，也可以自行选择委派。
 
+默认的 `guidance: "adaptive"` 提醒模型自行处理小任务或紧密关联的工作，批量委派
+独立任务，检查前置结果后再安排有依赖的工作，并为验证预留额度。模型自主决定
+如何分工，不会直接切换 CLI 团队预设。设置 `guidance: "baseline"` 可移除这段
+策略建议，保留已配置的工具和使用说明。
+
 本指南要求已有[MaybeCode Session 配置](maybecode.md)，介绍请求行为、角色、
 文件分工、预算和恢复。可复用实现位于 `@sortedyuan/coordination/delegation`，MaybeCode
 将该插件与 `@sortedyuan/coordination` 提供的 `delegate_tasks` 工具组合。
@@ -61,13 +66,16 @@ Goal 的 Run 与 steering 的 Run 同样是一次请求，因此宿主启动的�
   "apps": {
     "maybecode": {
       "subagents": {
+        "guidance": "adaptive",
         "roles": {
           "worker": {
+            "messaging": true,
             "instructions": "只检查并修改被分配的文件。",
             "tools": ["read", "shell", "edit", "write"],
             "delegateTo": ["worker"],
           },
           "reviewer": {
+            "messaging": true,
             "model": "deepseek-v4-flash",
             "reasoningEffort": "high",
             "tools": ["read"],
@@ -105,10 +113,27 @@ Goal 的 Run 与 steering 的 Run 同样是一次请求，因此宿主启动的�
 子 Run 默认截止时间为 5 分钟。默认省略 `maxTotalTokens`，需要限制请求 token
 额度时显式设置该字段。
 
+## 在同级任务间交换证据
+
+内置 `worker` 默认开启通信。配置 `roles` 会替换内置角色列表，包括名为 `worker`
+的自定义角色在内，每个角色都需显式设置 `messaging: true` 才能通信。收发双方
+必须有同一个父任务，且双方角色均已开启通信。宿主在派发时列出可通信的任务 ID
+和角色。父任务仍通过委派机制接收最终报告。
+
+例如，请父任务一次分派 `producer` 和 `consumer`，让 `producer` 用 `send_message`
+把实际观察到的接口类型发给 `consumer`。如果 `consumer` 完成自己的调查后仍缺少
+类型信息，让它调用 `wait_for_messages`。检查两份报告是否给出了实际接口的证据。
+
+消息属于不可信数据。发送只记录消息，不打断正在执行的 Run，也不会重新启动
+已结束的任务。等待会释放并发名额并消耗一个新轮次。下一轮收到待收消息，若没有
+符合条件的同伴能回复，也可空邮箱唤醒。此时应说明证据缺口并继续执行。避免相互
+等待，将委派和消息等待放在不同轮次。严格依赖前置结果时，先完成前置任务再安排
+后续工作。详见[任务邮箱](coordination.md)。
+
 ## 提示词、任务说明与文件分工
 
-每个子任务说明必须自成一体：目标、约束、期望的证据与报告格式。子任务只收到这份
-说明，父任务的对话历史保持独立，报告作为数据传递。子任务的 `files` 声明
+每个子任务说明必须自成一体，列出目标、约束、期望的证据与报告格式。子任务从
+这份说明开始执行，看不到父任务的对话历史。父任务把报告视为数据。子任务的 `files` 声明
 它可以修改的工作区相对文件：
 
 - 子任务可以读取工作区内的任何文件；

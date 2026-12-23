@@ -40,6 +40,9 @@ import type { UserMessage } from '@sortedyuan/may/core';
 import type { WorkspaceFileFeedback } from '@sortedyuan/coding-tools';
 import { WorkspaceFileGuard } from '@sortedyuan/coding-tools';
 
+// @public
+export function canMessageSibling(configuration: SubagentConfiguration, sender: CoordinationTask, recipient: CoordinationTask): boolean;
+
 // @public (undocumented)
 export function createDelegationPlugin(options: DelegationPluginOptions): PluginDefinition<unknown>;
 
@@ -294,6 +297,9 @@ export class SharedWorkspaceFileGuard {
 }
 
 // @public
+export function siblingInstructions(configuration: SubagentConfiguration, task: CoordinationTask, tasks: readonly CoordinationTask[]): string;
+
+// @public
 export const SUBAGENT_DEFAULT_MAX_STEPS = 24;
 
 // @public (undocumented)
@@ -308,6 +314,8 @@ export interface SubagentBudgetLimits extends SharedBudgetLimits {
 export interface SubagentConfiguration {
     // (undocumented)
     readonly defaultRole: string;
+    // (undocumented)
+    readonly guidance?: "adaptive" | "baseline";
     // (undocumented)
     readonly limits: SubagentLimits;
     readonly maxModelCalls: number;
@@ -363,6 +371,8 @@ export class SubagentHost {
     ownedSessions(): readonly string[];
     // @internal
     policy(): {
+        authorizeMessage: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
+        canSendToWaitingTask: (sender: CoordinationTask, recipient: CoordinationTask) => boolean;
         version: string;
         authorize: (task: {
             agent: string;
@@ -468,6 +478,7 @@ export interface SubagentHostOptions extends DelegationHostBehavior {
 export function subagentInstructions(options: {
     readonly base: string;
     readonly role: SubagentRole;
+    readonly configuration?: SubagentConfiguration;
     readonly workspace: string;
     readonly maxDepthReached: boolean;
     readonly files?: readonly string[];
@@ -522,6 +533,7 @@ export interface SubagentRole {
     readonly delegateTo: readonly string[];
     // (undocumented)
     readonly instructions?: string;
+    readonly messaging?: boolean;
     // (undocumented)
     readonly model?: string;
     // (undocumented)
@@ -540,6 +552,8 @@ export interface SubagentSettings {
     readonly defaultRole?: string;
     // (undocumented)
     readonly enabled?: boolean;
+    // (undocumented)
+    readonly guidance?: "adaptive" | "baseline";
     // (undocumented)
     readonly limits?: Partial<SubagentLimits>;
     // (undocumented)

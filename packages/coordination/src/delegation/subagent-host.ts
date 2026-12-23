@@ -39,6 +39,7 @@ import type {
   DelegationToolRecords,
 } from "./delegation.js";
 import { delegationInstructions } from "./subagent-instructions.js";
+import { canMessageSibling } from "./subagent-messaging.js";
 import { SharedWorkspaceFileGuard } from "./subagent-files.js";
 import type { SubagentRequestLedger } from "./subagent-budget.js";
 import type { SubagentRole } from "./subagents.js";
@@ -382,7 +383,11 @@ export class SubagentHost {
   /** @internal 宿主对任务创建与委派的授权。 */
   policy() {
     const configuration = this.options.configuration;
+    const sibling = (sender: CoordinationTask, recipient: CoordinationTask) =>
+      canMessageSibling(configuration, sender, recipient);
     return {
+      authorizeMessage: sibling,
+      canSendToWaitingTask: sibling,
       version: this.options.version ?? SUBAGENT_VERSION,
       authorize: (task: { agent: string }) =>
         task.agent === MAIN_AGENT || configuration.roles.some((role) => role.name === task.agent),

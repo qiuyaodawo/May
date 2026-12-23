@@ -260,6 +260,12 @@ export interface CoordinationPolicy {
     message: Readonly<TaskMessageSpec>,
     coordinationId: string,
   ): boolean | Promise<boolean>;
+  /**
+   * Opt into an empty-inbox wakeup when no potential sender remains.
+   * Identify eligible peers without granting permission to send. Actual
+   * messages still require authorizeMessage. Omit to wait for mail only.
+   */
+  canSendToWaitingTask?(sender: Readonly<CoordinationTask>, recipient: Readonly<CoordinationTask>): boolean;
   authorizeSteering?(
     parent: Readonly<CoordinationTask>,
     child: Readonly<CoordinationTask>,

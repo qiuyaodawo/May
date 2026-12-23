@@ -57,6 +57,11 @@ CLI. Data from that suite describes command execution, without measuring model
 task-solving ability. Real Agent evaluation uses the Application or Coordination
 adapter with the host's configured model and permission policy.
 
+The [five-arm collaboration experiment](../../../apps/eval/examples/README.md)
+compares a single Agent with four combinations of delegation guidance and
+sibling messaging. Run its offline tests first. The live suite uses the configured
+model and incurs provider usage.
+
 Library hosts can run registered experiments with the following function. Its
 inputs are an `EvalExperiment`, the matching `EvalRegistry`, a host-controlled
 store directory and a cancellation signal:

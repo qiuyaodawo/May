@@ -165,6 +165,7 @@ export interface CoordinationPolicy {
     authorizeRetry?(task: Readonly<CoordinationTask>, finding: string, coordinationId: string): boolean | Promise<boolean>;
     // (undocumented)
     authorizeSteering?(parent: Readonly<CoordinationTask>, child: Readonly<CoordinationTask>, input: string, coordinationId: string): boolean | Promise<boolean>;
+    canSendToWaitingTask?(sender: Readonly<CoordinationTask>, recipient: Readonly<CoordinationTask>): boolean;
     readonly version: string;
 }
 
