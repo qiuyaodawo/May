@@ -173,6 +173,7 @@ test(
     await mkdir(workspaceDir, { recursive: true });
     await writeStubMayConfig(configPath);
 
+    const userDataDir = join(root, "electron-user-data");
     const launchEnv = {
       ...process.env,
       MAYBECODE_DESKTOP_DATA_DIR: dataDir,
@@ -182,7 +183,7 @@ test(
     delete launchEnv.ELECTRON_RUN_AS_NODE;
 
     // --- Launch #1 ---
-    const app1 = await electron.launch({ args: [ENTRY_POINT], env: launchEnv });
+    const app1 = await electron.launch({ args: [`--user-data-dir=${userDataDir}`, ENTRY_POINT], env: launchEnv });
     t.after(async () => {
       await app1.close().catch(() => undefined);
     });
@@ -197,6 +198,31 @@ test(
     await page1.waitForSelector(".desktop-empty-title");
     assert.equal(await page1.locator(".desktop-empty-title").textContent(), "MaybeCode Desktop");
     await page1.screenshot({ path: join(VISUAL_DIR, "05-electron-empty-onboarding.png") });
+
+    if (process.platform !== "darwin") {
+      await page1.waitForSelector(".desktop-window-controls");
+      const frameDelta = await app1.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        if (!win) return -1;
+        return win.getBounds().height - win.getContentBounds().height;
+      });
+      assert.ok(frameDelta <= 2, `Expected frameless window without native title bar, got height delta=${frameDelta}`);
+
+      const maxBtn = page1.locator(".desktop-win-maximize");
+      assert.equal(await maxBtn.getAttribute("aria-label"), "最大化窗口");
+      await maxBtn.click();
+      await until(t, async () => (await maxBtn.getAttribute("aria-label")) === "还原窗口");
+      assert.equal(
+        await app1.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized() ?? false),
+        true,
+      );
+      await maxBtn.click();
+      await until(t, async () => (await maxBtn.getAttribute("aria-label")) === "最大化窗口");
+      assert.equal(
+        await app1.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized() ?? false),
+        false,
+      );
+    }
 
     const securityCheck = await page1.evaluate(() => ({
       hasBridge: typeof window.maybecodeDesktop === "object" && window.maybecodeDesktop !== null,
@@ -250,7 +276,7 @@ test(
     await app1.close();
 
     // --- Launch #2 (brand-new process & brand-new random loopback port!) ---
-    const app2 = await electron.launch({ args: [ENTRY_POINT], env: launchEnv });
+    const app2 = await electron.launch({ args: [`--user-data-dir=${userDataDir}`, ENTRY_POINT], env: launchEnv });
     t.after(async () => {
       await app2.close().catch(() => undefined);
     });
@@ -278,6 +304,7 @@ test(
       "Theme identifier must survive full Electron restart across port change",
     );
     assert.equal(restored.sidebarWidth, "280px", "Sidebar width must survive full Electron restart across port change");
+    await page2.screenshot({ path: join(VISUAL_DIR, "07-electron-workbench-dark.png") });
     assert.deepEqual(errors2, [], `Launch #2 errors: ${errors2.join("; ")}`);
 
     await app2.close();

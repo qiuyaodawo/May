@@ -1,0 +1,176 @@
+@charset "UTF-8";
+@layer tokens, base, workbench, host, overrides;
+
+@layer host {
+  :root {
+    --window-controls-w: 126px;
+  }
+
+  /* Seamless draggable regions across desktop header bands (Windows, Linux, macOS) */
+  .desktop-titlebar-drag {
+    display: none;
+  }
+
+  html[data-custom-window-controls="true"] .desktop-titlebar-drag,
+  html[data-platform="darwin"] .desktop-titlebar-drag {
+    display: block;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--topbar-h);
+    -webkit-app-region: drag;
+  }
+
+  html[data-custom-window-controls="true"] .desktop-titlebar-drag {
+    right: var(--window-controls-w);
+  }
+
+  html[data-custom-window-controls="true"] .topbar,
+  html[data-custom-window-controls="true"] .sidebar > .brand,
+  html[data-custom-window-controls="true"] .desktop-fallback-sidebar > .brand,
+  html[data-custom-window-controls="true"] .details-header,
+  html[data-custom-window-controls="true"] .attached-banner,
+  html[data-platform="darwin"] .topbar,
+  html[data-platform="darwin"] .details-header,
+  html[data-platform="darwin"] .attached-banner {
+    -webkit-app-region: drag;
+  }
+
+  html[data-custom-window-controls="true"]
+    :is(.topbar, .sidebar > .brand, .desktop-fallback-sidebar > .brand, .details-header, .attached-banner)
+    :is(button, a, input, select, textarea, [role="button"], [role="menuitem"], .status-badges),
+  html[data-platform="darwin"]
+    :is(.topbar, .details-header, .attached-banner)
+    :is(button, a, input, select, textarea, [role="button"], [role="menuitem"], .status-badges),
+  html[data-custom-window-controls="true"] .resize-handle,
+  html[data-platform="darwin"] .resize-handle {
+    -webkit-app-region: no-drag;
+  }
+
+  /* Integrated custom window controls flush to top-right corner */
+  .desktop-window-controls {
+    position: fixed;
+    top: 0;
+    right: 0;
+    height: var(--topbar-h);
+    width: var(--window-controls-w);
+    z-index: calc(var(--z-overlay) + 1);
+    display: flex;
+    align-items: stretch;
+    -webkit-app-region: no-drag;
+  }
+
+  .desktop-window-controls[hidden] {
+    display: none;
+  }
+
+  .desktop-window-controls::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: var(--line);
+    pointer-events: none;
+  }
+
+  #desktop-root:has(.desktop-state-overlay:not([hidden])) .desktop-window-controls::before {
+    display: none;
+  }
+
+  .desktop-win-btn {
+    position: relative;
+    flex: 1 1 0;
+    height: 100%;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink-secondary);
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease,
+      opacity 120ms ease;
+    -webkit-app-region: no-drag;
+  }
+
+  .desktop-win-btn svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  html[data-window-focused="false"] .desktop-win-btn {
+    color: var(--muted);
+    opacity: 0.72;
+  }
+
+  .desktop-win-btn:hover {
+    background: var(--hover);
+    color: var(--ink);
+    opacity: 1;
+  }
+
+  .desktop-win-btn:active {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .desktop-win-close:hover {
+    background: var(--danger);
+    color: var(--danger-fg);
+    opacity: 1;
+  }
+
+  .desktop-win-close:active {
+    background: var(--danger);
+    color: var(--danger-fg);
+    opacity: 0.88;
+  }
+
+  .desktop-win-btn:focus-visible {
+    outline: 1px solid var(--line-strong);
+    outline-offset: -2px;
+  }
+
+  /* Reserve top-right space so app actions never sit beneath window controls */
+  html[data-custom-window-controls="true"]:not([data-window-fullscreen="true"]) .workbench:not(.details-open) .topbar {
+    padding-right: calc(var(--window-controls-w) + 12px);
+  }
+
+  html[data-custom-window-controls="true"]:not([data-window-fullscreen="true"])
+    .workbench.details-open
+    .details-header {
+    padding-right: calc(var(--window-controls-w) - 4px);
+  }
+
+  html[data-custom-window-controls="true"]:not([data-window-fullscreen="true"]) .attached-banner:not([hidden]) {
+    min-height: var(--topbar-h);
+    padding-right: calc(var(--window-controls-w) + 12px);
+  }
+
+  html[data-custom-window-controls="true"]:not([data-window-fullscreen="true"])
+    .desktop-stage:has(.attached-banner:not([hidden]))
+    .topbar {
+    padding-right: 16px;
+  }
+
+  @media (min-width: 1101px) {
+    html[data-custom-window-controls="true"]:not([data-window-fullscreen="true"])
+      .desktop-stage:has(.attached-banner:not([hidden]))
+      .details-header {
+      padding-right: 0;
+    }
+  }
+
+  html[data-custom-window-controls="true"] .desktop-state-overlay,
+  html[data-platform="darwin"] .desktop-state-overlay {
+    padding-top: calc(var(--topbar-h) + 20px);
+    overflow-y: auto;
+  }
+}

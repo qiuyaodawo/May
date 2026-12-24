@@ -30,6 +30,11 @@ const api = {
   getConfigStatus: () => ipcRenderer.invoke("desktop:config:status"),
   saveInitialConfig: (input) => ipcRenderer.invoke("desktop:config:saveInitial", input),
   windowAction: (action) => ipcRenderer.invoke("desktop:window:action", action),
+  onWindowStateChange: (listener) => {
+    const handler = (_event, state) => listener(state);
+    ipcRenderer.on("desktop:window-state", handler);
+    return () => ipcRenderer.removeListener("desktop:window-state", handler);
+  },
   onRuntimeChange: (listener) => {
     const handler = (_event, states) => listener(states);
     ipcRenderer.on("desktop:runtime-change", handler);

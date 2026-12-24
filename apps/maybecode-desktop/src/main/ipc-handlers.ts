@@ -109,6 +109,7 @@ export function registerDesktopIpcHandlers(ctx: DesktopIpcContext): void {
     sessionToken: ctx.sessionToken,
     platform: process.platform,
     uiState: ctx.registry.getUiState(),
+    windowState: ctx.windowManager.getWindowState(),
   }));
 
   handle("desktop:workspaces:list", () => combinedWorkspaces(ctx));

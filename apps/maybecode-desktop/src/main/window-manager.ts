@@ -1,13 +1,14 @@
 import { BrowserWindow, Menu, Tray, app, nativeImage, nativeTheme, screen, shell } from "electron";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DesktopWindowBounds } from "../shared/types.js";
+import type { DesktopWindowBounds, DesktopWindowState } from "../shared/types.js";
 import { createTrayIconPng } from "./tray-icon.js";
 import type { WorkspaceRegistry } from "./workspace-registry.js";
 
 export interface DesktopWindowManager {
   createOrFocus(): BrowserWindow;
   getWindow(): BrowserWindow | null;
+  getWindowState(): DesktopWindowState;
   focusWorkspace(workspaceId: string): void;
   broadcastRuntimeStates(states: unknown): void;
   markQuitting(): void;
@@ -79,6 +80,22 @@ function createTrayIcon(): Electron.NativeImage {
     image.setTemplateImage(true);
   }
   return image;
+}
+
+function readWindowState(win: BrowserWindow | null): DesktopWindowState {
+  if (!win || win.isDestroyed()) {
+    return { maximized: false, focused: false, fullScreen: false };
+  }
+  return {
+    maximized: win.isMaximized(),
+    focused: win.isFocused(),
+    fullScreen: win.isFullScreen(),
+  };
+}
+
+function broadcastWindowState(win: BrowserWindow): void {
+  if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+  win.webContents.send("desktop:window-state", readWindowState(win));
 }
 
 export function createDesktopWindowManager(options: {
@@ -157,6 +174,7 @@ export function createDesktopWindowManager(options: {
       }
 
       const bounds = clampBoundsToScreen(options.registry.getWindowBounds());
+      const isDarwin = process.platform === "darwin";
       const win = new BrowserWindow({
         width: bounds.width,
         height: bounds.height,
@@ -166,8 +184,10 @@ export function createDesktopWindowManager(options: {
         show: false,
         autoHideMenuBar: true,
         title: "MaybeCode",
-        backgroundColor: nativeTheme.shouldUseDarkColors ? "#101218" : "#f6f7fa",
-        ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const } : {}),
+        backgroundColor: nativeTheme.shouldUseDarkColors ? "#1b1b1e" : "#ffffff",
+        ...(isDarwin
+          ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 15 } }
+          : { frame: false, titleBarStyle: "hidden" as const, roundedCorners: true }),
         webPreferences: {
           preload: preloadPath,
           contextIsolation: true,
@@ -205,8 +225,19 @@ export function createDesktopWindowManager(options: {
 
       win.on("resize", () => scheduleBoundsSave(win));
       win.on("move", () => scheduleBoundsSave(win));
-      win.on("maximize", () => scheduleBoundsSave(win));
-      win.on("unmaximize", () => scheduleBoundsSave(win));
+      win.on("maximize", () => {
+        scheduleBoundsSave(win);
+        broadcastWindowState(win);
+      });
+      win.on("unmaximize", () => {
+        scheduleBoundsSave(win);
+        broadcastWindowState(win);
+      });
+      win.on("enter-full-screen", () => broadcastWindowState(win));
+      win.on("leave-full-screen", () => broadcastWindowState(win));
+      win.on("focus", () => broadcastWindowState(win));
+      win.on("blur", () => broadcastWindowState(win));
+      win.webContents.on("did-finish-load", () => broadcastWindowState(win));
 
       win.on("close", (event) => {
         if (!win.isMinimized()) {
@@ -234,6 +265,10 @@ export function createDesktopWindowManager(options: {
 
     getWindow() {
       return mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    },
+
+    getWindowState() {
+      return readWindowState(mainWindow);
     },
 
     focusWorkspace(workspaceId: string) {

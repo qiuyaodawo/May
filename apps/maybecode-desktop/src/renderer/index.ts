@@ -9,6 +9,7 @@ import { btn, el } from "./dom.js";
 import { createDropFilesController } from "./drop-files.js";
 import { extensions } from "./extensions.js";
 import { createOnboardingView } from "./onboarding-dialog.js";
+import { createWindowControls } from "./window-controls.js";
 import { createWorkspaceSwitcher } from "./workspace-switcher.js";
 
 async function startDesktopApp(): Promise<void> {
@@ -27,6 +28,7 @@ async function startDesktopApp(): Promise<void> {
   const uiStorage = createDesktopUiStorage(bridge, bootstrap.uiState ?? {});
   applySavedThemeEarly(uiStorage);
   document.documentElement.dataset.platform = bootstrap.platform;
+  const windowControls = createWindowControls(bridge, bootstrap.platform, bootstrap.windowState);
 
   const appController = new AbortController();
   let workspaces: readonly DesktopWorkspaceEntry[] = [];
@@ -65,6 +67,7 @@ async function startDesktopApp(): Promise<void> {
   const workbenchHost = el("div", "workbench-host");
   const stateOverlay = el("div", "desktop-state-overlay");
   stateOverlay.hidden = true;
+  stateOverlay.append(windowControls.dragStrip);
 
   const dropFiles = createDropFilesController(bridge);
 
@@ -96,6 +99,7 @@ async function startDesktopApp(): Promise<void> {
     dockSwitcherToFallback(false);
     stateOverlay.hidden = false;
     stateOverlay.replaceChildren(
+      windowControls.dragStrip,
       createEmptyStateCard({
         onAddWorkspace: () => {
           handleAddWorkspace().catch(() => undefined);
@@ -110,6 +114,7 @@ async function startDesktopApp(): Promise<void> {
     fallbackStatus.textContent = kind === "starting" ? "正在启动宿主…" : "宿主未连接";
     stateOverlay.hidden = false;
     stateOverlay.replaceChildren(
+      windowControls.dragStrip,
       createHostStateCard({
         workspace,
         kind,
@@ -316,7 +321,8 @@ async function startDesktopApp(): Promise<void> {
 
   stage.append(attachedBanner, workbenchHost, stateOverlay, dropFiles.overlay);
   shell.append(fallbackSidebar, stage);
-  root.replaceChildren(shell);
+  if (windowControls.root) root.replaceChildren(shell, windowControls.root);
+  else root.replaceChildren(shell);
 
   bridge.onRuntimeChange((states) => {
     runtimeMap.clear();
@@ -350,6 +356,7 @@ async function startDesktopApp(): Promise<void> {
     "beforeunload",
     () => {
       appController.abort();
+      windowControls.dispose();
       switcher.dispose();
       dropFiles.dispose();
     },
@@ -374,6 +381,7 @@ async function startDesktopApp(): Promise<void> {
     dockSwitcherToFallback(workspaces.length > 0);
     stateOverlay.hidden = false;
     stateOverlay.replaceChildren(
+      windowControls.dragStrip,
       createOnboardingView(bridge, {
         configPath: configStatus.configPath,
         onSaved: () => {

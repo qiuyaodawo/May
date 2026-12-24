@@ -50,10 +50,17 @@ export interface DroppedFileEntry {
   readonly isDirectory: boolean;
 }
 
+export interface DesktopWindowState {
+  readonly maximized: boolean;
+  readonly focused: boolean;
+  readonly fullScreen: boolean;
+}
+
 export interface DesktopSessionBootstrap {
   readonly sessionToken: string;
   readonly platform: string;
   readonly uiState: Readonly<Record<string, string>>;
+  readonly windowState?: DesktopWindowState;
 }
 
 export interface DesktopConfigStatus {
@@ -102,6 +109,7 @@ export interface DesktopBridgeApi {
   getConfigStatus?(): Promise<DesktopConfigStatus>;
   saveInitialConfig?(input: DesktopOnboardingConfigInput): Promise<DesktopConfigStatus>;
   windowAction(action: "minimize" | "maximize" | "close"): Promise<void>;
+  onWindowStateChange?(listener: (state: DesktopWindowState) => void): () => void;
   onRuntimeChange(listener: (states: readonly WorkspaceRuntimeSummary[]) => void): () => void;
   onFocusWorkspace(listener: (workspaceId: string) => void): () => void;
   getPathForFile(file: File): string;
