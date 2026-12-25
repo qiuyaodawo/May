@@ -20,12 +20,12 @@
     max-width: 760px;
     width: 100%;
     margin: 0 auto;
-    padding: 20px 28px 10px;
+    padding: 12px 28px 18px;
   }
   .welcome-heading {
     font-size: 18px;
     font-weight: 600;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
     line-height: 1.35;
     color: var(--ink);
   }
@@ -33,32 +33,35 @@
     font-size: 13px;
     color: var(--muted);
     line-height: 1.5;
-    margin-top: 6px;
+    margin-top: 4px;
   }
   .suggestions {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin-top: 12px;
+    margin-top: 14px;
   }
   .suggestions:empty {
     display: none;
   }
   .suggestion {
-    border: 0;
-    border-radius: var(--radius-sm);
-    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 6px 11px;
     text-align: left;
     font-size: 13px;
+    line-height: 1.4;
     color: var(--ink-secondary);
-    background: var(--surface);
+    background: var(--card);
     max-width: 100%;
     transition:
       background-color 120ms ease,
+      border-color 120ms ease,
       color 120ms ease;
   }
   .suggestion:hover {
-    background: var(--hover);
+    background: var(--surface);
+    border-color: var(--line-strong);
     color: var(--ink);
   }
 

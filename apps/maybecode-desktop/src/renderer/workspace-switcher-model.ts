@@ -4,7 +4,7 @@ export interface WorkspaceSwitcherCallbacks {
   readonly onSelect: (workspaceId: string) => void;
   readonly onAddWorkspace: () => void;
   readonly onOpenAttach: () => void;
-  readonly onOpenSettings: (focusWorkspaceId?: string) => void;
+  readonly onOpenSettings: (focusWorkspaceId?: string, initialTab?: "general" | "hosts") => void;
   readonly onOpenInFolder: (workspace: DesktopWorkspaceEntry) => void;
   readonly onTogglePin: (workspaceId: string) => void;
   readonly onRestartHost: (workspaceId: string) => void;

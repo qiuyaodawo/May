@@ -126,7 +126,7 @@ async function startDesktopApp(): Promise<void> {
         onRetryStart: (id) => {
           selectWorkspace(id).catch(() => undefined);
         },
-        onOpenSettings: (id) => openSettings(id),
+        onOpenSettings: (id) => openSettings(id, "hosts"),
         onOpenInFolder: (id) => {
           bridge.openInFolder(id).catch(() => undefined);
         },
@@ -262,11 +262,12 @@ async function startDesktopApp(): Promise<void> {
     });
   };
 
-  const openSettings = (focusWorkspaceId?: string) => {
+  const openSettings = (focusWorkspaceId?: string, initialTab?: "general" | "hosts") => {
     openSettingsDialog(bridge, {
       workspaces,
       runtimes: runtimeMap,
       ...(focusWorkspaceId !== undefined ? { focusWorkspaceId } : {}),
+      ...(initialTab !== undefined ? { initialTab } : {}),
       onHostChanged: (restartedWorkspaceId) => {
         syncData()
           .then(() => {

@@ -38,7 +38,7 @@ export function createWorkspaceContextMenu(options: {
   if (workspace.kind === "managed") {
     addItem("在文件夹中打开", () => callbacks.onOpenInFolder(workspace));
     addItem(workspace.pinned ? "取消置顶" : "置顶工作区", () => callbacks.onTogglePin(workspace.id));
-    addItem("查看宿主日志", () => callbacks.onOpenSettings(workspace.id));
+    addItem("查看宿主日志", () => callbacks.onOpenSettings(workspace.id, "hosts"));
     addItem("重启本地宿主", () => callbacks.onRestartHost(workspace.id));
     if (runtime?.status === "running" || runtime?.status === "starting") {
       addItem("停止本地宿主", () => callbacks.onStopHost(workspace.id));

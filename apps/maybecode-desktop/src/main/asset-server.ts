@@ -86,8 +86,10 @@ export async function startDesktopAssetServer(options: DesktopAssetServerOptions
   const baseAssets = new Map(await webUiAssets("MaybeCode", "session", { brand: { name: "MaybeCode" } }));
 
   const desktopCss = await readFile(resolve(rendererAssets, "desktop.css"), "utf8");
+  const surfacesCss = await readFile(resolve(rendererAssets, "desktop-surfaces.css"), "utf8");
   const titlebarCss = await readFile(resolve(rendererAssets, "desktop-titlebar.css"), "utf8");
   baseAssets.set("/desktop.css", { type: "text/css; charset=utf-8", body: desktopCss });
+  baseAssets.set("/desktop-surfaces.css", { type: "text/css; charset=utf-8", body: surfacesCss });
   baseAssets.set("/desktop-titlebar.css", { type: "text/css; charset=utf-8", body: titlebarCss });
 
   await collectStaticBundles(rendererBrowserDist, baseAssets);
@@ -104,6 +106,7 @@ export async function startDesktopAssetServer(options: DesktopAssetServerOptions
       "<title>MaybeCode</title>",
       '<link rel="stylesheet" href="/app.css">',
       '<link rel="stylesheet" href="/desktop.css">',
+      '<link rel="stylesheet" href="/desktop-surfaces.css">',
       '<link rel="stylesheet" href="/desktop-titlebar.css">',
       '<script type="module" src="/desktop/index.js"></script>',
       "</head>",

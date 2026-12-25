@@ -384,8 +384,10 @@ test(
     // Open Settings & Host Logs dialog via Ctrl+,
     await page.keyboard.press("Control+,");
     await page.waitForSelector(".desktop-settings-dialog[open]");
-    await until(t, async () => ((await page.locator(".host-logs").textContent()) ?? "").includes("[ready]"));
     await page.screenshot({ path: join(VISUAL_DIR, "03-desktop-settings.png") });
+    await page.click('.desktop-settings-dialog button[data-settings-tab="hosts"]');
+    await until(t, async () => ((await page.locator(".host-logs").textContent()) ?? "").includes("[ready]"));
+    await page.screenshot({ path: join(VISUAL_DIR, "09-desktop-settings-hosts.png") });
     await page.click('.desktop-settings-dialog button:has-text("关闭")');
 
     // Open Attach /web dialog via rail button

@@ -1,5 +1,5 @@
 import type { UiAction, UiClient, UiClientState, UiPanel } from "@sortedyuan/ui-client";
-import { button, detailPanel, element, extensionContent, type WebUiExtensions } from "./components.js";
+import { button, detailPanel, element, extensionContent, icon, type WebUiExtensions } from "./components.js";
 import type { WebUiI18n } from "./i18n.js";
 import { createModalDialog } from "./primitives/index.js";
 import { shallowEqualArray, shallowEqualRecord, type Store } from "./store.js";
@@ -12,6 +12,7 @@ export interface DetailsDrawerOptions {
   readonly i18n: WebUiI18n;
   readonly extensions?: WebUiExtensions;
   readonly getTitle: () => string;
+  readonly titleElement?: HTMLElement;
   readonly headerAction?: HTMLElement;
   readonly hideDetails: () => void;
   readonly act: (command: string, args?: Record<string, string>) => void;
@@ -89,6 +90,7 @@ export function mountWorkspaceDetails(options: DetailsDrawerOptions): void {
     i18n,
     extensions,
     getTitle,
+    titleElement,
     headerAction,
     hideDetails,
     act,
@@ -124,6 +126,18 @@ export function mountWorkspaceDetails(options: DetailsDrawerOptions): void {
     input.focus();
   };
 
+  if (titleElement) {
+    titleElement.addEventListener(
+      "dblclick",
+      () => {
+        if (store.get().snapshot?.commands.includes("session.rename")) {
+          openRenameDialog();
+        }
+      },
+      { signal },
+    );
+  }
+
   store.select<DetailsSlice>(
     (state) => ({
       panels: state.snapshot?.panels,
@@ -134,11 +148,19 @@ export function mountWorkspaceDetails(options: DetailsDrawerOptions): void {
     (slice) => {
       const state = store.get();
       const has = (name: string) => slice.commands?.includes(name) ?? false;
+      if (titleElement) {
+        if (has("session.rename")) titleElement.title = i18n.t("details.renameSession");
+        else titleElement.removeAttribute("title");
+      }
       container.replaceChildren();
       const detailsHeader = element("div", "details-header");
       const headerActions = element("div", "details-header-actions");
       if (headerAction) headerActions.append(headerAction);
-      headerActions.append(button(i18n.t("details.close"), hideDetails, "text-button"));
+      const closeBtn = button("", hideDetails, "icon-button");
+      closeBtn.setAttribute("aria-label", i18n.t("details.close"));
+      closeBtn.title = i18n.t("details.close");
+      closeBtn.append(icon("close"), element("span", "sr-only", i18n.t("details.close")));
+      headerActions.append(closeBtn);
       detailsHeader.append(element("h2", "", i18n.t("details.title")), headerActions);
       container.append(detailsHeader);
 
@@ -176,7 +198,7 @@ export function mountWorkspaceDetails(options: DetailsDrawerOptions): void {
       if (has("session.rename")) {
         actions.append(button(i18n.t("details.renameSession"), openRenameDialog));
       }
-      container.append(actions);
+      if (actions.childElementCount > 0) container.append(actions);
       if (slice.notice) container.append(element("p", "detail-note", slice.notice));
     },
     { equals: sameDetailsSlice, signal, immediate: true },

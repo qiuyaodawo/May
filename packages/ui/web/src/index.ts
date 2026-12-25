@@ -353,6 +353,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
     i18n,
     ...(options.extensions ? { extensions: options.extensions } : {}),
     getTitle: () => shellView.title.textContent ?? "",
+    titleElement: shellView.title,
     headerAction: sessionExport.root,
     hideDetails: () => shellView.hideDetails(),
     act,

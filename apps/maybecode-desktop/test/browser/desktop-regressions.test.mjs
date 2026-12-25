@@ -160,6 +160,7 @@ test(
     // 1. UI-8: Open Settings dialog and stop the active managed host -> dialog row updates live AND main workbench unmounts to error overlay
     await page.keyboard.press("Control+,");
     await page.waitForSelector(".desktop-settings-dialog[open]");
+    await page.click('.desktop-settings-dialog button[data-settings-tab="hosts"]');
     await page.locator(".host-manager-row", { hasText: "managed-proj" }).getByRole("button", { name: "停止" }).click();
     await until(t, async () => {
       const meta = await page.locator(".host-manager-row", { hasText: "managed-proj" }).textContent();

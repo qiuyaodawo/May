@@ -359,12 +359,21 @@ export function approvalCard(
   section.append(actions);
   return section;
 }
+function isMonoDetailValue(value: string): boolean {
+  return /[/\\]|^session_|^[a-z0-9_-]{20,}$/iu.test(value.trim());
+}
+
 /** @experimental */
 export function detailPanel(panel: UiPanel): HTMLElement {
   const section = element("section", "detail-section");
   section.append(element("h3", "", panel.title));
   const list = element("dl");
-  for (const field of panel.fields) list.append(element("dt", "", field.label), element("dd", "", field.value));
+  for (const field of panel.fields) {
+    const dt = element("dt", "", field.label);
+    const dd = element("dd", isMonoDetailValue(field.value) ? "detail-value-mono" : "", field.value);
+    dd.title = field.value;
+    list.append(dt, dd);
+  }
   section.append(list);
   return section;
 }
