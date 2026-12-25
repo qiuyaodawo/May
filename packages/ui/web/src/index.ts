@@ -330,6 +330,7 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
 
   shellView.scroll.append(commandUI.root);
   composer.form.insertBefore(commandUI.suggestions, composer.textarea);
+  shellView.headerRight.insertBefore(reader.toggleButton, shellView.detailButton);
   shellView.main.insertBefore(reader.toolbar, shellView.scroll);
   root.replaceChildren(shellView.shell, dialog, versionUI.dialog);
 

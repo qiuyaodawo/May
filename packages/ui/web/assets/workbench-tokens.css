@@ -7,8 +7,8 @@
     color-scheme: light dark;
 
     --font-sans:
-      -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI",
-      "Microsoft YaHei", sans-serif;
+      "Inter", "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
+      "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
     --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
 
     --radius-sm: 6px;
@@ -38,19 +38,20 @@
     /* Light Mode: Architectural Paper */
     --sidebar: #f6f6f7;
     --bg: #ffffff;
-    --card: #fafafb;
-    --surface: #f1f1f3;
-    --hover: #e8e8ec;
-    --line: rgba(0, 0, 0, 0.08);
-    --line-strong: rgba(0, 0, 0, 0.16);
-    --ink: #111113;
-    --ink-secondary: #52525b;
-    --muted: #71717a;
-    --accent: #111113;
-    --accent-hover: #27272a;
+    --card: #f8f8fa;
+    --surface: #f0f0f3;
+    --hover: #e7e7ec;
+    --line: rgba(0, 0, 0, 0.07);
+    --line-strong: rgba(0, 0, 0, 0.13);
+    --ink: #141417;
+    --ink-secondary: #4a4a55;
+    --muted: #6e6e7a;
+    --accent: #18181b;
+    --accent-hover: #2d2d33;
     --accent-soft: rgba(0, 0, 0, 0.05);
     --accent-fg: #ffffff;
-    --input-bar-bg: #fafafb;
+    --input-bar-bg: #ffffff;
+    --composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.03);
 
     --ok: #15803d;
     --ok-soft: #ecfdf3;
@@ -70,15 +71,15 @@
     --diff-del-bg: #fef2f2;
     --diff-del-border: #fecaca;
 
-    --tok-keyword: #18181b;
-    --tok-string: #166534;
-    --tok-number: #92400e;
-    --tok-comment: #71717a;
-    --tok-type: #3f3f46;
-    --tok-func: #27272a;
-    --tok-prop: #52525b;
-    --tok-tag: #18181b;
-    --tok-attr: #52525b;
+    --tok-keyword: #6d3eb8;
+    --tok-string: #1a7f4b;
+    --tok-number: #a15c07;
+    --tok-comment: #737380;
+    --tok-type: #1d5fa7;
+    --tok-func: #2a5caa;
+    --tok-prop: #3f3f4a;
+    --tok-tag: #b43b45;
+    --tok-attr: #8c5a14;
 
     --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--line-strong);
     --backdrop-scrim: rgba(9, 9, 11, 0.42);
@@ -99,18 +100,19 @@
       --sidebar: #161618;
       --bg: #1b1b1e;
       --card: #222226;
-      --surface: #2a2a2f;
-      --hover: #323238;
-      --line: rgba(255, 255, 255, 0.08);
-      --line-strong: rgba(255, 255, 255, 0.16);
-      --ink: #eeeef0;
-      --ink-secondary: #a6a6af;
-      --muted: #7c7c86;
-      --accent: #f2f2f4;
-      --accent-hover: #ffffff;
+      --surface: #28282e;
+      --hover: #303037;
+      --line: rgba(255, 255, 255, 0.065);
+      --line-strong: rgba(255, 255, 255, 0.13);
+      --ink: #ececef;
+      --ink-secondary: #adadb7;
+      --muted: #8b8b96;
+      --accent: #e4e4e8;
+      --accent-hover: #f4f4f6;
       --accent-soft: rgba(255, 255, 255, 0.07);
       --accent-fg: #141417;
-      --input-bar-bg: #222226;
+      --input-bar-bg: #232328;
+      --composer-shadow: 0 2px 12px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
       --ok: #34d399;
       --ok-soft: rgba(52, 211, 153, 0.1);
@@ -130,15 +132,15 @@
       --diff-del-bg: rgba(248, 113, 113, 0.1);
       --diff-del-border: rgba(248, 113, 113, 0.26);
 
-      --tok-keyword: #f4f4f5;
-      --tok-string: #86efac;
-      --tok-number: #fcd34d;
-      --tok-comment: #7c7c86;
-      --tok-type: #d4d4d8;
-      --tok-func: #e4e4e7;
-      --tok-prop: #a1a1aa;
-      --tok-tag: #f4f4f5;
-      --tok-attr: #a6a6af;
+      --tok-keyword: #c4a7e7;
+      --tok-string: #8ecfa6;
+      --tok-number: #e5b567;
+      --tok-comment: #7a7a86;
+      --tok-type: #89b4e8;
+      --tok-func: #98c6dc;
+      --tok-prop: #c6c6d0;
+      --tok-tag: #e09191;
+      --tok-attr: #d9b882;
 
       --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--line-strong);
       --backdrop-scrim: rgba(0, 0, 0, 0.58);
@@ -153,18 +155,19 @@
     --sidebar: #161618;
     --bg: #1b1b1e;
     --card: #222226;
-    --surface: #2a2a2f;
-    --hover: #323238;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-strong: rgba(255, 255, 255, 0.16);
-    --ink: #eeeef0;
-    --ink-secondary: #a6a6af;
-    --muted: #7c7c86;
-    --accent: #f2f2f4;
-    --accent-hover: #ffffff;
+    --surface: #28282e;
+    --hover: #303037;
+    --line: rgba(255, 255, 255, 0.065);
+    --line-strong: rgba(255, 255, 255, 0.13);
+    --ink: #ececef;
+    --ink-secondary: #adadb7;
+    --muted: #8b8b96;
+    --accent: #e4e4e8;
+    --accent-hover: #f4f4f6;
     --accent-soft: rgba(255, 255, 255, 0.07);
     --accent-fg: #141417;
-    --input-bar-bg: #222226;
+    --input-bar-bg: #232328;
+    --composer-shadow: 0 2px 12px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 
     --ok: #34d399;
     --ok-soft: rgba(52, 211, 153, 0.1);
@@ -184,15 +187,15 @@
     --diff-del-bg: rgba(248, 113, 113, 0.1);
     --diff-del-border: rgba(248, 113, 113, 0.26);
 
-    --tok-keyword: #f4f4f5;
-    --tok-string: #86efac;
-    --tok-number: #fcd34d;
-    --tok-comment: #7c7c86;
-    --tok-type: #d4d4d8;
-    --tok-func: #e4e4e7;
-    --tok-prop: #a1a1aa;
-    --tok-tag: #f4f4f5;
-    --tok-attr: #a6a6af;
+    --tok-keyword: #c4a7e7;
+    --tok-string: #8ecfa6;
+    --tok-number: #e5b567;
+    --tok-comment: #7a7a86;
+    --tok-type: #89b4e8;
+    --tok-func: #98c6dc;
+    --tok-prop: #c6c6d0;
+    --tok-tag: #e09191;
+    --tok-attr: #d9b882;
 
     --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.44), 0 0 0 1px var(--line-strong);
     --backdrop-scrim: rgba(0, 0, 0, 0.58);
@@ -205,19 +208,20 @@
     color-scheme: light;
     --sidebar: #f6f6f7;
     --bg: #ffffff;
-    --card: #fafafb;
-    --surface: #f1f1f3;
-    --hover: #e8e8ec;
-    --line: rgba(0, 0, 0, 0.08);
-    --line-strong: rgba(0, 0, 0, 0.16);
-    --ink: #111113;
-    --ink-secondary: #52525b;
-    --muted: #71717a;
-    --accent: #111113;
-    --accent-hover: #27272a;
+    --card: #f8f8fa;
+    --surface: #f0f0f3;
+    --hover: #e7e7ec;
+    --line: rgba(0, 0, 0, 0.07);
+    --line-strong: rgba(0, 0, 0, 0.13);
+    --ink: #141417;
+    --ink-secondary: #4a4a55;
+    --muted: #6e6e7a;
+    --accent: #18181b;
+    --accent-hover: #2d2d33;
     --accent-soft: rgba(0, 0, 0, 0.05);
     --accent-fg: #ffffff;
-    --input-bar-bg: #fafafb;
+    --input-bar-bg: #ffffff;
+    --composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.03);
 
     --ok: #15803d;
     --ok-soft: #ecfdf3;
@@ -237,15 +241,15 @@
     --diff-del-bg: #fef2f2;
     --diff-del-border: #fecaca;
 
-    --tok-keyword: #18181b;
-    --tok-string: #166534;
-    --tok-number: #92400e;
-    --tok-comment: #71717a;
-    --tok-type: #3f3f46;
-    --tok-func: #27272a;
-    --tok-prop: #52525b;
-    --tok-tag: #18181b;
-    --tok-attr: #52525b;
+    --tok-keyword: #6d3eb8;
+    --tok-string: #1a7f4b;
+    --tok-number: #a15c07;
+    --tok-comment: #737380;
+    --tok-type: #1d5fa7;
+    --tok-func: #2a5caa;
+    --tok-prop: #3f3f4a;
+    --tok-tag: #b43b45;
+    --tok-attr: #8c5a14;
 
     --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--line-strong);
     --backdrop-scrim: rgba(9, 9, 11, 0.42);

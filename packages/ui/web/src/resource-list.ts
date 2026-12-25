@@ -165,8 +165,8 @@ export function createResourceList(
         const dot = element("span", `resource-dot ${resource.status}`);
         dot.setAttribute("aria-hidden", "true");
         item.append(dot);
-      } else {
-        item.append(icon(resource.kind === "task" ? "task" : "code"));
+      } else if (resource.kind === "task") {
+        item.append(icon("task"));
       }
       item.append(element("span", "resource-title", resource.title));
       if (resource.status !== "idle")

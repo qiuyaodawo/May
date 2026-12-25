@@ -37,6 +37,7 @@ export function readingText(locale?: WebUiLocale) {
   if (isEnglish(locale)) {
     return {
       toolbarLabel: "Execution reading",
+      toggleTools: "Filter and search transcript",
       onlyErrors: "Errors only",
       jumpApproval: (count: number) => `Jump to approval (${count})`,
       latest: "Jump to latest",
@@ -61,6 +62,7 @@ export function readingText(locale?: WebUiLocale) {
   }
   return {
     toolbarLabel: "执行过程阅读",
+    toggleTools: "筛选与搜索会话",
     onlyErrors: "只看异常",
     jumpApproval: (count: number) => `定位待审批（${count}）`,
     latest: "回到最新",

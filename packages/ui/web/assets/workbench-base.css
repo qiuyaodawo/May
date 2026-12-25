@@ -161,6 +161,8 @@
   .current-title {
     font-size: 13px;
     font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.4;
     color: var(--ink);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -181,7 +183,8 @@
       color 120ms ease;
   }
   .icon-button:hover:not(:disabled),
-  .icon-button[aria-expanded="true"] {
+  .icon-button.is-active,
+  .icon-button:not(.sidebar-toggle)[aria-expanded="true"] {
     background: var(--hover);
     color: var(--ink);
   }
@@ -213,6 +216,7 @@
     gap: 6px;
     font-size: 13px;
     font-weight: 500;
+    line-height: 1.4;
     padding: 6px 12px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);

@@ -5,19 +5,22 @@
     width: 100%;
     max-width: 760px;
     align-self: center;
-    padding: 8px 28px 16px;
+    padding: 6px 28px 18px;
     flex-shrink: 0;
   }
   .composer {
     position: relative;
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius-lg);
-    padding: 10px 12px 8px;
+    border-radius: 14px;
+    padding: 12px 14px 10px;
     background: var(--input-bar-bg);
-    transition: border-color 120ms ease;
+    box-shadow: var(--composer-shadow);
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
   }
   .composer:focus-within {
-    border-color: var(--ink-secondary);
+    border-color: color-mix(in srgb, var(--ink-secondary) 62%, transparent);
   }
   .composer textarea {
     display: block;
@@ -25,11 +28,11 @@
     border: 0;
     background: transparent;
     width: 100%;
-    padding: 2px 2px 0;
-    min-height: 40px;
+    padding: 1px 2px 0;
+    min-height: 36px;
     max-height: 220px;
     font-size: 14px;
-    line-height: 1.6;
+    line-height: 1.55;
   }
   .composer textarea::placeholder {
     color: var(--muted);
@@ -40,7 +43,8 @@
     align-items: center;
     gap: 8px;
     justify-content: space-between;
-    margin-top: 6px;
+    margin-top: 8px;
+    min-height: 30px;
   }
   .composer-choices {
     display: flex;
@@ -190,8 +194,8 @@
   .send-button {
     display: inline-grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     border-radius: var(--radius-full);
     background: var(--accent);
     color: var(--accent-fg);

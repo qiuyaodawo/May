@@ -1,7 +1,7 @@
 import type { UiBlock, UiClient, UiClientState, UiForkPoint } from "@sortedyuan/ui-client";
 import { approvalCard, button, element, type WebUiExtensions } from "./components.js";
 import { buildBlockNodeEntry, type BlockNodeEntry } from "./reading-block.js";
-import { createReadingControls } from "./reading-controls.js";
+import { bindReadingShortcuts, createReadingControls, syncReadingControls } from "./reading-controls.js";
 import {
   computeReadingStats,
   computeScrollFollowState,
@@ -38,22 +38,8 @@ export function createTranscriptReader(
   const tasks = createUiTasks(showError);
   const controller = new AbortController();
 
-  const {
-    toolbar,
-    summary,
-    onlyErrors,
-    jumpApproval,
-    latest,
-    toolControls,
-    historyControls,
-    searchForm,
-    search,
-    submit,
-    clear,
-    more,
-    info,
-    showEarlierChunk,
-  } = createReadingControls({
+  const controls = createReadingControls({
+    onToggleTools: () => setToolsOpen(!toolsOpen, true),
     onJumpApproval: () => {
       following = false;
       approvals.scrollIntoView({ block: "start" });
@@ -79,6 +65,8 @@ export function createTranscriptReader(
     },
     ...(locale ? { locale } : {}),
   });
+  const { toggleButton, toolbar, summary, onlyErrors, historyControls, searchForm, search, info, showEarlierChunk } =
+    controls;
   scroll.prepend(historyControls);
 
   let state = client.state;
@@ -96,6 +84,7 @@ export function createTranscriptReader(
   let unread = false;
   let initialized = false;
   let defaultExpanded = false;
+  let toolsOpen = false;
   let restoreRaf = 0;
   let renderWindowSize = DEFAULT_TRANSCRIPT_WINDOW_SIZE;
 
@@ -134,22 +123,47 @@ export function createTranscriptReader(
     { signal: controller.signal },
   );
 
+  function setToolsOpen(open: boolean, focusSearch = false) {
+    toolsOpen = open;
+    render();
+    if (open && focusSearch && !searchForm.hidden) {
+      search.focus();
+      search.select();
+    }
+  }
+
+  bindReadingShortcuts({
+    toolbar,
+    historyControls,
+    toggleButton,
+    isOpen: () => toolsOpen,
+    hasContent: () => visible.length > 0,
+    hasActiveFilter: () => Boolean(query) || onlyErrors.checked,
+    setOpen: setToolsOpen,
+    signal: controller.signal,
+  });
+
   function updateControls() {
-    more.hidden = !state.snapshot?.reads?.history || !cursor;
-    more.disabled = loading || state.connection !== "connected" || state.selecting;
-    more.textContent = query ? copy.loadMoreMatches : copy.loadMore;
-    submit.disabled = loading || !state.snapshot?.selectedId || state.connection !== "connected" || state.selecting;
-    searchForm.hidden = !state.snapshot?.reads?.history || (!visible.length && !query);
-    clear.hidden = !query;
-    latest.hidden = following || !state.snapshot?.blocks.length;
-    latest.textContent = unread ? copy.latestUnread : copy.latest;
-    jumpApproval.hidden = !state.snapshot?.interactions.length;
-    jumpApproval.textContent = copy.jumpApproval(state.snapshot?.interactions.length ?? 0);
-    const noTools = !visible.some((block) => block.kind === "tool") && !onlyErrors.checked;
-    for (const control of toolControls) control.hidden = noTools;
-    toolbar.hidden = [...toolbar.children].every((child) => (child as HTMLElement).hidden);
-    info.hidden = !info.textContent;
-    historyControls.hidden = [...historyControls.children].every((child) => (child as HTMLElement).hidden);
+    syncReadingControls(
+      controls,
+      {
+        hasHistory: Boolean(state.snapshot?.reads?.history),
+        hasSelected: Boolean(state.snapshot?.selectedId),
+        connected: state.connection === "connected",
+        selecting: state.selecting,
+        loading,
+        cursor,
+        query,
+        following,
+        unread,
+        blockCount: state.snapshot?.blocks.length ?? 0,
+        interactionCount: state.snapshot?.interactions.length ?? 0,
+        visibleCount: visible.length,
+        hasTools: visible.some((block) => block.kind === "tool"),
+        toolsOpen,
+      },
+      copy,
+    );
   }
 
   async function loadHistory(append: boolean) {
@@ -348,6 +362,7 @@ export function createTranscriptReader(
       const caption = `${groupClosed.has(key) ? "展开" : "收起"} · ${title} · ${groupTools.length} 次工具调用${waiting ? ` · 待审批 ${waiting}` : ""}${failures ? ` · 异常 ${failures}` : ""}`;
       if (group.toggle.textContent !== caption) group.toggle.textContent = caption;
       group.toggle.setAttribute("aria-expanded", String(!groupClosed.has(key)));
+      group.header.hidden = !groupClosed.has(key) && !toolsOpen;
       group.body.hidden = groupClosed.has(key);
       if (messages.children[groupIndex] !== group.root) {
         messages.insertBefore(group.root, messages.children[groupIndex] ?? null);
@@ -466,6 +481,7 @@ export function createTranscriptReader(
   }
 
   return {
+    toggleButton,
     toolbar,
     toggleDetails: () => expand(!defaultExpanded),
     getLoadedBlocks: (): readonly UiBlock[] => visible,
@@ -479,6 +495,7 @@ export function createTranscriptReader(
         older = [];
         results = null;
         query = "";
+        toolsOpen = false;
         search.value = "";
         info.textContent = "";
         cursor = next.snapshot?.historyPage?.nextCursor ?? null;

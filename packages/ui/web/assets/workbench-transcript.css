@@ -70,8 +70,8 @@
     padding: 0 28px;
   }
   .messages {
-    padding-top: 12px;
-    padding-bottom: 12px;
+    padding-top: 20px;
+    padding-bottom: 16px;
   }
   .run-group {
     margin: 0 0 20px;
@@ -111,19 +111,24 @@
     contain-intrinsic-size: auto 80px;
   }
 
-  /* Full-width left-aligned user prompt block (no right-aligned chat bubbles) */
+  /* Left-aligned soft surface user prompt block (no stretched empty border box) */
   .message-user {
-    margin: 14px 0 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 16px 0 14px;
   }
   .user-bubble {
-    width: 100%;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    background: var(--card);
-    border: 1px solid var(--line);
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    min-width: 0;
+    padding: 10px 15px;
+    border-radius: 10px;
+    background: var(--surface);
+    border: 0;
     white-space: pre-wrap;
     font-size: 14px;
-    line-height: 1.65;
+    line-height: 1.6;
     color: var(--ink);
   }
   .user-bubble .markdown p:first-child {
@@ -142,10 +147,9 @@
     margin-top: 6px;
   }
   .message-actions-user {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    margin-top: 0;
+    position: static;
+    flex-shrink: 0;
+    margin-top: 6px;
     opacity: 0;
     transition: opacity 120ms ease;
   }
@@ -153,9 +157,9 @@
     opacity: 1;
   }
   .message-actions-user .message-action-btn {
-    background: var(--card);
-    width: 24px;
-    height: 24px;
+    background: transparent;
+    width: 26px;
+    height: 26px;
     padding: 0;
     display: inline-grid;
     place-items: center;
@@ -233,28 +237,28 @@
   }
   .code-block {
     border: 1px solid var(--line);
-    border-radius: var(--radius-md);
+    border-radius: 10px;
     overflow: hidden;
-    margin: 12px 0;
+    margin: 14px 0;
     background: var(--card);
   }
   .code-block figcaption {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 6px 10px;
+    padding: 6px 12px;
     font-size: 12px;
     font-family: var(--font-mono);
     color: var(--muted);
     border-bottom: 1px solid var(--line);
-    background: var(--sidebar);
+    background: color-mix(in srgb, var(--sidebar) 65%, var(--card));
   }
   .code-block pre {
     margin: 0;
-    padding: 12px;
+    padding: 12px 14px;
     overflow: auto;
     font-size: 12px;
-    line-height: 1.6;
+    line-height: 1.65;
   }
   .code-block code {
     padding: 0;
@@ -381,7 +385,7 @@
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    padding: 5px 34px 5px 8px;
+    padding: 6px 34px 6px 8px;
     border-radius: var(--radius-sm);
     list-style: none;
     color: var(--ink);

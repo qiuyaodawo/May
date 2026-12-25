@@ -140,8 +140,8 @@ export function createWorkbenchShell(config: WorkbenchShellOptions): WorkbenchSh
     }
   };
 
-  const toggleButton = button("", toggleSidebar, "icon-button");
-  toggleButton.append(icon("menu"));
+  const toggleButton = button("", toggleSidebar, "icon-button sidebar-toggle");
+  toggleButton.append(icon("panelLeft"));
   toggleButton.setAttribute("aria-label", i18n.t("sidebar.toggle"));
   toggleButton.setAttribute("aria-controls", sidebar.id);
 

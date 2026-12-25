@@ -203,6 +203,8 @@ test("阅读器等长更新未读提示与增量 DOM 渲染真实浏览器集成
   });
 
   const onlyErrorsCheckbox = page.getByLabel("只看异常");
+  assert.equal(await onlyErrorsCheckbox.isVisible(), false, "阅读筛选栏默认应当折叠以保持主画布干净");
+  await page.getByRole("button", { name: "筛选与搜索会话" }).click();
   await onlyErrorsCheckbox.check();
   await page.waitForTimeout(50);
   assert.equal(

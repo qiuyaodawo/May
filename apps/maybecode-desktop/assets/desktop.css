@@ -61,13 +61,17 @@
     min-width: 0;
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 4px;
   }
 
   .ws-switcher-trigger {
-    width: 100%;
-    display: flex;
+    width: auto;
+    max-width: calc(100% - 32px);
+    min-width: 0;
+    display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     padding: 5px 8px;
     border-radius: var(--radius-sm);
     color: var(--ink);
@@ -87,7 +91,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex: 1;
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   .ws-switcher-trigger svg {
@@ -139,6 +144,16 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
+  }
+
+  /* Quiet desktop footer: hide routine "connected" caption until disconnected or hovered */
+  .desktop-shell .sidebar-footer .connection-button:has(.connection-dot.connected) {
+    flex: 0 0 auto;
+    padding: 6px;
+  }
+
+  .desktop-shell .sidebar-footer .connection-button:has(.connection-dot.connected) > span:not(.connection-dot) {
+    display: none;
   }
 
   /* Floating Workspace Switcher Popover */
