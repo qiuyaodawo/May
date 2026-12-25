@@ -1,5 +1,5 @@
 import type { UiClient, UiClientState } from "@sortedyuan/ui-client";
-import { button, element, type WebUiContext } from "./components.js";
+import { button, element, icon, type WebUiContext } from "./components.js";
 export {
   approvalCard,
   detailPanel,
@@ -426,9 +426,25 @@ export function mountWebUI(root: HTMLElement, client: UiClient, options: WebUiOp
       "is-empty",
       visibleBlocks.length === 0 && (snapshot?.interactions.length ?? 0) === 0,
     );
-    shellView.welcomeHeading.textContent = displayTitle;
-    shellView.welcomeText.textContent = snapshot?.product.subtitle ?? options.brand?.subtitle ?? "";
-    shellView.welcomeText.hidden = !shellView.welcomeText.textContent;
+    const welcomeTitle = options.brand?.name && options.brand.name !== displayTitle ? options.brand.name : displayTitle;
+    shellView.welcomeHeading.textContent = welcomeTitle;
+    const rawSubtitle = snapshot?.product.subtitle ?? options.brand?.subtitle ?? "";
+    shellView.welcomeText.textContent =
+      rawSubtitle ||
+      (i18n.locale === "en"
+        ? "Describe a task, question, or type / command to start."
+        : "描述要处理的任务、问题，或输入 / 命令开始");
+    shellView.welcomeText.hidden = false;
+    const branch = snapshot?.workspace?.branch;
+    if (branch) {
+      const pill = element("span", "welcome-branch-pill");
+      pill.append(icon("branch"), element("span", "", branch));
+      shellView.welcomeMeta.replaceChildren(pill);
+      shellView.welcomeMeta.hidden = false;
+    } else {
+      shellView.welcomeMeta.replaceChildren();
+      shellView.welcomeMeta.hidden = true;
+    }
     composer.update(isTask, connected);
   }
 

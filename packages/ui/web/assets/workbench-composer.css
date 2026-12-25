@@ -41,7 +41,7 @@
   .composer-toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     justify-content: space-between;
     margin-top: 8px;
     min-height: 30px;
@@ -49,14 +49,16 @@
   .composer-choices {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
     min-width: 0;
     gap: 2px;
+    overflow: hidden;
   }
   .composer-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
   }
 
@@ -64,12 +66,15 @@
   .choice-control {
     position: relative;
     display: inline-flex;
+    min-width: 0;
+    flex: 0 1 auto;
   }
   .choice-trigger {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    max-width: 210px;
+    max-width: 190px;
+    min-width: 0;
     padding: 4px 7px;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -299,10 +304,15 @@
       padding: 10px 10px 8px;
     }
     .choice-trigger {
-      max-width: 155px;
+      max-width: 140px;
     }
     .command-workbench {
       padding: 0 16px;
+    }
+  }
+  @media (max-width: 520px) {
+    .composer-toolbar {
+      flex-wrap: wrap;
     }
   }
   @media (max-width: 400px) {

@@ -154,9 +154,10 @@
   .composer-left {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    flex: 1 1 auto;
     min-width: 0;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .composer.is-dragover {
     border-color: var(--ink);

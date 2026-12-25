@@ -37,6 +37,7 @@ export interface WorkbenchShell {
   readonly welcome: HTMLElement;
   readonly welcomeHeading: HTMLHeadingElement;
   readonly welcomeText: HTMLParagraphElement;
+  readonly welcomeMeta: HTMLDivElement;
   readonly suggestions: HTMLDivElement;
   readonly messages: HTMLDivElement;
   readonly approvals: HTMLDivElement;
@@ -235,10 +236,15 @@ export function createWorkbenchShell(config: WorkbenchShellOptions): WorkbenchSh
 
   const scroll = element("div", "conversation-scroll");
   const welcome = element("section", "welcome");
+  const welcomeMark = element("div", "welcome-mark");
+  welcomeMark.setAttribute("aria-hidden", "true");
+  welcomeMark.append(icon("terminal"));
   const welcomeHeading = element("h1", "welcome-heading", i18n.brandName);
-  const welcomeText = element("p");
+  const welcomeText = element("p", "welcome-sub");
+  const welcomeMeta = element("div", "welcome-meta");
+  welcomeMeta.hidden = true;
   const suggestions = element("div", "suggestions");
-  welcome.append(welcomeHeading, welcomeText, suggestions);
+  welcome.append(welcomeMark, welcomeHeading, welcomeText, welcomeMeta, suggestions);
   const messages = element("div", "messages");
   messages.setAttribute("aria-label", i18n.t("transcript.ariaLabel"));
   const approvals = element("div", "approvals");
@@ -323,6 +329,7 @@ export function createWorkbenchShell(config: WorkbenchShellOptions): WorkbenchSh
     welcome,
     welcomeHeading,
     welcomeText,
+    welcomeMeta,
     suggestions,
     messages,
     approvals,
