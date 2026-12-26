@@ -33,7 +33,7 @@ export async function checkRelease() {
     manifests.set(manifest.name, { directory: project.path, manifest });
   }
   for (const name of releaseNames) assert.ok(manifests.has(name), `Missing release package: ${name}`);
-  for (const [name, { manifest }] of manifests) {
+  for (const [name, { directory, manifest }] of manifests) {
     const selected = releaseNames.includes(name);
     assert.equal(manifest.private !== true, selected, `Public package list differs for ${name}`);
     for (const field of ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"]) {
@@ -59,6 +59,19 @@ export async function checkRelease() {
     if (!selected) continue;
     assert.ok(name.startsWith("@sortedyuan/"), `Unexpected release scope: ${name}`);
     assert.ok(semver.valid(manifest.version), `${name}: invalid version`);
+    const changelog = await readFile(join(directory, "CHANGELOG.md"), "utf8").catch((error) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    if (changelog.split(/\r?\n/, 1)[0] === `# ${name}`) {
+      for (const [, version] of changelog.matchAll(/^## (\S+)$/gm)) {
+        if (!semver.valid(version)) continue;
+        assert.ok(
+          semver.gte(manifest.version, version),
+          `${name}: package.json version ${manifest.version} is older than CHANGELOG.md version ${version}`,
+        );
+      }
+    }
     assert.equal(manifest.license, "MIT", `${name}: verify license metadata`);
     assert.ok(manifest.exports, `${name}: missing public exports`);
     assert.ok(manifest.files?.length, `${name}: missing packed file list`);

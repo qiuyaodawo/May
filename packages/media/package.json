@@ -1,6 +1,6 @@
 {
   "name": "@sortedyuan/media",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "description": "Reusable image attachments and file storage for May applications.",
   "exports": {

@@ -1,6 +1,6 @@
 {
   "name": "@sortedyuan/lsp-tools",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Language server management and workspace tools for May.",
   "type": "module",
   "main": "./dist/index.js",

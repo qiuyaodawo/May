@@ -1,5 +1,100 @@
 # @sortedyuan/coordination
 
+## 0.7.0
+
+### Minor Changes
+
+- ef9bed8: Use `maxModelCalls: null` to disable the shared call-count limit while retaining
+  usage accounting and the local journal's storage limits. Reserve USD for final
+  delivery and inspect capacity after outstanding holds. Opt in to adaptive
+  delegation for per-task admission decisions and feedback about duplicate work
+  and overlapping file ownership.
+
+  **Breaking change**. Consumers reading `SharedBudgetLimits.maxModelCalls` and
+  `DelegationState.budget.maxModelCalls` must handle `null` before arithmetic.
+  With `maxCostUsd`, supply a positive `costUsd` per call. Reconcile external
+  operations missing provider usage before issuing another call on that ledger.
+  `withRequestBudget()` preserves the model's original cost on validation errors
+  and completed events. Read shared estimates from the request ledger and set
+  Run prices separately when enforcing an independent Run cost limit.
+
+- c48fd1f: Upgrade `@sortedyuan/coding-tools` with streaming windowed reads for large files, optional line numbers and content hash anchors, directory listings, image metadata, fuzzy path suggestions, three-level tolerant `edit` matching with LCS line-ending preservation, multi-edit batches, and `missHint` diagnostics, new `delete`/`move`/`apply_patch`/`question`/`todo` tools, grapheme-safe head/tail shell truncation with disk offload, command output minimization (`minimizeShellOutput`), zero-dependency Bash/PowerShell static command and destructive-Git scanning (`scanShellCommand`), and lazy subdirectory instruction discovery (`loadSubdirectoryInstructions`); extend `@sortedyuan/lsp-tools` with `lsp_implementation`, `lsp_code_actions`, `lsp_call_hierarchy`, `lsp_formatting`, optional deferred diagnostics with staleness and deduplication tracking (`takeDeferredDiagnostics`), and textual completeness cross-check warnings; and add `WorktreeTaskWorkspaceManager`, deadlock-free per-stream concurrency limiting (`createStreamConcurrencyModel`), and optional background delegation tools (`createDelegatedTaskTools`) to `@sortedyuan/coordination`.
+- ef9bed8: Let the main Agent reserve time, model calls and tokens for finishing its work.
+  With a time reserve, child shell commands now leave time for cleanup before the Run deadline.
+  Inspect shared capacity, task usage and partial findings during delegation.
+  Optionally run and cancel background children. Interrupted operations with
+  uncertain effects now identify the tasks requiring verification before recovery.
+  Child Runs now identify delivery reserves for time, calls and tokens with separate error codes.
+  Check each delegation batch against the shared budget before creating children.
+  Protect first calls and parent continuations from concurrent spending. When a
+  batch cannot fit, the parent receives a tool error and can finish directly.
+- ef9bed8: Let a parent resume on the first result, the first complete success, or a timed
+  batch of child outcomes. Hosts can check capacity again before starting each
+  queued turn. Children can submit partial results and continue in the same
+  Session after authorization and verification of the saved stage.
+- 963cd20: Allow hosts to register guarded tool factories for sub-Agent roles, including LSP and search tools. Apply shared file-scope checks and multi-file locking to rename operations, and propagate edit/write feedback through workspace file plugins.
+- 042f59d: Breaking SDK changes for the next 0.x minor release.
+
+  - Install `@sortedyuan/config`, `@sortedyuan/git-workspace`, `@sortedyuan/goals`, or `@sortedyuan/history-memory` for the corresponding former May subpaths. Import the schema from `@sortedyuan/config/schema` and the goal plugin from `@sortedyuan/goals/plugin`. Import the built-in plugins from `@sortedyuan/may/plugin/built-ins`, the model summarizer from `@sortedyuan/may/context`, and the Session catalog from `@sortedyuan/may/session`. The protected-rule helpers for coding tools are in `@sortedyuan/coding-tools`.
+  - Pass options to `AgentApplication.open()` and MaybeCode application initialization under `session`, `runtime`, `context`, `permissions`, `plugins`, and `tracing`. For example, move `store` to `session.store`, `model` to `runtime.model`, `permissionPolicy` to `permissions.permissionPolicy`, and the plugin list to `plugins.items`. MaybeCode controller consumers should call operations through `git`, `mcp`, `models`, `goals`, `followUps`, `skills`, or `delegation` as appropriate.
+  - Use `Delegation*` and `Subagent*` names from Coordination, including `DelegationConfigError`, `DelegationRequestRun`, and `DelegationRun`. Supply a data directory and optional host messages or agent identity when embedding delegation. For hosts with persisted delegation state, preserve the configured agent version when opening existing sessions. MCP OAuth hosts can supply `loginHint` for their own authorization flow.
+  - Catch `MayError`, `ProviderError`, or `LspError` for domain-level error handling. Concrete errors keep their domain class, and typed codes and causes are available through the corresponding error classes.
+  - Use `CHANGE_PREVIEW_PRESENTATION_KIND`, `CHANGE_PREVIEW_PRESENTATION_VERSION`, and `LSP_RENAME_PREVIEW_PRESENTATION_KIND` for the canonical `may.change-preview` and `may.lsp-rename-preview` presentation kinds. Readers recognize saved records with the corresponding `maybecode.*` kinds. The history-memory plugin defaults to `may.history-memory.notes`, reads saved `maybecode.context-notes` records, and accepts a custom `stateKey`.
+
+- ff8cb19: Guide agents to choose between working alone, parallel assignments and staged delegation. The built-in worker can now exchange messages with active siblings and resume when no reply is possible. Custom roles must opt in with `messaging: true`. Select `guidance: "baseline"` for the earlier delegation guidance.
+- ef9bed8: Set `maxSteps: null` to remove the host step ceiling while keeping explicit Run limits. Existing defaults are unchanged. Consumers of the experimental budget progress hook should handle an absent `remaining.steps` when no ceiling applies.
+
+  Configure child soft budgets and wait policies in MaybeCode. A child can submit a partial result, continue in the same Session after verification, and return its evidence before its hard limit. The main Agent can inspect spendable capacity, compare approaches and stop redundant work. A staged child cancelled by its parent lets an outstanding model call settle without starting new tools. Budget stops retain a `limitedBy` reason in durable outcome inspection. The final main model request with budget awareness enabled accepts only a text answer.
+
+  Workers can exchange authorized sibling messages at the delegation depth limit. Waiting for a message releases the execution slot and reserves capacity for one model call on wakeup. Parents using staged delivery can still send instructions to their own children when sibling messaging is disabled.
+
+- 042f59d: Share durable file writes, JSONL journals, process cleanup, and service tokens
+  across the backend. Provider presets and search backends have standalone
+  exports. Headless interfaces can use the slash-command registry from
+  `@sortedyuan/ui-client/slash-commands`. Terminal and coding-tools imports for
+  existing slash commands and search backends continue to work.
+
+  **Breaking changes.** Stop all processes using the same Eval or Scheduler
+  storage directory before updating them together. The new file locks initialize
+  on first access. Existing records keep their format. For direct consumers of
+  `createDelegationPlugin`, pass `externalTools: mcpService` to expose an
+  application's MCP tools to delegated runs. Custom host plugins can provide
+  `hostTracer` from `@sortedyuan/may/services` for MCP tracing.
+
+### Patch Changes
+
+- e505957: Harden security boundaries, process/lifecycle teardown, protocol parsing, and cross-platform reliability across packages and applications:
+
+  - `@sortedyuan/may`: enforce run-checkpoint fail-closed handling on persistence/context errors, scrub secret-bearing URLs and internal model state from recorded requests and session history tools, sanitize inherited environment variables for Git subprocesses, validate session/catalog mutations and symlink/lock ownership checks, and harden workspace close/compaction transitions.
+  - `@sortedyuan/providers`: validate HTTP(S) `baseURL`s without credentials/query/fragment across built-in providers, harden OpenAI/Anthropic/Gemini stream parsing and retry boundaries around billable server tools, cancel unread error response bodies, and isolate capability-discovery caching.
+  - `@sortedyuan/media`: enforce unconditional saved-image metadata and filename verification in `FileMediaStore.verify`.
+  - `@sortedyuan/observability`: prevent span leaks on invalid end attributes, bound diagnostics attribute limits safely, recover `JsonlFileSpanExporter` directory initialization after transient failures, and guard observer error callbacks.
+  - `@sortedyuan/gateway`: guard surrogate-pair text pagination termination, isolate journal compaction/removal queue failures and file handles, and harden May/RPC adapter release, cancellation, and child teardown lifecycles.
+  - `@sortedyuan/mcp`: handle all WHATWG SSE line endings in HTTP response bounding, roll back partial subscriptions on failure, and preserve authoritative execution context/signals in guarded MCP tool execution.
+  - `@sortedyuan/coordination`: harden delegation/subagent lifecycle, handoff/file-guard bounds, and cancellation/reconciliation paths.
+  - `@sortedyuan/scheduler`: persist SQLite exclusive lock metadata cleanly without leaving hot rollback journals, and fix `"at"` job re-enabling, invalid `nextAt` reconciliation, and overlapping tick failure guards.
+  - `@sortedyuan/eval`: harden child process-group termination confirmation, unify evaluator error/after-limit grading and unique evaluator ID validation, isolate JSONL event queue failures, and expand sensitive env var stripping in Node eval commands.
+  - `@sortedyuan/coding-tools`: fix macOS `killpg` `EPERM` process-group termination races and zombie handling, guard POSIX/Windows PID reuse and container cancellation drains, and strip secret-matching inherited environment variables from host-spawned subprocesses.
+  - `@sortedyuan/lsp-tools`: prevent host-mode auto-execution of untrusted workspace `node_modules` binaries, bound shutdown waits, handle missing files cleanly in rename transaction recovery, and sanitize inherited LSP subprocess environments.
+  - `@sortedyuan/ui-client`: separate lightweight status SSE/polling mode (`x-may-ui-mode: status` and `/api/ui/status`) from interactive browser invalidation, and cap SSE client line buffers.
+  - `@sortedyuan/tui`: guard terminal image dimension probes against invalid escape replies, restore terminal modes on abnormal exit, cap bracketed paste buffers, and sanitize control sequences in single-line views and overlays.
+  - `@sortedyuan/web-ui`: prevent transcript DOM thrashing on busy/command toggles, open image previews in an in-page dialog lightbox, validate attachment URLs, catch invalid URL interaction forms without crashing render, and fix zero-hunk diff previews and resize pointer-capture cleanup.
+  - `@sortedyuan/maybecode`: scrub `MAYBECODE_CONTROL_TOKEN` from `process.env` before child processes spawn, block `lsp_rename` in read-only team plans, harden case-insensitive permission-rules and `grep`/`glob` protection, exclude lock metadata files from Git checkpoints, release cached worktree MCP hosts and permission stores before worktree deletion, launch `/web` via a `0o600` HTML redirect file, enforce `webSearch: false` in MCP sampling, and restrict `fetch.allowedOrigins` to HTTP(S).
+
+- f59d1f0: Harden core runtime, config locking, workspace containment, shared budget, and provider retry guardrails:
+
+  - `@sortedyuan/may`: export `resolveMayConfigTargetPath` (`@experimental`) and use it in `loadMayConfig` and `updateDefaultMayModel` so symlinked or aliased config paths share the same lock, atomic target, and directory sync; expose `MayConfigWriteError.replaced` so callers can distinguish post-rename directory sync failures; use a monotonic clock (`performance.now()`) in `RunBudgetMeter` so wall-clock adjustments cannot prematurely trigger `durationMs` exhaustion; break the `core/may.ts` ↔ `core/runtime.ts` runtime circular import; use shared durable writes in `FileSessionCatalog`.
+  - `@sortedyuan/maybecode`: when `setDefaultModel()` receives a post-rename directory sync error (`MayConfigWriteError.replaced === true`), update in-memory default model state and emit `model.default.changed` so the UI reflects the already-written config while still reporting the storage sync error.
+  - `@sortedyuan/coding-tools`: reject dangling intermediate symbolic links in `resolveWritableWorkspacePath`; normalize absolute paths under a non-canonical/symlinked workspace `cwd` before containment checks; bound POSIX/Windows host process group termination, macOS `/bin/ps` probes, and post-exit host pipe closure with hard timeouts.
+  - `@sortedyuan/coordination`: clear settled accounting fields (`estimated`, `exceededReservation`, `usage`, `cost`, `reconciliation`) when `FileSharedBudget` transitions a call to `unknown` or re-settles it, preventing `Invalid shared budget estimate` journal validation failures.
+  - `@sortedyuan/providers`: chunk built-in `RetryingModel` sleep timers at `2_147_483_647` ms so delays exceeding the 32-bit Node.js timer limit never overflow to 1 ms while keeping custom `sleep` hooks and config schemas compatible.
+
+- Updated dependencies [e505957, 42a2876, c48fd1f, 963cd20, d6030ba, ef9bed8, 042f59d, f59d1f0, 009f792, 0c833a8]
+  - @sortedyuan/may@0.3.0
+  - @sortedyuan/coding-tools@0.5.0
+  - @sortedyuan/goals@0.2.0
+  - @sortedyuan/history-memory@0.2.0
+
 ## 0.6.0
 
 ### Minor Changes

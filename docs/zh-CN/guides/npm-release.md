@@ -10,6 +10,9 @@
 [明确的发布清单](../../../scripts/release-packages.json)包含 `@sortedyuan` 下的
 19 个包，包括 18 个库和 MaybeCode。`pnpm release:check` 检查清单与 workspace
 公开包完全一致，并检查它们完整的运行时依赖均可发布。
+如果 Changesets 更新日志的标题是当前包名，检查还会拒绝 `package.json`
+中低于日志内任一版本的版本号。以原名恢复包时，先在 npm 上核实上次发布的版本，
+恢复该版本基线后再应用 changeset。
 
 MaybeClaw、CLI、Eval CLI 和示例保持私有，Telegram 和 Feishu 渠道属于 MaybeClaw 内部模块。
 增加公开包需要更新清单，并在外部项目中验证其完整依赖能够安装。

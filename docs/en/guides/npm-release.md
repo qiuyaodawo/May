@@ -11,6 +11,10 @@ The explicit [release list](../../../scripts/release-packages.json) contains 19
 packages under `@sortedyuan`: 18 libraries and MaybeCode. `pnpm release:check`
 checks that this list exactly matches public workspace packages and that their
 complete runtime dependency chains contain only publishable packages.
+For a Changesets changelog headed by the current package name, the check also
+rejects a version in `package.json` below any recorded release. When restoring
+a package under its old name, verify the last published version on npm and
+restore that baseline before applying changesets.
 
 MaybeClaw, CLI, Eval CLI and examples are private. Telegram and Feishu channels
 are internal MaybeClaw modules. Adding a public package requires updating the list and verifying

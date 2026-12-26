@@ -1,5 +1,65 @@
 # @sortedyuan/web-ui
 
+## 0.5.0
+
+### Minor Changes
+
+- c48fd1f: Add native-scrollback `InlineRenderer` (`createTuiRenderer`, `maybecode --ui inline`), streaming tail-healing Markdown, zero-dependency syntax and intra-line diff highlighting, smart paste folding, `@file#start-end` mentions, persistent editor history, image attachment chips, collapsible exploration tool groups, `Spinner`, `StatusBar`, and `DEFAULT_LIGHT_THEME` (`/theme`) to `@sortedyuan/tui` and MaybeCode; add encode-once bounded per-client `SseEventFeed` and optional `estimatedCostUsd`, multimodal image `attachments`, and approval denial `feedback` to `@sortedyuan/ui-client`; upgrade `@sortedyuan/web-ui` with full GFM + syntax highlighting, unified/side-by-side diff with PR-style inline review comments, image paste/drop/picker uploads, `@` file autocomplete, client-side Markdown/sanitized JSON export, and Web Locks cross-tab notification deduplication (plus in-app desktop onboarding, image drop, and Multi-Agent Inbox in `apps/maybecode-desktop`); and add headless `maybecode run` / `-p` / stdin / JSONL / `--worktree`, `maybecode acp` stdio JSON-RPC server, `/mode` & `/plan`, `/btw`, `/queue`, custom `.may/commands/*.md` templates, and `/export [--sanitize]` to `@sortedyuan/maybecode`.
+- a3d720f: Redesign the shared Web UI workbench into a monochrome engineering workbench (explicit light/dark/system appearance toggle, accessible borderless composer dropdowns, full-width left-aligned transcript stream, draggable sidebar and details panel widths, compact single-row tool cards with execution duration badges, context usage ring indicator, wide split-pane diff viewer with dual line-number gutters, and optional `sidebarHeader`/`sidebarFooterActions` shell slots), add `UiContextUsage` and tool timing metadata to `@sortedyuan/ui-client`, add `--ready-json` structured host startup mode to `maybecode --ui web`, and introduce the single-sidebar local-first Electron desktop client (`apps/maybecode-desktop`).
+- ab73dd2: Polish the Web workbench layout, dialogs, diff list, accessibility, and localization:
+
+  - Move the tool row inspect button into a reserved right slot inside the summary bar so hover actions never overlap status/duration/chevron and expanded tool cards align with the transcript column width.
+  - Replace raw `confirm()` on worktree deletion and fix session deletion dialogs using `createModalDialog` with right-aligned `.dialog-actions` and solid danger primary buttons.
+  - Restructure diff file rows into semantic status letter, directory-truncating path (keeping filenames visible), right-aligned tabular line counts, and concise restore labels.
+  - Streamline the topbar to two right-side actions by making the Git branch pill a `<button>` that opens worktrees and moving session export into the details drawer header.
+    - **Breaking API change (`createWorkspaceUI`)**: `createWorkspaceUI().status` is now `HTMLButtonElement` instead of `HTMLSpanElement`. Update any code or types narrowing on `HTMLSpanElement` accordingly.
+  - Quiet the reading toolbar by hiding zero-value counters and hiding the empty history controls container.
+  - Add a subtle `Ctrl N` / `⌘N` hint to the sidebar New button, a rotating chevron to reasoning blocks, copy icon + 1.5s auto-reset feedback, and `aria-activedescendant` tracking in `createChoiceMenu`.
+  - Deduplicate `.workspace-patch` stylesheet rules, restyle native `<select>` inside MaybeClaw modals with a CSP-safe monochrome chevron, and localize additional workbench strings for `zh-CN` / `en` via an internal `ui-text` module.
+
+- 9127904: Refine the Web and Desktop workbench visual hierarchy and remove persistent debugging chrome:
+
+  - Collapse the reading filter toolbar, in-session history search bar, and per-run toggle headers by default; add a quiet topbar toggle button and `Ctrl/Cmd+F` shortcut to reveal them on demand while keeping urgent jump-to-approval, jump-to-latest, and pagination controls automatic.
+  - Replace the native browser checkbox in the "Errors only" filter with a styled monochrome pill toggle while preserving accessible checkbox semantics.
+  - Switch the topbar sidebar button to a `panel-left` icon without a stuck expanded background fill, and remove repetitive code icons from idle session rows.
+  - Refine user prompt blocks (borderless soft surface), composer elevation and alignment, dark/light contrast calibration, Windows variable-font stack, and low-saturation syntax highlighting tokens for code blocks.
+
+- 5009ad7: Refine the details drawer, empty welcome surface, and modal utilities:
+
+  - Convert detail panel metadata into a compact two-column key-value grid with single-line monospace ellipsis + hover tooltips for paths and session identifiers, replace full-width stacked action buttons with a compact inline action row, and use an accessible `×` icon close button.
+  - Support double-clicking the topbar session title to open the rename dialog when `session.rename` is available.
+  - Add `.button.ghost` and `.sr-only` utility classes and refine session empty-state spacing and suggestion pills.
+
+### Patch Changes
+
+- e505957: Harden security boundaries, process/lifecycle teardown, protocol parsing, and cross-platform reliability across packages and applications:
+
+  - `@sortedyuan/may`: enforce run-checkpoint fail-closed handling on persistence/context errors, scrub secret-bearing URLs and internal model state from recorded requests and session history tools, sanitize inherited environment variables for Git subprocesses, validate session/catalog mutations and symlink/lock ownership checks, and harden workspace close/compaction transitions.
+  - `@sortedyuan/providers`: validate HTTP(S) `baseURL`s without credentials/query/fragment across built-in providers, harden OpenAI/Anthropic/Gemini stream parsing and retry boundaries around billable server tools, cancel unread error response bodies, and isolate capability-discovery caching.
+  - `@sortedyuan/media`: enforce unconditional saved-image metadata and filename verification in `FileMediaStore.verify`.
+  - `@sortedyuan/observability`: prevent span leaks on invalid end attributes, bound diagnostics attribute limits safely, recover `JsonlFileSpanExporter` directory initialization after transient failures, and guard observer error callbacks.
+  - `@sortedyuan/gateway`: guard surrogate-pair text pagination termination, isolate journal compaction/removal queue failures and file handles, and harden May/RPC adapter release, cancellation, and child teardown lifecycles.
+  - `@sortedyuan/mcp`: handle all WHATWG SSE line endings in HTTP response bounding, roll back partial subscriptions on failure, and preserve authoritative execution context/signals in guarded MCP tool execution.
+  - `@sortedyuan/coordination`: harden delegation/subagent lifecycle, handoff/file-guard bounds, and cancellation/reconciliation paths.
+  - `@sortedyuan/scheduler`: persist SQLite exclusive lock metadata cleanly without leaving hot rollback journals, and fix `"at"` job re-enabling, invalid `nextAt` reconciliation, and overlapping tick failure guards.
+  - `@sortedyuan/eval`: harden child process-group termination confirmation, unify evaluator error/after-limit grading and unique evaluator ID validation, isolate JSONL event queue failures, and expand sensitive env var stripping in Node eval commands.
+  - `@sortedyuan/coding-tools`: fix macOS `killpg` `EPERM` process-group termination races and zombie handling, guard POSIX/Windows PID reuse and container cancellation drains, and strip secret-matching inherited environment variables from host-spawned subprocesses.
+  - `@sortedyuan/lsp-tools`: prevent host-mode auto-execution of untrusted workspace `node_modules` binaries, bound shutdown waits, handle missing files cleanly in rename transaction recovery, and sanitize inherited LSP subprocess environments.
+  - `@sortedyuan/ui-client`: separate lightweight status SSE/polling mode (`x-may-ui-mode: status` and `/api/ui/status`) from interactive browser invalidation, and cap SSE client line buffers.
+  - `@sortedyuan/tui`: guard terminal image dimension probes against invalid escape replies, restore terminal modes on abnormal exit, cap bracketed paste buffers, and sanitize control sequences in single-line views and overlays.
+  - `@sortedyuan/web-ui`: prevent transcript DOM thrashing on busy/command toggles, open image previews in an in-page dialog lightbox, validate attachment URLs, catch invalid URL interaction forms without crashing render, and fix zero-hunk diff previews and resize pointer-capture cleanup.
+  - `@sortedyuan/maybecode`: scrub `MAYBECODE_CONTROL_TOKEN` from `process.env` before child processes spawn, block `lsp_rename` in read-only team plans, harden case-insensitive permission-rules and `grep`/`glob` protection, exclude lock metadata files from Git checkpoints, release cached worktree MCP hosts and permission stores before worktree deletion, launch `/web` via a `0o600` HTML redirect file, enforce `webSearch: false` in MCP sampling, and restrict `fetch.allowedOrigins` to HTTP(S).
+
+- c7967a4: Show an empty file changes view for read-only runs and Sessions with no checkpoints. Both viewers omit the version comparison when no versions are available. Unavailable Git comparisons report the reason in MaybeCode.
+- 789df81: Center and enrich the empty session welcome view with a monochrome emblem, workspace/branch context pill, and balanced vertical alignment, and keep composer attachment and choice controls on a single horizontal row without stranding the attach button.
+- c496a0f: Simplify the Web workbench. The header no longer shows a resource-kind tag, the sidebar no longer shows the PREVIEW and LOCAL WORKSPACE labels, and the empty state shows only the product subtitle and suggestions. The composer no longer shows a mode label. Assistant replies no longer carry a "May" label, and approval cards no longer carry an eyebrow label. The reading toolbar hides its tool controls when there are no tool calls and hides itself when it has nothing to show. History search appears only when the transcript has content, and the clear-search button appears only during an active search. The sidebar shows the loaded count only while more records remain. The selected resource, approval card, buttons and composer use neutral colors without shadows or backdrop blur, font sizes are limited to 12, 14, 16 and 22 px, and the unused `--shadow` custom property is removed. Icons come from Lucide: `@sortedyuan/web-ui` now depends on `lucide` and serves the icon module at `/webui/icons.js` with Lucide's element factory under `/webui/lucide/`. The mobile sidebar close button and the tool card expand marker use Lucide icons instead of text characters.
+
+  `ApplicationUiHost` snapshots include `notice` only when the host reports a fault; the default guidance text is removed.
+
+- 53e2971: Split the workbench stylesheet into section files. `@sortedyuan/web-ui/styles.css` now loads them with CSS `@import`, so bundlers and servers that read this entry must resolve the sibling files in the package's `assets` directory. The `/app.css` asset served by `@sortedyuan/web-ui/assets` remains one concatenated stylesheet with the same effective styles.
+- Updated dependencies [e505957, 042f59d, c48fd1f, a3d720f, c496a0f]
+  - @sortedyuan/ui-client@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

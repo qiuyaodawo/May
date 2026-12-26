@@ -1,6 +1,6 @@
 {
   "name": "@sortedyuan/git-workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Git workspaces, worktrees, and checkpoints for May agents.",
   "type": "module",
   "main": "./dist/git-workspace.js",
