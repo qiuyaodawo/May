@@ -327,6 +327,7 @@ test(
       window.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
     });
     await page.waitForSelector(".drop-chip");
+    await page.waitForSelector(".workbench .connection-dot.connected", { state: "attached" });
     assert.equal(
       await page.locator('.send-button[type="submit"]').isDisabled(),
       false,

@@ -145,8 +145,16 @@ jobs:
         run: pnpm --filter @sortedyuan/maybeclaw test:browser
       - name: Run MaybeCode Desktop browser tests
         run: |
+          sudo apt-get install -y --no-install-recommends openbox wmctrl
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" pnpm --filter @sortedyuan/maybecode-desktop test:browser
+          # Electron needs a window manager on the same display to maximize and restore windows.
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" bash -eu <<'EOF'
+          openbox --sm-disable &
+          wm=$!
+          trap 'kill "$wm" 2>/dev/null || true' EXIT
+          timeout 30s bash -c 'until wmctrl -m 2>/dev/null; do sleep 0.1; done'
+          pnpm --filter @sortedyuan/maybecode-desktop test:browser
+          EOF
 
   package:
     name: Packed package smoke tests

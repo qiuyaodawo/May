@@ -88,6 +88,8 @@ Web 服务资源在使用时加载。
 测试。Linux 的 Node.js 24 并行运行静态检查、离线测试和浏览器测试三个任务。离线测试
 任务还检查示例导入、运行基础示例，并检查 May、MaybeClaw 和 Eval CLI 帮助。浏览器任务
 安装无头 Chromium，运行 Web UI、MCP Apps、MaybeCode、MaybeClaw 和 MaybeCode Desktop 的测试。
+运行真实 Electron 测试时，CI 在 Xvfb 中启动 Openbox，等 `wmctrl -m` 检测到窗口管理器后，
+再测试窗口最大化和还原操作。
 
 独立的 Linux 和 Windows 任务使用 `.node-version`，检查打包后的 MaybeCode、插件
 宿主和评估 package。工作目录 package 使用本地 tarball；外部依赖使用 pnpm 存储

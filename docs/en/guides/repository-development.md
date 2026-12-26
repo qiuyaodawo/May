@@ -101,7 +101,9 @@ once. Manual dispatch uses the path-alias suite in the Windows job. Linux on Nod
 24 runs the static checks, offline tests and browser suites in parallel jobs.
 The offline job also checks example imports, runs the basic example, and checks
 May, MaybeClaw and Eval CLI help. The browser job installs headless Chromium for
-Web UI, MCP Apps, MaybeCode, MaybeClaw and MaybeCode Desktop.
+Web UI, MCP Apps, MaybeCode, MaybeClaw and MaybeCode Desktop. For the real Electron
+tests, CI starts Openbox inside Xvfb and waits for `wmctrl -m` to detect the window
+manager before testing maximize and restore actions.
 
 Separate Linux and Windows jobs use `.node-version` and check the packed MaybeCode,
 plugin host, and evaluation packages. Local May tarballs supply workspace packages;
